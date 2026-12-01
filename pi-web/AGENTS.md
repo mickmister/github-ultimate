@@ -8,6 +8,12 @@ The duplicated upstream root frontend and Node server were retired; do not targe
 historical copies or generated output. The separate hosted workspace UI lives in
 `webapp/`; shared runtime/broker adapters live in `hosted/` and `src/`.
 
+Pi Web is v2; the hosted workspace app UI is frozen as-is. Port any hosted UI
+needed by a Pi Web feature into this frontend instead of requiring navigation to
+the hosted app. Keep workflow inputs, detail, results, telemetry and associated
+document/review viewing in-app. Reuse shared services and load heavy features on
+demand; ported state/effects and views follow this frontend's ownership rules.
+
 Preserve the upstream MIT license and exact source provenance in UPSTREAM.md.
 Removed upstream code remains in Git history.
 
