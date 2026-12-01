@@ -10,6 +10,7 @@ import type { ChatWorkspace } from './pi-chat-contract';
 import { PiBeads } from './pi-beads';
 import { openPageStorage } from './page-storage';
 import { loadWorkspaceCi } from './ci-status';
+import { PiWorkspaceContext } from './pi-workspace-context';
 
 // Keep native Pi transfer assembly out of the independently budgeted legacy pages.
 const bridge: PiBridge = (request, timeoutMs) => bridgeRequest(request, timeoutMs, mobilePiRequest);
@@ -18,7 +19,18 @@ const workspace = () => {
   return repository && workspace ? { repository, workspace } : undefined;
 };
 export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRuntime {
-  const options = { workspace, beadsQuery: beads.query.bind(beads) };
+  let sourceController: AbortController | undefined;
+  const options = { workspace, beadsQuery: beads.query.bind(beads), prepareSources: async (selected: ChatWorkspace, signal: AbortSignal) => {
+    sourceController?.abort();
+    const controller = sourceController = new AbortController();
+    const context = new PiWorkspaceContext(bridgeRequest, bridge, async () => {
+      const current = workspace();
+      return current?.repository.toLowerCase() === selected.repository.toLowerCase() && current.workspace === selected.workspace ? selected : undefined;
+    });
+    const abort = () => controller.abort(); signal.addEventListener('abort', abort, { once: true });
+    try { signal.throwIfAborted(); return await context.preload(controller.signal); }
+    finally { signal.removeEventListener('abort', abort); }
+  } };
   let settings: ReturnType<typeof openPageStorage> | undefined;
   return {
   protocolVersion: 2,

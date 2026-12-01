@@ -9,8 +9,12 @@ import { contextPath, workspaceContextSourcesSchema, workspaceFilesSchema, works
 import type { ChatWorkspace } from './pi-chat-contract';
 import type { PiBridge } from './pi-transport';
 import { documents, documentText, WorkspaceReader } from './workspaces';
+import type { SourcePattern } from '../src/source-search';
+import { sourceLimits } from '../src/source-limits';
+import { gitTreeEntries } from '../src/scratch';
+import { browserSourceCache, type SourceCacheClient, type SourceCacheStatus } from './source-search-client';
 
-const maxFileBytes = 128 * 1024, maxEntries = 2000, maxDirectories = 128;
+const maxFileBytes = sourceLimits.fileBytes, maxEntries = 2000, maxDirectories = 128;
 const oid = z.string().regex(/^[a-f0-9]{40}$/);
 const treeEntries = z.array(z.object({ name: contextPath.refine(value => !!value && !value.includes('/')), mode: z.enum(['100644', '100755', '40000', '120000', '160000']), oid, type: z.enum(['blob', 'tree', 'commit']), size: z.number().int().nonnegative().optional() })).max(10000);
 type Entry = { path: string; kind: 'file' | 'directory' | 'unsupported'; size?: number; version?: string; etag?: string };
@@ -19,6 +23,8 @@ type Source = {
   authorize(signal?: AbortSignal): Promise<void>;
   list(path: string, signal?: AbortSignal): Promise<{ entries: Entry[]; complete: boolean }>;
   read(entry: Entry, signal?: AbortSignal): Promise<{ text: string; provenance: Record<string, unknown> }>;
+  ensure?(entry: Entry, signal?: AbortSignal): Promise<void>;
+  search?(entry: Entry, pattern: SourcePattern, signal?: AbortSignal): Promise<{ matches: { line: number; text: string }[]; truncated: boolean }>;
 };
 const regular = (mode: string) => mode === '100644' || mode === '100755';
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Workspace source unavailable.';
@@ -51,7 +57,7 @@ export class PiWorkspaceContext {
   private snapshot?: string;
   private requests = 0;
   private receivedBytes = 0;
-  constructor(private send: PiBridge, private storageSend: PiBridge, private workspace: () => Promise<ChatWorkspace | undefined>) {}
+  constructor(private send: PiBridge, private storageSend: PiBridge, private workspace: () => Promise<ChatWorkspace | undefined>, private cache: SourceCacheClient | undefined = browserSourceCache()) {}
   private async check(signal?: AbortSignal) {
     signal?.throwIfAborted();
     const current = await this.workspace();
@@ -60,10 +66,17 @@ export class PiWorkspaceContext {
   }
   private async request<T>(send: PiBridge, request: Parameters<PiBridge>[0], signal?: AbortSignal) {
     await this.check(signal);
-    if (++this.requests > 256) throw Error('Workspace context read budget reached (256 host requests). Continue in a new invocation.');
-    const value = await send<T>(request); await this.check(signal);
+    if (++this.requests > 2048) throw Error('Workspace context read budget reached (2048 host requests). Continue in a new invocation.');
+    const pending = send<T>(request);
+    const value = signal ? await new Promise<T>((resolve, reject) => {
+      const abort = () => { signal.removeEventListener('abort', abort); reject(Error('Workspace context read cancelled.')); };
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+      void pending.then(value => { signal.removeEventListener('abort', abort); resolve(value); }, error => { signal.removeEventListener('abort', abort); reject(error); });
+    }) : await pending;
+    await this.check(signal);
     this.receivedBytes += new TextEncoder().encode(JSON.stringify(value)).length;
-    if (this.receivedBytes > 16 * 1024 * 1024) throw Error('Workspace context byte budget reached (16 MiB). Continue in a new invocation.');
+    if (this.receivedBytes > 32 * 1024 * 1024) throw Error('Workspace context byte budget reached (32 MiB). Continue in a new invocation.');
     return value;
   }
   private async initialize(connectionId?: string, signal?: AbortSignal) {
@@ -112,7 +125,7 @@ export class PiWorkspaceContext {
       list: async path => ({ entries: immediate(docFiles, path), complete: true }),
       read: async (entry, signal) => {
         const found = docEntries.find(value => value.path === `documents/${entry.path}` && value.sha === entry.version);
-        if (!found || (found.size ?? Infinity) > maxFileBytes) throw Error('Document unavailable or exceeds 128 KiB.');
+        if (!found || (found.size ?? Infinity) > maxFileBytes) throw Error('Document unavailable or exceeds source file limit.');
         const text = documentText(await reader.blob(found, signal)); await this.check(signal);
         return { text, provenance: { ...provenance, path: entry.path, version: found.sha, url: documentURL(workspace, entry.path, found.sha) } };
       },
@@ -140,12 +153,42 @@ export class PiWorkspaceContext {
           pin = { expression, commit: result.data.repository.object.oid, tree: result.data.repository.object.tree.oid }; revisions.set(repository, pin);
         }
         const trees = new Map<string, Promise<z.infer<typeof treeEntries>>>();
+        let metadataBytes = 0;
         const tree = (oid: string, signal?: AbortSignal) => {
-          if (!trees.has(oid)) trees.set(oid, this.request(this.send, { operation: 'agentTree', ...scope, oid }, signal).then(value => treeEntries.parse(value)));
+          if (!trees.has(oid)) trees.set(oid, (async () => {
+            const bounded = (entries: z.infer<typeof treeEntries>) => {
+              metadataBytes += JSON.stringify(entries).length * 2;
+              if (metadataBytes > 4 * 1024 * 1024) { trees.clear(); metadataBytes = 0; }
+              return entries;
+            };
+            const cached = this.cache ? await this.cache.request<unknown[] | undefined>({ operation: 'tree', partition, oid }, signal) : undefined;
+            if (cached) {
+              const entries = treeEntries.parse(cached);
+              if (gitTreeEntries(entries) !== oid) throw Error('Cached source directory integrity mismatch.');
+              await this.check(signal); return bounded(entries);
+            }
+            const entries = treeEntries.parse(await this.request(this.send, { operation: 'agentTree', ...scope, oid }, signal));
+            if (this.cache) await this.cache.request({ operation: 'tree', partition, oid, entries }, signal);
+            return bounded(entries);
+          })());
           return trees.get(oid)!;
         };
         const root = pin.tree;
         const provenance = { ...workspace, manifestSnapshot: this.snapshot, member: member.path, repository, ref: expression, commit: pin.commit, publication: member.publication, dirty: member.dirty ?? false };
+        const partition = JSON.stringify([connection.id, scope.userId, scope.installationId, workspace.repository.toLowerCase(), workspace.workspace, repository]);
+        const identity = (entry: Entry) => {
+          if (entry.kind !== 'file' || !entry.version || entry.size === undefined || entry.size > maxFileBytes) throw Error('Only regular source blobs within the 2 MiB file limit can be loaded.');
+          return { partition, oid: entry.version, size: entry.size };
+        };
+        const ensure = async (entry: Entry, signal?: AbortSignal) => {
+          const key = identity(entry);
+          if (this.cache && await this.cache.request<boolean>({ operation: 'has', ...key }, signal)) return;
+          const blob = z.object({ sha: z.literal(key.oid), size: z.number().int().min(0).max(maxFileBytes), encoding: z.literal('base64'), content: z.string().max(3 * 1024 * 1024) }).parse(await this.request<GitBlob>(this.send, { operation: 'agentBlob', ...scope, oid: key.oid }, signal));
+          if (blob.size !== entry.size) throw Error('Source blob size mismatch.');
+          const bytes = verifiedGitBlobBytes(blob);
+          if (this.cache) await this.cache.request({ operation: 'put', partition, oid: key.oid, bytes }, signal);
+          return bytes;
+        };
         this.sources.set(id, { id, kind: 'github', provenance,
           authorize: signal => this.authorizeGit(connection, repository, signal),
           list: async (path, signal) => {
@@ -157,11 +200,18 @@ export class PiWorkspaceContext {
             return { entries: (await tree(oid, signal)).map(entry => ({ path: path ? `${path}/${entry.name}` : entry.name, kind: entry.type === 'tree' && entry.mode === '40000' ? 'directory' : entry.type === 'blob' && regular(entry.mode) ? 'file' : 'unsupported', size: entry.size, version: entry.oid })), complete: true };
           },
           read: async (entry, signal) => {
-            if (!entry.version || (entry.size ?? Infinity) > maxFileBytes) throw Error('Source file exceeds 128 KiB or has no verified size.');
-            const blob = z.object({ sha: z.literal(entry.version), size: z.number().int().min(0).max(maxFileBytes), encoding: z.literal('base64'), content: z.string().max(192 * 1024) }).parse(await this.request<GitBlob>(this.send, { operation: 'agentBlob', ...scope, oid: entry.version }, signal));
-            if (blob.size !== entry.size) throw Error('Source blob size mismatch.');
-            return { text: documentText(verifiedGitBlobBytes(blob)), provenance: { ...provenance, path: entry.path, version: entry.version, url: `https://github.com/${repository}/blob/${pin!.commit}/${entry.path.split('/').map(encodeURIComponent).join('/')}` } };
+            const bytes = await ensure(entry, signal);
+            const result = this.cache ? await this.cache.request<{ text: string } | undefined>({ operation: 'read', ...identity(entry) }, signal) : { text: documentText(bytes!) };
+            if (!result) throw Error('Source cache changed during read. Retry this read-only operation.');
+            return { text: result.text, provenance: { ...provenance, path: entry.path, version: entry.version, url: `https://github.com/${repository}/blob/${pin!.commit}/${entry.path.split('/').map(encodeURIComponent).join('/')}` } };
           },
+          ensure: async (entry, signal) => { await ensure(entry, signal); },
+          ...(this.cache ? { search: async (entry: Entry, pattern: SourcePattern, signal?: AbortSignal) => {
+            await ensure(entry, signal);
+            const result = await this.cache!.request<{ matches: { line: number; text: string }[]; truncated: boolean } | undefined>({ operation: 'search', ...identity(entry), pattern }, signal);
+            if (!result) throw Error('Source cache changed during search. Retry this read-only operation.');
+            return result;
+          } } : {}),
         });
       } catch (error) { await this.check(signal); this.notices.push({ source: id, error: errorText(error) }); }
     }
@@ -221,11 +271,12 @@ export class PiWorkspaceContext {
   async discover(input: unknown, signal?: AbortSignal) {
     const args = workspaceSourcesSchema.parse(input); await this.initialize(args.connectionId, signal); await this.check(signal);
     await this.sources.get('documents')!.authorize(signal);
-    return { workspace: this.scope, snapshot: this.snapshot, sources: [...this.sources.values()].map(source => ({ id: source.id, kind: source.kind, ...source.provenance })), notices: this.notices, limits: { fileBytes: maxFileBytes, entries: maxEntries, directories: maxDirectories, searchFilesPerPage: 32 }, connectionId: this.selectedConnection };
+    return { workspace: this.scope, snapshot: this.snapshot, sources: [...this.sources.values()].map(source => ({ id: source.id, kind: source.kind, ...source.provenance })), notices: this.notices, limits: { fileBytes: maxFileBytes, entries: maxEntries, directories: maxDirectories, searchFilesPerPage: 32, residentBytes: sourceLimits.residentBytes }, connectionId: this.selectedConnection };
   }
   private texts = new Map<string, Promise<{ text: string; provenance: Record<string, unknown> }>>();
   private async read(source: Source, entry: Entry, signal?: AbortSignal) {
-    if (entry.kind !== 'file' || (entry.size ?? Infinity) > maxFileBytes) throw Error('Only regular UTF-8 files up to 128 KiB can be read.');
+    if (entry.kind !== 'file' || (entry.size ?? Infinity) > maxFileBytes) throw Error('Only regular UTF-8 files up to 2 MiB can be read.');
+    if (source.kind === 'github' && this.cache) { const result = await source.read(entry, signal); await source.authorize(signal); await this.check(signal); return result; }
     const key = `${source.id}:${entry.path}`;
     if (!this.texts.has(key)) this.texts.set(key, source.read(entry, signal));
     const result = await this.texts.get(key)!; await this.check(signal); return result;
@@ -237,6 +288,10 @@ export class PiWorkspaceContext {
     await this.sources.get('documents')!.authorize(signal);
     if (source.id !== 'documents') await source.authorize(signal);
     const common = { source: source.id, storageRepository: this.scope!.repository, ...source.provenance };
+    if (args.operation === 'search' && args.regex) {
+      if (!source.search || !this.cache) throw Error('Regex search requires a browser worker and a GitHub source.');
+      await this.cache.request({ operation: 'validate', pattern: { query: args.query!, regex: true, ignoreCase: args.ignoreCase, limit: args.limit } }, signal);
+    }
     if (args.operation === 'read') {
       const slash = args.path.lastIndexOf('/'), parent = slash < 0 ? '' : args.path.slice(0, slash);
       const entry = (await source.list(parent, signal)).entries.find(entry => entry.path === args.path);
@@ -252,27 +307,83 @@ export class PiWorkspaceContext {
       return { ...common, ...result.provenance, content: selected.join('\n'), startLine: args.startLine, totalLines: lines.length, nextLine: nextLine <= lines.length ? nextLine : null };
     }
     if (args.operation === 'list') {
-      const result = await source.list(args.path, signal); await this.check(signal);
+      const result = await source.list(args.path, signal); await source.authorize(signal); await this.check(signal);
       return { ...common, entries: result.entries.slice(args.offset, args.offset + args.limit), nextOffset: args.offset + args.limit < result.entries.length ? args.offset + args.limit : null, complete: result.complete, total: result.entries.length };
     }
     const inventory = await this.walk(source, args.path, signal);
+    if (args.operation === 'size' || args.operation === 'prepare') return { ...common, ...(await this.prepare(source, inventory, args.operation === 'prepare', signal)) };
     if (args.operation === 'find') {
       const entries = inventory.entries.filter(entry => entry.path.toLowerCase().includes(args.query!.toLowerCase()));
+      await source.authorize(signal); await this.check(signal);
       return { ...common, entries: entries.slice(args.offset, args.offset + args.limit), nextOffset: args.offset + args.limit < entries.length ? args.offset + args.limit : null, coverage: inventory.coverage };
     }
     return { ...common, ...(await this.search(source, inventory, args, signal)) };
   }
   private async walk(source: Source, path: string, signal?: AbortSignal) {
-    const queue = [path], entries: Entry[] = []; let directories = 0, complete = true;
+    const queue = [path], entries: Entry[] = [], incompleteDirectories: string[] = []; let directories = 0, complete = true;
     while (queue.length && directories < maxDirectories && entries.length < maxEntries) {
-      const found = await source.list(queue.shift()!, signal); await this.check(signal); directories++; complete &&= found.complete;
+      const directory = queue.shift()!;
+      const found = await source.list(directory, signal); await this.check(signal); directories++; complete &&= found.complete;
       for (const entry of found.entries.sort((a,b) => a.path.localeCompare(b.path))) {
-        if (entry.kind === 'directory') queue.push(entry.path);
+        if (entry.kind === 'directory') {
+          if (queue.length < maxEntries) queue.push(entry.path);
+          else { complete = false; if (!incompleteDirectories.includes(directory)) incompleteDirectories.push(directory); }
+        }
         else if (entries.length < maxEntries) entries.push(entry);
-        else complete = false;
+        else { complete = false; if (!incompleteDirectories.includes(directory)) incompleteDirectories.push(directory); }
       }
     }
-    return { entries: entries.sort((a,b) => a.path.localeCompare(b.path)), coverage: { complete: complete && !queue.length, directories, files: entries.length, scope: path } };
+    return { entries: entries.sort((a,b) => a.path.localeCompare(b.path)), coverage: { complete: complete && !queue.length, directories, files: entries.length, scope: path, remainingDirectories: queue, incompleteDirectories } };
+  }
+  private async prepare(source: Source, inventory: Awaited<ReturnType<PiWorkspaceContext['walk']>>, hydrate: boolean, signal?: AbortSignal) {
+    const blobs = new Map<string, number>(), skipped: { path: string; reason: string }[] = [], directories = new Map<string, number>();
+    let pathBytes = 0, metadataBytes = 0;
+    for (const entry of inventory.entries) {
+      metadataBytes += 256 + entry.path.length * 2;
+      if (entry.kind !== 'file' || entry.size === undefined) { skipped.push({ path: entry.path, reason: 'Unsupported type or unknown size.' }); continue; }
+      pathBytes += entry.size; blobs.set(entry.version ?? entry.path, entry.size);
+      let directory = '';
+      directories.set(directory, (directories.get(directory) ?? 0) + entry.size);
+      for (const part of entry.path.split('/').slice(0, -1)) {
+        directory = directory ? `${directory}/${part}` : part;
+        directories.set(directory, (directories.get(directory) ?? 0) + entry.size);
+      }
+      if (entry.size > maxFileBytes) skipped.push({ path: entry.path, reason: 'Exceeds 2 MiB per-file transport limit.' });
+    }
+    const uniqueBlobBytes = [...blobs.values()].reduce((a, b) => a + b, 0), estimatedResidentBytes = uniqueBlobBytes * 3 + metadataBytes;
+    const fits = inventory.coverage.complete && !skipped.length && estimatedResidentBytes <= sourceLimits.residentBytes;
+    let loaded = 0;
+    if (hydrate && fits && source.ensure && this.cache) {
+      for (let offset = 0; offset < inventory.entries.length; offset += 4) {
+        await Promise.all(inventory.entries.slice(offset, offset + 4).map(async entry => { await this.check(signal); await source.ensure!(entry, signal); loaded++; }));
+      }
+    }
+    await this.check(signal); await source.authorize(signal);
+    const cache = this.cache ? await this.cache.request<SourceCacheStatus>({ operation: 'status' }, signal) : null;
+    return { coverage: inventory.coverage, pathBytes, uniqueBlobBytes, estimatedResidentBytes, directoryBytes: Object.fromEntries(directories), skipped,
+      mode: fits ? 'full' : 'directory', hydrated: hydrate && fits && loaded === inventory.entries.length && Boolean(source.ensure && this.cache), loaded, cache,
+      guidance: fits ? 'Scope fits the prototype budget. File contents may include nontext; search reports skips separately.' : 'List/narrow the path and prepare or search smaller subtrees. Metadata totals are lower bounds when coverage is incomplete.' };
+  }
+
+  /** Best-effort page-load warmup; foreground tools still resolve and authorize their own turn pins. */
+  async preload(signal?: AbortSignal) {
+    await this.initialize(undefined, signal);
+    const results: Record<string, unknown>[] = this.notices.filter(notice => notice.source.startsWith('github:')).map(notice => ({ ...notice }));
+    const sized: { source: Source; inventory: Awaited<ReturnType<PiWorkspaceContext['walk']>>; size: Awaited<ReturnType<PiWorkspaceContext['prepare']>> }[] = [];
+    for (const source of this.sources.values()) if (source.kind === 'github') {
+      try {
+        await source.authorize(signal);
+        const inventory = await this.walk(source, '', signal), size = await this.prepare(source, inventory, false, signal);
+        sized.push({ source, inventory, size });
+      }
+      catch (error) { signal?.throwIfAborted(); results.push({ source: source.id, error: errorText(error) }); }
+    }
+    const fits = !results.length && sized.every(item => item.size.mode === 'full') && sized.reduce((total, item) => total + item.size.estimatedResidentBytes, 0) <= sourceLimits.residentBytes;
+    for (const { source, inventory, size } of sized) {
+      try { results.push({ source: source.id, ...(fits ? await this.prepare(source, inventory, true, signal) : { ...size, mode: 'directory', guidance: 'Workspace exceeds the full-preload budget or has incomplete metadata. Prepare/search a selected directory.' }) }); }
+      catch (error) { signal?.throwIfAborted(); results.push({ source: source.id, error: errorText(error) }); }
+    }
+    return results;
   }
   private async search(source: Source, inventory: Awaited<ReturnType<PiWorkspaceContext['walk']>>, args: WorkspaceFilesInput, signal?: AbortSignal) {
     const matches: { path: string; version?: string; line: number; text: string; provenance: Record<string, unknown> }[] = [];
@@ -280,13 +391,21 @@ export class PiWorkspaceContext {
     for (; index < Math.min(inventory.entries.length, args.offset + 32) && matches.length < args.limit; index++) {
       const entry = inventory.entries[index];
       try {
+        if (source.search) {
+          const result = await source.search(entry, { query: args.query!, regex: args.regex, ignoreCase: args.ignoreCase, limit: Math.max(1, args.limit - matches.length) }, signal);
+          for (const match of result.matches) matches.push({ path: entry.path, version: entry.version, ...match, provenance: { ...source.provenance, path: entry.path, version: entry.version } });
+          if (result.truncated) skipped.push({ path: entry.path, reason: 'Additional matching lines omitted by result limit; read this file for full content.' });
+          continue;
+        }
+        if (args.regex) throw Error('Regex search requires the browser source worker for a GitHub source.');
         const value = await this.read(source, entry, signal), lines = value.text.split('\n');
-        for (let line = 0; line < lines.length; line++) if (lines[line].toLowerCase().includes(args.query!.toLowerCase())) {
+        for (let line = 0; line < lines.length; line++) if ((args.ignoreCase ? lines[line].toLowerCase() : lines[line]).includes(args.ignoreCase ? args.query!.toLowerCase() : args.query!)) {
           if (matches.length >= args.limit) { skipped.push({ path: entry.path, reason: 'Additional matching lines omitted by result limit; read this file for full content.' }); break; }
           matches.push({ path: entry.path, version: entry.version, line: line + 1, text: lines[line].slice(0, 300), provenance: value.provenance });
         }
       } catch (error) { await this.check(signal); skipped.push({ path: entry.path, reason: errorText(error) }); }
     }
+    await source.authorize(signal); await this.check(signal);
     return { matches, skipped, nextOffset: index < inventory.entries.length ? index : null, coverage: { ...inventory.coverage, complete: inventory.coverage.complete && args.offset === 0 && index === inventory.entries.length && !skipped.length, examinedFrom: args.offset, examinedThrough: index } };
   }
 }

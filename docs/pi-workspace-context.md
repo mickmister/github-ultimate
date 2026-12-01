@@ -88,19 +88,33 @@ revoking the read grant prevents reuse of cached S3 text.
 - `read`: UTF-8 text line windows, returning `startLine`, `totalLines`, `nextLine`.
 - `search`: case-insensitive literal substring content search, with line numbers,
   per-file provenance, skipped/error reasons and continuation by file offset.
+  `ignoreCase:false` selects case-sensitive matching. For GitHub sources in Pi Web,
+  `regex:true` uses line-oriented RE2JS patterns in the source worker. Invalid or
+  unsupported patterns fail before file downloads; backreferences/lookaround and
+  multiline matching are not part of this interface.
+- `size`: enumerate metadata below `path`, without fetching file contents. Returns
+  logical path bytes, unique blob bytes, estimated residency and directory totals.
+  Incomplete inventory totals are lower bounds, never a preload admission pass.
+- `prepare`: size and hydrate a GitHub scope only if its complete inventory fits
+  the prototype budget. Otherwise returns `mode:directory` without downloading its
+  payloads; list directories, narrow `path` and prepare/search those scopes.
 
-There is no regular-expression evaluation, symlink traversal or submodule traversal.
-Read limits are 128 KiB per regular file, 200 lines and 16,000 characters per
+There is no source mutation, symlink traversal or submodule traversal.
+Read limits are 2 MiB per regular file, 200 lines and 16,000 characters per
 window. A line too long for a window fails explicitly. Results contain at most
 100 entries/matches; search examines at most 32 files per call. Walks stop at
 2,000 files or 128 directories; S3 inventories read at most 20 listing pages.
-Each invocation allows at most 32 source members, 256 context host requests and
-16 MiB of context response bytes, within the existing Pi/codemode budgets.
+Each invocation allows at most 32 source members, 2,048 context host requests and
+32 MiB of context response bytes, within the existing Pi/codemode budgets.
 
 Coverage states whether traversal/search finished and which directory/file range
 was examined. Binary, oversized, unsupported or failed files are listed as
 skipped. Additional matches omitted by a result limit are reported. Incomplete
 coverage never proves absence; use a narrower path or read the specific file.
+`remainingDirectories` identifies queued subtrees; `incompleteDirectories` names
+directories whose inventory overflowed the bounded walk. Use paginated `list` in
+those directories. Content larger than 2 MiB is explicitly skipped in this
+prototype, including files beyond older native hosts' smaller limits.
 Stop, workspace navigation and required checkpoint failure prevent subsequent
 reads/results from proceeding. Tool results and their provenance are saved in the
 normal transcript; reload does not execute them again. A new explicit invocation
@@ -110,3 +124,43 @@ Automated acceptance covers multiple repositories, changed remote heads, hostile
 paths/blobs, revoked cached authorization, S3 binding/races, and production-browser
 Pi → QuickJS → native Git/S3 → checkpoint → reload. Fixtures do not establish a
 physical-device or live-provider acceptance run.
+
+## Browser source cache and mobile working sets
+
+Pi Web starts read-only source sizing/warmup when a chat opens and stages another
+warmup before subsequent turns. The conversation status distinguishes loading,
+fully hydrated source, directory mode and preload failure. The foreground tool
+context independently resolves and authorizes its invocation's branch pins, so a
+branch update cannot mix revisions into an executing turn. Warmup failure does not
+disable source discovery/scoped reads or imply that a complete snapshot is ready.
+
+GitHub source blobs live in a shared Web Worker and raw-byte IndexedDB cache,
+partitioned by connection, user, installation, storage workspace and source
+repository. Blob OIDs deduplicate unchanged content across chats/revisions within
+that partition. Immutable directory metadata is persisted by tree OID and verified
+against that OID on restore. Each refreshed snapshot resolves its root, reuses
+unchanged trees/blobs and loads missing objects. There is no browser working-tree
+editing model or source payload added to S3 conversation checkpoints.
+
+Prototype policy (`src/source-limits.ts`): 32 MiB estimated worker residency,
+64 MiB persistent payload storage and 4,096 persistent objects. Memory eviction is
+LRU; disk eviction is oldest-access-first, transactional with publication. Disk
+eviction can remove trees or blobs and is never a loss of edits: these objects are
+re-fetchable immutable source. Quota failures retain memory operation and are
+reported by `prepare`'s cache status. Estimates reserve three bytes per raw source
+byte for raw bytes plus decoded UTF-16, with separate inventory estimates;
+temporary RPC/decoding copies, UI and agent heaps are additional. These constants
+are conservative prototype policies, **not measured safe iPhone/iPad heap limits**.
+
+Oversized repositories remain usable through a bounded directory working set on
+iPhone/iPad. The agent can traverse metadata, prepare a subtree and search/read
+within it; searching larger scopes pages through files. A complete repository-wide
+scan still eventually reads all relevant files. LFS pointers are Git blobs, not
+hydrated external LFS payloads. No API storage-size metric or disk quota substitutes
+for physical-device memory testing. Source text is tool data, not inserted wholesale
+into the model prompt.
+
+Run `pnpm exec playwright test --config playwright.source-search.config.ts` for
+Chromium and mobile-emulated WebKit coverage of the released RE2JS worker, IndexedDB
+reload, delta downloads, authorization changes, eviction and cancellation. This
+establishes browser compatibility, not installed iPhone/iPad memory acceptance.

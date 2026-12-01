@@ -1,8 +1,12 @@
 import { expect, test } from 'vitest';
 import { PiWorkspaceContext } from '../hosted/pi-workspace-context';
 import type { PiBridge } from '../hosted/pi-transport';
-import { gitObject } from '../src/scratch';
+import { gitObject, gitTreeEntries, type ScratchEntry } from '../src/scratch';
 import { workspaceFilesSchema } from '../src/workspace-context-interface';
+import { IndexedSourceObjectStore, SourceObjectCache } from '../src/source-object-cache';
+import type { SourceCacheClient } from '../hosted/source-search-client';
+import { validateSourcePattern } from '../src/source-search';
+import 'fake-indexeddb/auto';
 
 function fixture(options: { s3?: boolean; members?: boolean; connectionCopies?: number } = {}) {
   const workspace = { repository: 'owner/storage', workspace: 'workspace' };
@@ -37,15 +41,15 @@ function fixture(options: { s3?: boolean; members?: boolean; connectionCopies?: 
       const value = blobs.get(request.oid)!;
       return (corrupt ? { ...value, content: Buffer.from('Corrupted').toString('base64') } : value) as never;
     }
-    if (request.operation === 'agentGraphql') return { data: { repository: { object: { oid: request.variables.name === 'library' ? '2'.repeat(40) : head, tree: { oid: head === 'a'.repeat(40) ? '5'.repeat(40) : '6'.repeat(40) } } } } } as never;
-    if (request.operation === 'agentTree') return (request.oid === '5'.repeat(40) ? sourceFiles : nextFiles) as never;
+    if (request.operation === 'agentGraphql') return { data: { repository: { object: { oid: request.variables.name === 'library' ? '2'.repeat(40) : head, tree: { oid: gitTreeEntries((head === 'a'.repeat(40) ? sourceFiles : nextFiles) as ScratchEntry[]) } } } } } as never;
+    if (request.operation === 'agentTree') return (request.oid === gitTreeEntries(sourceFiles as ScratchEntry[]) ? sourceFiles : nextFiles) as never;
     if (request.operation === 's3Connections') return [s3] as never;
     if (request.operation === 's3List') return { objects: [{ key: 'workspace/notes/context.txt', size: Buffer.byteLength(s3Content), etag: s3Etag }] } as never;
     if (request.operation === 's3Read') return { key: request.key, size: Buffer.byteLength(s3Content), contentType: 'text/plain', base64: Buffer.from(s3Content).toString('base64'), etag: s3Etag, versionId: 'version-1' } as never;
     throw Error(`Unexpected operation ${request.operation}`);
   };
-  const context = () => new PiWorkspaceContext(send, send, async () => selected);
-  return { context, send, calls, workspace, ids, s3, sourceFiles, docEntries, blobs, select(value?: typeof workspace) { selected = value; }, advance() { head = 'b'.repeat(40); }, corrupt() { corrupt = true; }, changeS3() { s3Content = 'Changed object'; s3Etag = 'etag-2'; } };
+  const context = (cache?: SourceCacheClient) => new PiWorkspaceContext(send, send, async () => selected, cache);
+  return { context, send, calls, workspace, ids, s3, sourceFiles, nextFiles, makeFile, docEntries, blobs, select(value?: typeof workspace) { selected = value; }, advance() { head = 'b'.repeat(40); }, corrupt() { corrupt = true; }, changeS3() { s3Content = 'Changed object'; s3Etag = 'etag-2'; } };
 }
 
 test('discovers only manifest members, pins branches once across calls, reads blobs lazily, and refreshes only for a new invocation', async () => {
@@ -151,11 +155,57 @@ test('cached Git and S3 content still require current host authorization on subs
 test('context host-request budget fails closed even when repeated reads are cached', async () => {
   const f = fixture(), context = f.context();
   let failure: unknown;
-  for (let index = 0; index < 100; index++) {
+  for (let index = 0; index < 1000; index++) {
     try { await context.files({ operation: 'read', source: 'github:app', path: 'README.md' }); }
     catch (error) { failure = error; break; }
   }
-  expect(String(failure)).toContain('256 host requests');
-  expect(f.calls.length).toBe(256);
+  expect(String(failure)).toContain('2048 host requests');
+  expect(f.calls.length).toBe(2048);
   expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(1);
+});
+
+function cacheClient(cache: SourceObjectCache): SourceCacheClient {
+  return { request: async request => {
+    if (request.operation === 'status') return cache.status() as never;
+    if (request.operation === 'validate') { validateSourcePattern(request.pattern); return true as never; }
+    if (request.operation === 'put') return await cache.put(request.partition, request.oid, request.bytes) as never;
+    if (request.operation === 'tree') return await cache.tree(request.partition, request.oid, request.entries) as never;
+    if (request.operation === 'has') return Boolean(await cache.get(request.partition, request.oid, request.size)) as never;
+    if (request.operation === 'read') return await cache.read(request.partition, request.oid, request.size) as never;
+    if (request.operation === 'search') return await cache.search(request.partition, request.oid, request.size, request.pattern) as never;
+    throw Error('Unknown cache request');
+  } };
+}
+
+test('metadata sizing does not download blobs; preparation restores across invocations and only downloads changed content', async () => {
+  const f = fixture(); f.sourceFiles.splice(1);
+  const unchanged = f.makeFile('same.ts', 'export const unchanged = true;');
+  f.sourceFiles.push(unchanged); f.nextFiles.push(unchanged);
+  const store = new IndexedSourceObjectStore(crypto.randomUUID()), client = cacheClient(new SourceObjectCache(store));
+  const size = await f.context(client).files({ operation: 'size', source: 'github:app' });
+  expect(size).toMatchObject({ mode: 'full', hydrated: false, coverage: { complete: true }, pathBytes: f.sourceFiles.reduce((total, entry) => total + entry.size!, 0) });
+  expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(0);
+  expect(await f.context(client).files({ operation: 'prepare', source: 'github:app' })).toMatchObject({ mode: 'full', hydrated: true, loaded: 2 });
+  expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(2);
+  const restored = cacheClient(new SourceObjectCache(store));
+  expect(await f.context(restored).files({ operation: 'search', source: 'github:app', query: '^needle', regex: true })).toMatchObject({ matches: [expect.objectContaining({ path: 'README.md', line: 2 })], coverage: { complete: true } });
+  expect(f.calls.filter(call => call.operation === 'agentTree')).toHaveLength(1);
+  expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(2);
+  f.advance();
+  expect(await f.context(restored).files({ operation: 'prepare', source: 'github:app' })).toMatchObject({ hydrated: true });
+  expect(f.calls.filter(call => call.operation === 'agentTree')).toHaveLength(2);
+  expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(3);
+  f.ids[0] = crypto.randomUUID();
+  await expect(f.context(restored).files({ operation: 'read', source: 'github:app', path: 'README.md' })).resolves.toMatchObject({ content: 'New branch content' });
+  // A new explicit connection may fetch its own data, but cannot use the old partition.
+  expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(4);
+});
+
+test('oversized or unsupported scopes stay in directory mode without downloading payloads', async () => {
+  const f = fixture(), client = cacheClient(new SourceObjectCache());
+  f.sourceFiles.push({ name: 'huge.ts', mode: '100644', type: 'blob', oid: 'd'.repeat(40), size: 50 * 1024 * 1024 });
+  expect(await f.context(client).files({ operation: 'prepare', source: 'github:app' })).toMatchObject({ mode: 'directory', hydrated: false, loaded: 0, skipped: expect.arrayContaining([expect.objectContaining({ path: 'huge.ts' })]) });
+  expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(0);
+  await expect(f.context(client).files({ operation: 'search', source: 'github:app', query: '(?=x)', regex: true })).rejects.toThrow();
+  expect(f.calls.filter(call => call.operation === 'agentBlob')).toHaveLength(0);
 });

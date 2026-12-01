@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { hostedRequestSchema, trustedOrigin, type HostedConnection } from './hosted-protocol';
 import { boundedJSON, gitReadSchema, maxMetadataBytes, readGit, verifiedGitBlobBytes, type GitBlob, type GitRead } from './git-reads';
 import { agentSnapshot, agentTree } from './agent-snapshot';
+import { sourceLimits } from './source-limits';
 import { readOnlyGraphql } from './agent-graphql';
 import { ApiReadCache, responseCooldown, type ApiCooldown } from './github-rate-limit';
 import { hostedGrants, loadedDocument, matchesGrant, trustedSubpath, type HostedGrant } from './hosted-access';
@@ -223,8 +224,8 @@ export class Connections {
         try {
           if (request.operation === 'agentTree') return await agentTree(request.repository, request.oid, graphql);
           if (request.operation === 'agentBlob') {
-            const value = await api(`/repos/${repo.full_name}/git/blobs/${request.oid}`, 192 * 1024);
-            const blob = z.object({ sha: z.literal(request.oid), size: z.number().int().min(0).max(128 * 1024), encoding: z.literal('base64'), content: z.string().max(192 * 1024) }).parse(value);
+            const value = await api(`/repos/${repo.full_name}/git/blobs/${request.oid}`, 3 * 1024 * 1024);
+            const blob = z.object({ sha: z.literal(request.oid), size: z.number().int().min(0).max(sourceLimits.fileBytes), encoding: z.literal('base64'), content: z.string().max(3 * 1024 * 1024) }).parse(value);
             verifiedGitBlobBytes(blob); return blob;
           }
           return await agentSnapshot(request, api, graphql);
