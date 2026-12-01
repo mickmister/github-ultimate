@@ -1,7 +1,15 @@
 # Browser Pi frontend
 
-The maintained frontend is `client/`. Preserve the upstream MIT license and exact
-source provenance in UPSTREAM.md. Removed upstream code remains in Git history.
+When a request mentions pi-web or the browser Pi UI, the edit target is
+`pi-web/client/` from the repository root (`client/` from this directory), including
+the Chat and Beads tabs in `client/chat/`. It is the production adaptation of the
+upstream in-browser `demo/`, not a second demo alongside another maintained Pi UI.
+The duplicated upstream root frontend and Node server were retired; do not target
+historical copies or generated output. The separate hosted workspace UI lives in
+`webapp/`; shared runtime/broker adapters live in `hosted/` and `src/`.
+
+Preserve the upstream MIT license and exact source provenance in UPSTREAM.md.
+Removed upstream code remains in Git history.
 
 Use explicit runtime/storage adapters. Never restore a global mock network layer,
 canned sessions, fabricated provider usage, simulated tools or sample filesystem.
