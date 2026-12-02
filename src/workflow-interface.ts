@@ -38,21 +38,22 @@ export const workflowOperations = workflowHostedSchemas.map(schema => schema.sha
 export const developmentHost = { repository: 'mickmister/gh-agentic-workflows', workflow: 'development-process.yml', ref: 'vk/46e5-vd-multi-instanc' } as const;
 export const workflowReportSchema = z.object({
   schemaVersion: z.union([z.literal(1), z.literal(2)]), workspace: z.string(), thread: z.string(), process: z.string(), executionId: z.string().regex(/^\d+-\d+$/),
-  status: z.enum(['accepted', 'exhausted', 'uncertain']), currentStep: z.string().max(200), nextStep: z.string().max(200), cycle: z.number().int().min(0).max(4),
-  candidate: z.string().regex(/^[a-f0-9]{40}$/).optional(), testsPassed: z.boolean(), evaluations: z.array(z.object({ role: z.enum(['reviewer-1', 'reviewer-2', 'tester']), candidate: z.string().regex(/^[a-f0-9]{40}$/), approval: z.enum(['approve', 'reject']) }).strict()).max(3),
+  status: z.enum(['accepted', 'exhausted', 'uncertain']), currentStep: z.string().max(200), nextStep: z.string().max(200), cycle: z.number().int().min(0).max(100),
+  candidate: z.string().regex(/^[a-f0-9]{40}$/).optional(), testsPassed: z.boolean(), evaluations: z.array(z.object({ role: z.string().regex(/^(tester|reviewer-[1-9][0-9]?)$/), candidate: z.string().regex(/^[a-f0-9]{40}$/), approval: z.enum(['approve', 'reject']) }).strict()).max(100),
   environmentCache: z.object({ status: z.string() }).passthrough().optional(),
   delivery: z.discriminatedUnion('status', [
     z.object({ status: z.literal('delivered'), kind: z.enum(['branch', 'pull-request']), repository: z.string(), branch: z.string(), candidate: z.string().regex(/^[a-f0-9]{40}$/), baseCommit: z.string().regex(/^[a-f0-9]{40}$/).optional(), commits: z.array(z.string().regex(/^[a-f0-9]{40}$/)).max(1000).optional(), commitsPartial: z.boolean().optional(), url: z.string().url(), receipts: z.array(z.string()).max(3) }).strict(),
     z.object({ status: z.literal('blocked'), reason: z.string(), candidate: z.string().optional(), receipts: z.array(z.string()).max(3) }).strict(),
   ]).optional(), analysis: z.enum(['pending', 'running', 'complete', 'failed']).optional(), reviewRequestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/).optional(),
 }).strict().superRefine((report, ctx) => {
-  if ((report.schemaVersion === 1 || report.status === 'accepted') && (!report.candidate || report.cycle < 1 || new Set(report.evaluations.map(e => e.role)).size !== 3) || report.evaluations.some(e => e.candidate !== report.candidate) || report.status === 'accepted' && (!report.testsPassed || report.evaluations.some(e => e.approval !== 'approve'))) ctx.addIssue({ code: 'custom', message: 'Candidate acceptance lacks bound checks and three explicit approvals.' });
+  const roles = new Set(report.evaluations.map(e => e.role));
+  if (roles.size !== report.evaluations.length || (report.schemaVersion === 1 || report.status === 'accepted') && (!report.candidate || report.cycle < 1 || !roles.has('tester') || roles.size < 2 || report.schemaVersion === 1 && roles.size !== 3) || report.evaluations.some(e => e.candidate !== report.candidate) || report.status === 'accepted' && (!report.testsPassed || report.evaluations.some(e => e.approval !== 'approve'))) ctx.addIssue({ code: 'custom', message: 'Candidate acceptance lacks bound checks and distinct explicit approvals.' });
   if (report.schemaVersion === 2 && (!report.delivery || !report.analysis || !report.reviewRequestId || report.delivery.status === 'delivered' && (report.status !== 'accepted' || report.delivery.candidate !== report.candidate))) ctx.addIssue({ code: 'custom', message: 'Delivery requires a bound accepted candidate and review/analysis state.' });
   if (report.delivery?.status === 'delivered' && (report.delivery.baseCommit === report.delivery.candidate || report.delivery.commits && (!report.delivery.commits.includes(report.delivery.candidate) || new Set(report.delivery.commits).size !== report.delivery.commits.length))) ctx.addIssue({ code: 'custom', message: 'Delivered source range must include its unique candidate commits.' });
 });
 export const workflowProgressSchema = z.object({ schemaVersion: z.literal(1), workspace: z.string(), thread: z.string(), process: z.string(), executionId: z.string().regex(/^\d+-\d+$/),
-  updatedAt: z.string().datetime(), currentStep: z.string().max(200), nextStep: z.string().max(200), cycle: z.number().int().min(0).max(4), maxCycles: z.literal(4),
-  roles: z.array(z.object({ role: z.enum(['implementer', 'reviewer-1', 'reviewer-2', 'tester']), status: z.enum(['running', 'completed']) }).strict()).max(4),
+  updatedAt: z.string().datetime(), currentStep: z.string().max(200), nextStep: z.string().max(200), cycle: z.number().int().min(0).max(100), maxCycles: z.number().int().min(1).max(100),
+  roles: z.array(z.object({ role: z.string().regex(/^[\w.-]{1,100}$/), status: z.enum(['running', 'completed', 'result-recorded', 'failed']) }).strict()).max(100),
   delivery: z.enum(['pending', 'delivered', 'blocked', 'uncertain']), analysis: z.enum(['pending', 'running', 'complete', 'failed']), reviewUrl: z.string().url().optional(),
 }).strict();
 export const workflowObservationSchema = workflowDeliverySchema.extend({ executionState: z.string().optional(), conclusion: z.string().nullable().optional(), attempt: z.number().int().positive().optional(),

@@ -34,6 +34,7 @@ export const hostedRequestSchema = z.discriminatedUnion('operation', [
   reviewWriteSchema,
   reviewProgressSchema,
   actionsReadSchema,
+  z.object({ operation: z.literal('sourceCompare'), id: z.string().uuid(), installationId: z.number().int().positive(), repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/), base: z.string().regex(/^[a-f0-9]{40}$/), candidate: z.string().regex(/^[a-f0-9]{40}$/) }).strict(),
   commitCiRequestSchema,
   ...workflowHostedSchemas,
   ...s3HostedSchemas,

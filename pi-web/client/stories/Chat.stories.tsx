@@ -8,11 +8,14 @@ import { usePreviewSlots } from '../chat/PreviewSlots.hooks';
 import { conversation, tools } from './sdk-messages';
 import { useBeads } from '../chat/Beads.hooks';
 import { fixtureWorkspace, storyBeadsHost } from './beads-fixture';
+import { useRuns } from '../chat/Runs.hooks';
 
 type Mode = 'conversation' | 'draft' | 'tools' | 'interrupted' | 'save-error' | 'beads';
 function ChatStory({ mode = 'conversation', device = 'desktop' }: { mode?: Mode; device?: 'phone' | 'tablet' | 'desktop' }) {
   const settings = useSettings(device);
-  const beads = useBeads(fixtureWorkspace, storyBeadsHost), [panel, choosePanel] = useState<'chat' | 'beads'>(mode === 'beads' ? 'beads' : 'chat');
+  const beads = useBeads(fixtureWorkspace, storyBeadsHost), [panel, choosePanel] = useState<'chat' | 'beads' | 'runs'>(mode === 'beads' ? 'beads' : 'chat');
+  const [section, chooseSection] = useState<'agents' | 'runs'>('agents');
+  const runs = useRuns(fixtureWorkspace, [], false, false);
   const theme = useTheme(), [draft, setDraft] = useState(''), [search, setSearch] = useState(''), [showList, setShowList] = useState(device !== 'phone');
   const previews = usePreviewSlots(async () => ({ workspace: 'storybook-workspace', slots: [{ id: 'repo:storybook', title: 'Storybook', service: 'storybook', repository: 'example/repo', url: 'https://preview.example/storybook/' }] }));
   const [draftMode, setDraftMode] = useState(mode === 'draft'), [dirty, setDirty] = useState(mode === 'save-error');
@@ -21,6 +24,7 @@ function ChatStory({ mode = 'conversation', device = 'desktop' }: { mode?: Mode;
   const storage = { id: 'storage', revision: '1', name: 'Private conversations', endpoint: 'https://storage.example/', bucket: 'conversations', prefix: 'private/', region: 'us-east-1', addressing: 'path' as const, allowRead: true, allowUpload: true, allowOverwrite: false, hostedGrants: [] };
   const chats = [{ sessionId: 'conversation', reference: 'checkpoint', label: 'Browser conversation architecture', updatedAt: '2026-11-24T10:00:00Z', messageCount: 2 }];
   const model: ChatModel = {
+    runs, section, chooseSection, reviewChanges: () => {}, reviewWorkflow: () => {},
     workspaceCi: { enabled: false, value: undefined, error: undefined },
     workflows: { workflows: [], now: Date.parse('2026-11-24T10:00:00Z'), offline: false, error: false },
     beads, panel, choosePanel, attachment: undefined, attach: () => {}, sendAttachment: async () => {}, destinationSearch: '', setDestinationSearch: () => {}, closeAttachment: () => {}, changeAttachment: () => {},

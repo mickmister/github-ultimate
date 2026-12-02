@@ -32,6 +32,78 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (server) await new Promise<void>(done => server.close(() => done())); });
 
+test('a streaming agent keeps its turn and durable transcript while Runs browses another workspace', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; }), remote = remoteFixture(() => held), fixture = await nativeFixture(page, `${origin}${base}`, remote);
+  fixture.seedRun('other-workspace', 124);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 }); await page.goto(fixture.url);
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep working while I inspect a run'); await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    const navigation = page.getByRole('navigation', { name: 'Application', exact: true });
+    await navigation.getByRole('button', { name: 'Runs', exact: true }).click();
+    await page.getByRole('region', { name: 'All workspace runs' }).getByLabel('Workspace', { exact: true }).selectOption('other-workspace');
+    await expect(page.getByRole('region', { name: 'All workspace runs' }).getByRole('article')).toHaveCount(1);
+    await page.setViewportSize({ width: 844, height: 390 }); release();
+    await navigation.getByRole('button', { name: 'Agents', exact: true }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 1: Café 🌴'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
+    expect(new URL(page.url()).searchParams.get('workspace')).toBe('selected-workspace'); expect(remote.requests).toHaveLength(1);
+  } finally { release(); fixture.dispose(); }
+});
+
+test('a run opens its exact workflow-created review inside Pi Web without inference or hosted-app navigation', async ({ page }) => {
+  const remote = remoteFixture(), fixture = await nativeFixture(page, `${origin}${base}`, remote);
+  const row = fixture.seedRun(), target = fixture.previews.document('threads/conversation/review.md', '# Retained workflow review\n\nInspect this exact delivered candidate.');
+  const pin = fixture.previews.document('review-requests/exact-workflow/request.json', JSON.stringify({ kind: 'review-request', schema_version: 2, request_id: 'exact-workflow', revision_id: 'r1', workspace: fixture.previews.workspace, execution: { kind: 'development', id: row.executionId, process: row.binding.process, thread_id: 'conversation' }, thread: 'threads/conversation', title: 'Candidate review', purpose: 'Review retained delivery', question: 'Does this match the assignment?', status: 'published', change_kind: 'implemented', members: [{ kind: 'document', id: 'delivery', label: 'Delivery report', target }] }));
+  const link = new URL(`${origin}${base}`); link.hash = `/reviews/exact-workflow?repository=owner%2Fstorage&workspace=${fixture.previews.workspace}&version=${pin.version}&snapshot=${pin.snapshot}`;
+  const entry = [...remote.objects.values()].find(v => JSON.parse(v.text).executionId === row.executionId && JSON.parse(v.text).reference);
+  const value = JSON.parse(entry!.text); value.result.reviewUrl = link.href; entry!.text = JSON.stringify(value);
+  try {
+    await page.goto(fixture.url); await page.getByRole('navigation', { name: 'Application', exact: true }).getByRole('button', { name: 'Runs', exact: true }).click();
+    await page.getByRole('region', { name: 'All workspace runs' }).getByRole('button', { name: 'Review changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Review request', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Workflow review request' })).toContainText('Inspect this exact delivered candidate.');
+    await expect(page.getByRole('textbox', { name: 'Review feedback' })).toBeVisible();
+    expect(page.url()).toContain('/pi-web/'); expect(remote.requests).toHaveLength(0);
+  } finally { fixture.dispose(); }
+});
+
+for (const [width, height] of [[390, 844], [844, 390], [768, 1024], [1024, 768], [1440, 900], [900, 1440]]) test(`${width}x${height}: Runs uses the default store, scopes workspaces and retains pinned detail and the chat draft through rotation`, async ({ page }) => {
+  const remote = remoteFixture(), fixture = await nativeFixture(page, `${origin}${base}`, remote);
+  fixture.seedRun(); fixture.seedRun('other-workspace', 124);
+  try {
+    await page.setViewportSize({ width, height }); await page.goto(fixture.url);
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this draft while reviewing code');
+    const navigation = page.getByRole('navigation', { name: 'Application', exact: true });
+    await navigation.getByRole('button', { name: 'Runs', exact: true }).click();
+    const global = page.getByRole('region', { name: 'All workspace runs' });
+    await expect(global.getByRole('article')).toHaveCount(2);
+    await global.getByLabel('Workspace', { exact: true }).selectOption('selected-workspace');
+    await expect(global.getByRole('article')).toHaveCount(1);
+    await expect(global).toContainText('1 files · +2 / −1 · 1 commits');
+    await global.getByRole('button', { name: 'Review changes', exact: true }).click();
+    const detail = page.getByRole('region', { name: 'Run detail', exact: true });
+    await expect(detail.getByLabel('Pinned source diff')).toContainText('+retained');
+    await page.setViewportSize({ width: height, height: width });
+    await expect(detail.getByLabel('Pinned source diff')).toContainText('+retained');
+    await detail.getByText('Workflow inputs · retained validated request', { exact: true }).click();
+    await expect(detail).toContainText('maxCycles');
+    await navigation.getByRole('button', { name: 'Agents', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this draft while reviewing code');
+    await page.getByRole('tab', { name: 'Runs', exact: true }).click();
+    const local = page.getByRole('region', { name: 'Conversation runs', exact: true });
+    await expect(local.getByLabel('Run scope')).toHaveValue('chat'); await expect(local).toContainText('No runs in this scope.');
+    await local.getByLabel('Run scope').selectOption('workspace'); await expect(local.getByRole('article')).toHaveCount(1);
+    expect(remote.requests).toHaveLength(0);
+    await navigation.getByRole('button', { name: 'Runs', exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'All workspace runs' }).getByRole('article')).toHaveCount(2);
+    expect(remote.requests).toHaveLength(0);
+  } finally { fixture.dispose(); }
+});
+
 test('restored conversation shows live workflow steps and elapsed time, polls without inference and stops at completion', async ({ page }) => {
   const remote = remoteFixture(), workflow = workflowFixture(`${origin}${base}`), fixture = await nativeFixture(page, `${origin}${base}`, remote, workflow.host);
   const sessionId = await fixture.seedWorkflow(workflow.execution);
@@ -53,7 +125,8 @@ test('restored conversation shows live workflow steps and elapsed time, polls wi
     await page.context().setOffline(true); await expect(card).toContainText('Offline.');
     await page.context().setOffline(false); await expect(card).not.toContainText('Offline.');
     await expect(card.locator('time').first()).not.toHaveAttribute('dateTime', beforeOffline!);
-    workflow.complete(); await page.clock.fastForward(11000);
+    workflow.complete();
+    for (let i = 0; i < 45; i++) { await page.clock.fastForward(1000); await new Promise(done => setTimeout(done, 30)); }
     await expect(card).toContainText('Delivery: delivered'); await expect(card).toContainText('Analysis: complete');
     await expect(card).toContainText('8/8 steps finished');
     const polls = workflow.polls(); await page.clock.fastForward(30000); expect(workflow.polls()).toBe(polls);
@@ -399,7 +472,7 @@ test(`${width}px: Alohak workspace tabs, discreet sidebar and modal settings ret
   try {
     await page.setViewportSize({ width, height: 900 }); await page.goto(fixture.url);
     await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-    await expect(page.getByRole('tab')).toHaveCount(2); await expect(page.getByRole('tab', { name: 'Chat', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab')).toHaveCount(3); await expect(page.getByRole('tab', { name: 'Chat', exact: true })).toHaveAttribute('aria-selected', 'true');
     const input = page.getByRole('textbox', { name: 'Message', exact: true }); await input.fill('Keep draft through settings');
     await expect(page.getByRole('combobox', { name: 'Inference connection' })).not.toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();

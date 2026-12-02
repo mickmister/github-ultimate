@@ -111,6 +111,45 @@ test('post-turn S3 telemetry neither blocks chat completion nor fails saved hist
   expect(new Set(traces).size).toBe(2); expect(f.requests).toHaveLength(2);
 });
 
+test('completion and pinned review hints persist without inference, deduplicate on restore and reach only the next requested turn', async () => {
+  const f = fixture(), store = new ChatStorage(f.bridge, f.storage), original = new BrowserChat(store, f.inference, f.bridge);
+  await original.retrySave();
+  const saved = await store.read(original.snapshot().sessionId!, original.snapshot().reference!);
+  const execution = { executionReference: crypto.randomUUID(), digest: 'd'.repeat(64), workspace: 'workspace', thread: 'thread', process: 'native-config', engineCommit: 'a'.repeat(40), userId: 7, installationId: 8, attemptedAt: '2026-11-25T00:00:00Z', state: 'dispatched' as const, runId: 123, connectionId: crypto.randomUUID() };
+  const checkpoint = { ...saved, workflow_executions: [execution] }, reference = await store.save(checkpoint);
+  const review = { url: `https://example.test/app/#/reviews/exact?repository=owner%2Fstorage&workspace=workspace&version=${'b'.repeat(40)}&snapshot=${'c'.repeat(40)}`, version: 'b'.repeat(40), snapshot: 'c'.repeat(40) };
+  let available = false;
+  const workflowBridge: PiBridge = async request => {
+    if (request.operation === 'connections') return [{ id: execution.connectionId, user: { id: 7 }, installation: { id: 8 } }] as never;
+    if (request.operation === 'workflowStatus') return { ...execution, executionState: 'completed', conclusion: 'success', attempt: 1,
+      progress: { schemaVersion: 1, workspace: execution.workspace, thread: execution.thread, process: execution.process, executionId: '123-1', updatedAt: new Date().toISOString(), currentStep: 'analysis', nextStep: 'human-review', cycle: 1, maxCycles: 4, roles: [], delivery: 'pending', analysis: available ? 'complete' : 'pending' },
+      ...(available ? { review } : {}) } as never;
+    throw Error(`Unexpected operation ${request.operation}`);
+  };
+  const chat = new BrowserChat(store, f.inference, f.bridge, { checkpoint, reference }, undefined, workflowBridge);
+  f.setFailSave(true);
+  await expect(chat.refreshWorkflows()).rejects.toThrow('refresh incomplete');
+  expect(chat.snapshot().dirty).toBe(true);
+  f.setFailSave(false);
+  await chat.refreshWorkflows();
+  expect(chat.snapshot().workflowNotices).toHaveLength(1); expect(f.requests).toHaveLength(0);
+  available = true; await chat.refreshWorkflows(); await chat.refreshWorkflows();
+  expect(chat.snapshot().workflowNotices).toHaveLength(2); expect(f.requests).toHaveLength(0);
+  const latest = await store.read(chat.snapshot().sessionId!, chat.snapshot().reference!);
+  expect(latest.workflow_notices?.filter(n => !n.consumed)).toHaveLength(2);
+  const restored = new BrowserChat(store, f.inference, f.bridge, { checkpoint: latest, reference: chat.snapshot().reference! }, undefined, workflowBridge);
+  await restored.refreshWorkflows(); expect(restored.snapshot().workflowNotices).toHaveLength(2);
+  await restored.send('What should I review?');
+  expect(f.requests).toHaveLength(1);
+  expect(f.requests[0].messages[0].content).toContain('Review request ready for workflow native-config');
+  expect(f.requests[0].messages[0].content).toContain(review.url);
+  expect((await store.read(restored.snapshot().sessionId!, restored.snapshot().reference!)).workflow_notices?.every(n => n.consumed)).toBe(true);
+  await restored.send('Thanks');
+  expect(f.requests[1].messages[0].content).not.toContain('Review request ready for workflow native-config');
+  const unrelated = new BrowserChat(store, f.inference, f.bridge); await unrelated.send('Different conversation');
+  expect(f.requests[2].messages[0].content).not.toContain('native-config');
+});
+
 function copiedStorageFixture(sameTimestamp = false) {
   const f = fixture(1, sameTimestamp); f.storage.endpoint = 'https://s3.us-west-004.backblazeb2.com/';
   const r2 = { ...f.storage, id: crypto.randomUUID(), revision: crypto.randomUUID(), endpoint: 'https://account.r2.cloudflarestorage.com/', region: 'auto' };

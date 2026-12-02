@@ -78,6 +78,19 @@ test('Pi repository tools reject a changed GitHub identity or installation befor
   expect(calls.slice(count).every(call => !call.url.includes('/repos/outside/'))).toBe(true);
 });
 
+test('in-app source comparisons pin the ancestor/candidate, preserve missing patch coverage and reject outside repositories', async () => {
+  const connection = await login(), base = 'a'.repeat(40), candidate = 'b'.repeat(40);
+  await broker.handle({ operation: 'selectInstallation', id: connection.id, installationId: 1 });
+  await broker.handle({ operation: 'grantOrigin', id: connection.id, origin: 'https://example.test', subpath: '/pi-web/' });
+  apiOverride = url => url.includes('/compare/') ? Response.json({ base_commit: { sha: base }, merge_base_commit: { sha: base }, total_commits: 1, commits: [{ sha: candidate }], files: [{ filename: 'one.ts', status: 'modified', additions: 7, deletions: 3, patch: '@@\n+new\n-old' }, { filename: 'binary.png', status: 'added', additions: 0, deletions: 0 }] }) : undefined;
+  const request = { operation: 'sourceCompare', id: connection.id, installationId: 1, repository: 'mickmister/workspace-storage', base, candidate };
+  expect(await broker.handleHosted('https://example.test/pi-web/', request)).toMatchObject({ base, candidate, fileCount: 2, additions: 7, deletions: 3, patchUnavailable: expect.stringContaining('omitted') });
+  const count = calls.length;
+  await expect(broker.handleHosted('https://example.test/pi-web/', { ...request, repository: 'outside/repo' })).rejects.toThrow('not available');
+  await expect(broker.handleHosted('https://example.test/other/', request)).rejects.toThrow('approved');
+  expect(calls.slice(count).some(c => c.url.includes('/repos/outside/'))).toBe(false);
+});
+
 test('GraphQL broker validates operation AST before HTTP and preserves query variables and partial errors', async () => {
   const connection = await login();
   await broker.handle({ operation: 'selectInstallation', id: connection.id, installationId: 1 });

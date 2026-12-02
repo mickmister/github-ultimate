@@ -47,5 +47,5 @@ export function previewFixture(source: string, contextFiles = false) {
     throw Error(`Unexpected fixture route ${url.pathname}`);
    };
    const connections = new Connections(store, fetcher);
-    return { host: new MobileGitHub(connections), record, fetcher, navigation, branch, workspace, calls, document(path: string, text: string) { generation++; file(`documents/${path}`, text, true); }, update() { generation++; file('documents/workspace-config.json', config('Updated Storybook')); }, remove() { generation++; files.delete('documents/workspace-config.json'); } };
+    return { host: new MobileGitHub(connections), record, fetcher, navigation, branch, workspace, calls, document(path: string, text: string) { generation++; file(`documents/${path}`, text, true); const snapshot = createHash('sha1').update(`${workspace}:${generation}`).digest('hex'); identities.set(snapshot, workspace); return { resource: path, version_kind: 'git-blob' as const, version: files.get(`documents/${path}`)!.sha, snapshot }; }, update() { generation++; file('documents/workspace-config.json', config('Updated Storybook')); }, remove() { generation++; files.delete('documents/workspace-config.json'); } };
 }

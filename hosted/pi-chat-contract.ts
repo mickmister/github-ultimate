@@ -12,11 +12,15 @@ export type ChatWorkflow = { execution: WorkflowDelivery & { storageRepository?:
 export function workflowNeedsRefresh(workflow: ChatWorkflow) {
   const observed = workflow.observation;
   if (observed?.executionState !== 'completed') return true;
+  // Completion and review publication are separate. Do not stop observing a
+  // delivered run while its review/analysis projection is still arriving.
+  const analysis = observed.progress?.analysis ?? observed.result?.analysis;
+  if (analysis === 'pending' || analysis === 'running') return true;
   if (observed.result?.delivery?.status !== 'delivered') return false;
   // Failed CI can be rerun independently of the completed development execution.
   return !observed.sourceCi || observed.sourceCi.partial || observed.sourceCi.state !== 'success';
 }
-export type ChatSnapshot = { sessionId?: string; reference?: string; title: string; messages: ChatMessage[]; busy: boolean; dirty: boolean; phase: 'idle' | 'pending' | 'interrupted'; error?: string; streaming?: boolean; telemetry?: import('./pi-telemetry').PiTelemetryStatus; workflows?: ChatWorkflow[] };
+export type ChatSnapshot = { sessionId?: string; reference?: string; title: string; messages: ChatMessage[]; busy: boolean; dirty: boolean; phase: 'idle' | 'pending' | 'interrupted'; error?: string; streaming?: boolean; telemetry?: import('./pi-telemetry').PiTelemetryStatus; workflows?: ChatWorkflow[]; workflowNotices?: import('../src/workflow-notifications').WorkflowNotice[] };
 export interface ChatHandle {
   snapshot(): ChatSnapshot;
   subscribe(listener: () => void): () => void;
@@ -29,6 +33,7 @@ export interface PiWebRuntime {
   protocolVersion: 2;
   beads(workspace?: ChatWorkspace, connectionId?: string): import('./pi-beads').PiBeadsHandle | undefined;
   preferences(): Promise<import('../src/page-storage').HydratedPageStorage>;
+  runs?(): Promise<import('./pi-runs-contract').PiRuns>;
   connections(): Promise<{ inference: PublicInferenceConnection[]; storage: PublicS3Connection[] }>;
   storageId(storage: PublicS3Connection): string;
   list(storage: PublicS3Connection): Promise<ChatCatalog>;

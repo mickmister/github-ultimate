@@ -80,7 +80,7 @@ export function resolvePreviewSlots(config: WorkspaceConfig, manifest: Workspace
   });
 }
 type Send = <T>(request: HostedRequest) => Promise<T>;
-export async function loadPreviewSlots(send: Send, search: string): Promise<PreviewCatalog> {
+export async function loadPreviewSlots(send: Send, search: string, defaultStore?: { connectionId: string; installationId: number; repository: string }): Promise<PreviewCatalog> {
   const params = new URLSearchParams(search), explicit = ['connection', 'repository', 'workspace'].some(key => params.has(key));
   const connections = await send<HostedConnection[]>({ operation: 'connections' });
   let selected = connections.find(item => item.id === params.get('connection'));
@@ -95,7 +95,14 @@ export async function loadPreviewSlots(send: Send, search: string): Promise<Prev
     if (available.length !== 1) throw Error('Choose an authorized GitHub connection for this workspace in Documents.');
     selected = available[0];
   }
-  const context = explicit ? { connectionId: selected?.id, repository: params.get('repository'), workspace: params.get('workspace'), installationId: params.has('installation') ? Number(params.get('installation')) : selected?.installation?.id } : await send<unknown>({ operation: 'loadNavigation' });
+  const previous = explicit ? undefined : await send<WorkspaceNavigation | null>({ operation: 'loadNavigation' });
+  if (!explicit && defaultStore && (!previous || previous.repository.toLowerCase() !== defaultStore.repository.toLowerCase())) {
+    const connection = connections.find(c => c.id === defaultStore.connectionId && c.installation?.id === defaultStore.installationId);
+    if (!connection) throw Error('Default workspace store is unavailable. Update Settings → Runs.');
+    const discovered = await new WorkspaceReader(send as GitTransport, connection.id, defaultStore.repository, defaultStore.installationId).discover();
+    return { slots: [], workspaces: discovered.filter(w => w.documents).map(w => ({ repository: defaultStore.repository, workspace: w.name })) };
+  }
+  const context = explicit ? { connectionId: selected?.id, repository: params.get('repository'), workspace: params.get('workspace'), installationId: params.has('installation') ? Number(params.get('installation')) : selected?.installation?.id } : defaultStore && previous ? { ...previous, connectionId: defaultStore.connectionId, installationId: defaultStore.installationId } : previous;
   if (!context) return { slots: [] };
   const parsed = workspaceNavigationSchema.safeParse(context);
   if (!parsed.success) throw Error('Choose a nugs workspace in Documents, then retry previews.');

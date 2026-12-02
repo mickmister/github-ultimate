@@ -14,6 +14,7 @@ import { useBeads } from './Beads.hooks';
 import { withBeadContext, type BeadReference } from '../../../src/bead-context';
 import { useWorkflowStatus } from './WorkflowStatus.hooks';
 import { useWorkspaceCi } from './WorkspaceCi.hooks';
+import { useRuns } from './Runs.hooks';
 export { workspaceKey } from './chat-route';
 
 const empty: ChatSnapshot = { title: 'Alohak', messages: [], busy: false, dirty: false, phase: 'idle' };
@@ -46,7 +47,9 @@ export function useChat() {
   const workspace = route.kind === 'workspace' ? route.workspace : undefined;
   const workspaceCi = useWorkspaceCi(workspace);
   const beads = useBeads(workspace);
-  const [panel, setPanel] = useState<'chat' | 'beads'>('chat');
+  const [panel, setPanel] = useState<'chat' | 'beads' | 'runs'>('chat');
+  const [section, setSection] = useState<'agents' | 'runs'>('agents');
+  const runs = useRuns(workspace, snapshot.workflows ?? [], section === 'runs' || panel === 'runs' || Boolean(snapshot.workflows?.length), section === 'runs');
   const [draftBeads, setDraftBeads] = useState<BeadReference[]>([]), [pickerOpen, setPickerOpen] = useState(false), [pickerSearch, setPickerSearch] = useState('');
   const [attachment, setAttachment] = useState<{ workspace: ChatWorkspace; beads: BeadReference[]; destination: string; message: string; error: string }>();
   const [destinationSearch, setDestinationSearch] = useState('');
@@ -64,7 +67,10 @@ export function useChat() {
   const selectedStorage = storage.find(item => item.id === storageId), selectedInference = inference.find(item => item.id === inferenceId);
   function stashDraft() { drafts.current.set(workspaceKey(workspace) + ':' + (active.current?.snapshot().sessionId ?? 'new'), { text: draft, beads: draftBeads }); }
   function restoreDraft(session?: string, target = workspace) { const saved = drafts.current.get(workspaceKey(target) + ':' + (session ?? 'new')); setDraft(saved?.text ?? ''); setDraftBeads(saved?.beads ?? []); }
-  function choosePanel(next: 'chat' | 'beads') { setPanel(next); const url = new URL(location.href); if (next === 'beads') url.searchParams.set('panel', next); else url.searchParams.delete('panel'); writeURL(url); }
+  function choosePanel(next: 'chat' | 'beads' | 'runs') { setPanel(next); const url = new URL(location.href); if (next !== 'chat') url.searchParams.set('panel', next); else url.searchParams.delete('panel'); writeURL(url); }
+  function chooseSection(next: 'agents' | 'runs') { setSection(next); const url = new URL(location.href); if (next === 'runs') url.searchParams.set('section', next); else url.searchParams.delete('section'); writeURL(url); }
+  function reviewWorkflow(url: string) { choosePanel('runs'); void runs.openReview(url); }
+  function reviewChanges(workflow: NonNullable<ChatSnapshot['workflows']>[number]) { choosePanel('runs'); void runs.openExecution(workflow); }
   const workspaceOptions = new Map<string, ChatWorkspace>();
   for (const item of [...(previews.catalog?.workspaces ?? []), ...chats.flatMap(chat => chat.workspace ? [chat.workspace] : []), ...(workspace ? [workspace] : [])]) workspaceOptions.set(workspaceKey(item), item);
   const workspaces = [...workspaceOptions.values()];
@@ -99,7 +105,8 @@ export function useChat() {
     try {
       setRoute({ kind: 'chooser' }); setChat(undefined); active.current = undefined; setDraftMode(false); setMovedConversation(undefined);
       let scope = chatRoute(location.search); setRoute(scope);
-      setPanel(params.get('panel') === 'beads' ? 'beads' : 'chat');
+      setPanel(params.get('panel') === 'runs' ? 'runs' : params.get('panel') === 'beads' ? 'beads' : 'chat');
+      setSection(params.get('section') === 'runs' ? 'runs' : 'agents');
       navigation.current = location.href;
       const api = await runtime();
       // Start loading immediately, independently of inference/S3/session restore.
@@ -140,7 +147,8 @@ export function useChat() {
   const popstate = useEffectEvent(() => {
     const before = new URL(navigation.current || location.href), after = new URL(location.href);
     before.searchParams.delete('panel'); after.searchParams.delete('panel');
-    if (before.href === after.href) { setPanel(new URL(location.href).searchParams.get('panel') === 'beads' ? 'beads' : 'chat'); navigation.current = location.href; return; }
+    before.searchParams.delete('section'); after.searchParams.delete('section');
+    if (before.href === after.href) { const params = new URL(location.href).searchParams; setPanel(params.get('panel') === 'runs' ? 'runs' : params.get('panel') === 'beads' ? 'beads' : 'chat'); setSection(params.get('section') === 'runs' ? 'runs' : 'agents'); navigation.current = location.href; return; }
     if (working.current || active.current?.snapshot().busy || active.current?.snapshot().dirty) { history.pushState(null, '', navigation.current); setError('Finish saving or stop the current turn before switching workspace.'); return; }
     bootstrap();
   });
@@ -304,7 +312,7 @@ export function useChat() {
     });
   }
   const workspaceChats = [...canonical.values()].filter(item => inChatScope(route, item.workspace));
-  return { workspaceCi, workflows, beads, panel, choosePanel, attachment, attach, sendAttachment, destinationSearch, setDestinationSearch, closeAttachment: () => setAttachment(undefined), changeAttachment: (patch: Partial<NonNullable<typeof attachment>>) => setAttachment(value => value ? { ...value, ...patch } : value),
+  return { runs, section, chooseSection, reviewWorkflow, reviewChanges, workspaceCi, workflows, beads, panel, choosePanel, attachment, attach, sendAttachment, destinationSearch, setDestinationSearch, closeAttachment: () => setAttachment(undefined), changeAttachment: (patch: Partial<NonNullable<typeof attachment>>) => setAttachment(value => value ? { ...value, ...patch } : value),
     draftBeads, removeDraftBead: (id: string) => setDraftBeads(value => value.filter(bead => bead.id !== id)), pickerOpen, pickerSearch, setPickerSearch, openPicker: () => setPickerOpen(true), closePicker: () => setPickerOpen(false), addPickedBeads: () => { setDraftBeads(value => [...new Map([...value, ...beads.selected].map(bead => [bead.id, bead])).values()]); setPickerOpen(false); }, workspaceChats,
     theme, previews: scopedPreviews, route, movedConversation, followConversation, workspace, workspaces, canCreate, chooseWorkspace, moveWorkspace, snapshot, presentation, inference, storage, inferenceId, storageId, selectedStorage, selectedInference, chats: workspaceChats.filter(item => item.label.toLowerCase().includes(search.trim().toLowerCase())), search, draftMode, busy: busy || snapshot.busy, error: error || snapshot.error, draft, showList,
     copiedCount: copied.reduce((count, item) => count + item.conversations, 0), importCopied,

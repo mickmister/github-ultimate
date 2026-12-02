@@ -260,6 +260,18 @@ export class Connections {
         if (!repo || !installation || !['read', 'write'].includes(installation.permissions.actions ?? '')) throw new ConnectionError('Actions read access is required on this repository.');
         return actionResult(request, await this.api(record, actionPath(request), maxMetadataBytes, 'conditional'));
       }
+      if (request.operation === 'sourceCompare') {
+        if (!record.user || !record.tokens || record.installation?.id !== request.installationId) throw new ConnectionError('Reconnect the source connection and installation.');
+        const repo = (await this.repositories(record)).find(repo => repo.full_name.toLowerCase() === request.repository.toLowerCase());
+        if (!repo) throw new ConnectionError('Source repository is not available through this installation and user.');
+        const raw = await this.api(record, `/repos/${repo.full_name}/compare/${request.base}...${request.candidate}`, maxMetadataBytes, 'immutable');
+        const value = z.object({ base_commit: z.object({ sha: z.literal(request.base) }), merge_base_commit: z.object({ sha: z.string() }), total_commits: z.number().int().nonnegative(), commits: z.array(z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) })),
+          files: z.array(z.object({ filename: z.string(), status: z.string(), additions: z.number().int().nonnegative(), deletions: z.number().int().nonnegative(), patch: z.string().optional() })).max(300) }).parse(raw);
+        if (value.merge_base_commit.sha !== request.base || request.base !== request.candidate && !value.commits.some(commit => commit.sha === request.candidate)) throw new ConnectionError('Source comparison is incomplete or the base is not an ancestor.');
+        return { schemaVersion: 1, repository: repo.full_name, base: request.base, candidate: request.candidate, fileCount: value.files.length, additions: value.files.reduce((n, f) => n + f.additions, 0), deletions: value.files.reduce((n, f) => n + f.deletions, 0),
+          filesPartial: value.files.length === 300, commitsPartial: value.commits.length !== value.total_commits, commitCount: value.total_commits, files: value.files.map(file => ({ path: file.filename, status: file.status, additions: file.additions, deletions: file.deletions, binary: false })),
+          patch: value.files.map(file => `diff --git a/${file.filename} b/${file.filename}\n${file.patch ?? '[Patch unavailable: binary, large, or omitted by GitHub]'}`).join('\n'), patchUnavailable: value.files.some(file => !file.patch) ? 'Some file patches were omitted by GitHub.' : undefined };
+      }
       if (request.operation === 'reviewProgress') {
         if (!record.user || !record.tokens || record.installation?.id !== request.installationId) throw new ConnectionError('Reconnect the original authenticated reviewer and installation to read workflow progress.');
         const repo = (await this.repositories(record)).find(repo => repo.full_name.toLowerCase() === request.repository.toLowerCase());

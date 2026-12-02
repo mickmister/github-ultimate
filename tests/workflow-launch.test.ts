@@ -74,6 +74,9 @@ test('result acceptance requires exact candidate approvals and passing required 
   const candidate = 'b'.repeat(40), report = { schemaVersion: 1, workspace: 'workspace', thread: 'conversation', process: 'request-1', executionId: '42-1', status: 'accepted', currentStep: 'candidate-accepted', nextStep: 'human-review-candidate', cycle: 1, candidate, testsPassed: true, evaluations: ['reviewer-1', 'reviewer-2', 'tester'].map(role => ({ role, candidate, approval: 'approve' })) };
   expect(workflowReportSchema.parse(report).status).toBe('accepted');
   for (const patch of [{ testsPassed: false }, { evaluations: report.evaluations.slice(0, 2) }, { evaluations: [report.evaluations[0], report.evaluations[0], report.evaluations[2]] }, { evaluations: report.evaluations.map(e => ({ ...e, candidate: 'c'.repeat(40) })) }]) expect(() => workflowReportSchema.parse({ ...report, ...patch })).toThrow();
+  const current = { ...report, schemaVersion: 2, cycle: 5, delivery: { status: 'blocked', reason: 'Not integrated', receipts: [] }, analysis: 'pending', reviewRequestId: 'candidate-review', evaluations: ['reviewer-1', 'reviewer-2', 'reviewer-3', 'tester'].map(role => ({ role, candidate, approval: 'approve' })) };
+  expect(workflowReportSchema.parse(current).evaluations).toHaveLength(4);
+  for (const evaluations of [current.evaluations.slice(0, 3), current.evaluations.slice(3), [...current.evaluations, current.evaluations[0]]]) expect(() => workflowReportSchema.parse({ ...current, evaluations })).toThrow();
 });
 
 test('another authenticated device reconciles a shared receipt without dispatch or importing launch authority', async () => {

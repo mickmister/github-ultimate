@@ -9,6 +9,8 @@ import { previewFixture } from './preview-fixture';
 import { BrowserChat, ChatStorage } from '../../hosted/pi-chat';
 import type { PiBridge } from '../../hosted/pi-transport';
 import type { WorkflowDelivery } from '../../src/workflow-interface';
+import { AsyncPageKVStore, PageKVService, type PageKVRequest } from '../../src/page-kv';
+import { createHash } from 'node:crypto';
 
 export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: string, thinking?: string) {
   const objects = new Map<string, { text: string; version: string }>();
@@ -73,17 +75,38 @@ export async function nativeFixture(page: Page, source: string, remote: ReturnTy
   const inference: InferenceRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Pi model', model: 'fixture-model', url: 'https://inference.example/chat', headers: [{ name: 'Authorization', value: 'Bearer private-fixture-secret' }], hostedGrants: [{ origin, subpath }] };
   const store = <T extends { id: string }>(record: T) => ({ async all() { return [record]; }, async get(id: string) { return id === record.id ? record : undefined; }, async put() {}, async remove() {} });
   const pi = new MobilePi(new S3Connections(store(storage), remote.fetcher, undefined, undefined, undefined, mobileS3Sign), new InferenceConnections(store(inference), remote.fetcher));
+  const preferences = new Map<string, string>();
+  const kv = new AsyncPageKVStore({ getItem: async key => preferences.get(key) ?? null, setItem: async (key, value) => { preferences.set(key, value); } });
+  const settings = new PageKVService(kv, () => true);
+  await page.exposeFunction('fixturePageStorage', (request: PageKVRequest) => settings.request(source, request));
   const broker = new MobileFixtureBroker(undefined, github ?? previews.host, undefined, pi);
-  const document = { documentId: crypto.randomUUID(), documentURL: source, isMainFrame: true };
+  let document: { documentId: string; documentURL: string; isMainFrame: boolean } = { documentId: crypto.randomUUID(), documentURL: source, isMainFrame: true };
   broker.activate(document);
-  await page.exposeFunction('fixtureNativeRequest', async (raw: string) => JSON.stringify(await broker.handleAsync(document, raw)));
-  await page.addInitScript(({ documentId }) => {
+  await page.exposeFunction('fixtureNativeRequest', async (documentId: string, raw: string) => {
+    if (documentId !== document.documentId) { document = { ...document, documentId }; broker.activate(document); }
+    return JSON.stringify(await broker.handleAsync(document, raw));
+  });
+  await page.addInitScript(() => {
+    const documentId = crypto.randomUUID();
+    window.githubUltimateStorageAdapter = { protocolVersion: 1, backend: 'browser', request: request => (window as unknown as { fixturePageStorage(request: unknown): Promise<import('../../src/page-kv').PageKVSnapshot> }).fixturePageStorage(request) };
     Object.assign(window, { alohakNative: { protocolVersion: 1, documentId, postMessage(raw: string) {
-      void (window as unknown as { fixtureNativeRequest(raw: string): Promise<string> }).fixtureNativeRequest(raw).then(detail => window.dispatchEvent(new CustomEvent('alohak-native-message', { detail })));
+      void (window as unknown as { fixtureNativeRequest(documentId: string, raw: string): Promise<string> }).fixtureNativeRequest(documentId, raw).then(detail => window.dispatchEvent(new CustomEvent('alohak-native-message', { detail })));
     } } });
-  }, { documentId: document.documentId });
+  });
   const bridge: PiBridge = (request) => pi.hosted(source, request, () => true) as never;
   return { storage, inference, url: url.href, previews,
+    seedRun(workspace = previews.workspace, run = 123) {
+      const binding = { schemaVersion: 2, workspace, workspace_ref: `ws-${createHash('sha256').update(workspace).digest('hex').slice(0, 32)}`, thread: 'conversation', process: `feature-${run}` };
+      const reference = `development/${createHash('sha256').update(JSON.stringify(binding)).digest('hex')}`, executionId = `${run}-1`;
+      const root = `${storage.prefix}qrspi-hosted/`, save = (key: string, value: unknown) => remote.objects.set(root + key, { text: JSON.stringify(value), version: crypto.randomUUID() });
+      const changes = { repository: 'owner/repo', base: 'c'.repeat(40), candidate: 'b'.repeat(40), fileCount: 1, additions: 2, deletions: 1, commitCount: 1, files: [{ path: 'src/example.ts', status: 'M', binary: false, additions: 2, deletions: 1 }], patch: 'diff --git a/src/example.ts b/src/example.ts\n-old\n+new\n+retained' };
+      const row = { schemaVersion: 1, binding, executionId, reference, repository: 'owner/storage', createdAt: new Date().toISOString(), task: `Improve ${workspace}`, changes, progress: { status: 'accepted', cycle: 1, candidate: changes.candidate }, result: { analysis: 'complete', delivery: { status: 'delivered' } } };
+      save(`run-index/${binding.workspace_ref}/${executionId}.json`, row);
+      save(`${reference}/identity.json`, { binding, executionId, request: { task: row.task, acceptanceCriteria: ['Preserve the exact candidate'], maxCycles: 4 } });
+      save(`${reference}/progress.json`, { ...row.progress, binding, executionId });
+      save(`${reference}/cycles/1/changes.json`, changes);
+      return row;
+    },
     async seedWorkflow(execution: WorkflowDelivery & { storageRepository?: string }) {
       const store = new ChatStorage(bridge, storage), chat = new BrowserChat(store, inference, bridge, undefined, { repository: previews.navigation.repository, workspace: previews.workspace });
       await chat.send('Launch the requested feature workflow');

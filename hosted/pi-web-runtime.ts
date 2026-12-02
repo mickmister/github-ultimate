@@ -12,7 +12,17 @@ import { openPageStorage } from './page-storage';
 import { loadWorkspaceCi } from './ci-status';
 
 // Keep native Pi transfer assembly out of the independently budgeted legacy pages.
-const bridge: PiBridge = (request, timeoutMs) => bridgeRequest(request, timeoutMs, mobilePiRequest);
+let activePi = 0;
+const waitingPi: (() => void)[] = [];
+const bridge: PiBridge = async (request, timeoutMs) => {
+  // Share the two native transfer slots across chat, setup and lazy Runs reads.
+  if (waitingPi.length >= 64) throw Error('Pi transport queue is full. Retry after pending work finishes.');
+  if (activePi >= 2) await new Promise<void>(resolve => waitingPi.push(resolve));
+  else activePi++;
+  try { return await bridgeRequest(request, timeoutMs, mobilePiRequest); }
+  finally { const next = waitingPi.shift(); if (next) next(); else activePi--; }
+};
+const runsBridge: PiBridge = (request, timeoutMs) => request.operation.startsWith('s3') ? bridge(request, timeoutMs) : bridgeRequest(request, timeoutMs);
 const workspace = () => {
   const params = new URLSearchParams(location.search), repository = params.get('repository'), workspace = params.get('workspace');
   return repository && workspace ? { repository, workspace } : undefined;
@@ -20,17 +30,23 @@ const workspace = () => {
 export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRuntime {
   const options = { workspace, beadsQuery: beads.query.bind(beads) };
   let settings: ReturnType<typeof openPageStorage> | undefined;
+  const preferences = async () => (await (settings ??= openPageStorage())).storage;
+  let runs: Promise<import('./pi-runs-contract').PiRuns> | undefined;
   return {
   protocolVersion: 2,
   beads: (selected, connectionId) => beads.select(selected, connectionId),
-  preferences: async () => (await (settings ??= openPageStorage())).storage,
+  preferences,
+   runs: () => runs ??= import('./pi-runs').then(({ BrowserRuns }) => new BrowserRuns(runsBridge, preferences)),
   connections: async () => ({ inference: await bridge<PublicInferenceConnection[]>({ operation: 'inferenceConnections' }), storage: await bridge<PublicS3Connection[]>({ operation: 's3Connections' }) }),
   storageId: chatStorageId,
   list: (storage: PublicS3Connection) => new ChatStorage(bridge, storage).list(),
   importCopied: (storage: PublicS3Connection) => new ChatStorage(bridge, storage).importCopied(),
   // Git/nugs reads use the existing GitHub bridge, not the Pi-only native
   // transfer protocol. Credentials remain in the approved host connection.
-  previews: (search: string) => loadPreviewSlots(bridgeRequest, search),
+   previews: async (search: string) => {
+     const raw = (await preferences()).getItem('pi-web:default-workspace-store:v1');
+     return loadPreviewSlots(bridgeRequest, search, raw ? JSON.parse(raw) : undefined);
+   },
    workspaceCi: selected => loadWorkspaceCi(bridgeRequest, selected),
   create: (inference: PublicInferenceConnection, storage: PublicS3Connection, selected?: ChatWorkspace) => new BrowserChat(new ChatStorage(bridge, storage), inference, bridge, undefined, selected, bridgeRequest, options),
   move: async (storage: PublicS3Connection, sessionId: string, workspace: ChatWorkspace | null) => {
