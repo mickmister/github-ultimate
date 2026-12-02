@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { Connections, type ConnectionRecord, type ConnectionStore, type PublicConnection } from '../src/connections';
 import { gitObject, gitTreeEntries } from '../src/scratch';
+import { MobileGitHub } from '../src/mobile-github';
 
 const defaultClient = { name: 'Example client', appId: 12345, clientId: 'Iv23ExampleClient' };
 
@@ -85,6 +86,7 @@ test('in-app source comparisons pin the ancestor/candidate, preserve missing pat
   apiOverride = url => url.includes('/compare/') ? Response.json({ base_commit: { sha: base }, merge_base_commit: { sha: base }, total_commits: 1, commits: [{ sha: candidate }], files: [{ filename: 'one.ts', status: 'modified', additions: 7, deletions: 3, patch: '@@\n+new\n-old' }, { filename: 'binary.png', status: 'added', additions: 0, deletions: 0 }] }) : undefined;
   const request = { operation: 'sourceCompare', id: connection.id, installationId: 1, repository: 'mickmister/workspace-storage', base, candidate };
   expect(await broker.handleHosted('https://example.test/pi-web/', request)).toMatchObject({ base, candidate, fileCount: 2, additions: 7, deletions: 3, patchUnavailable: expect.stringContaining('omitted') });
+  expect(await new MobileGitHub(broker).hosted('https://example.test/pi-web/', request, () => true)).toMatchObject({ base, candidate, fileCount: 2 });
   const count = calls.length;
   await expect(broker.handleHosted('https://example.test/pi-web/', { ...request, repository: 'outside/repo' })).rejects.toThrow('not available');
   await expect(broker.handleHosted('https://example.test/other/', request)).rejects.toThrow('approved');
