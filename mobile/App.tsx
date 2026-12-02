@@ -6,13 +6,14 @@ import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AlohakWebView, { type AlohakWebViewHandle, type DocumentEvent } from './AlohakWebView';
-import { deploymentURL, grantForEntry, mobileBootstrap, MobileFixtureBroker, resolveAlohakLink } from '../src/mobile-protocol';
+import { grantForEntry, matchesMobileGrant, mobileBootstrap, MobileFixtureBroker, resolveAlohakLink } from '../src/mobile-protocol';
 import { AsyncPageKVStore } from '../src/page-kv';
 import GitHubConnections from './GitHubConnections';
 import { github } from './github';
 import CacheSettings from './CacheSettings';
 import VdConnections from './VdConnections';
-import { MobileSettingsStore, type MobileSettings } from '../src/mobile-settings';
+import { bookmarkTarget, deploymentScope, MobileSettingsStore, saveMobileBookmark, type MobileSettings, type MobileSettingsInput, type MobileBookmark } from '../src/mobile-settings';
+import { DeploymentBookmarks } from './DeploymentBookmarks';
 import { MobileLifecycle } from '../src/mobile-lifecycle';
 import { pi } from './pi';
 import { PiConnections } from './PiConnections';
@@ -27,6 +28,8 @@ export default function App() {
   const [route, setRoute] = useState('');
   const [approved, setApproved] = useState(false);
   const [storageApproved, setStorageApproved] = useState(false);
+  const [bookmarks, setBookmarks] = useState<MobileBookmark[]>([]);
+  const savedSettings = useRef<MobileSettings | undefined>(undefined);
   const [document, setDocument] = useState<DocumentEvent>();
   const [bootstrap, setBootstrap] = useState('');
   const [error, setError] = useState('');
@@ -52,9 +55,10 @@ export default function App() {
   const openLink = useRef((url: string) => {});
   function applySettings(value: MobileSettings) {
     setShellTheme(undefined);
-    const url = value.entryURL, grant = grantForEntry(url);
+    const url = value.scopeURL, grant = grantForEntry(url);
+    savedSettings.current = value; setBookmarks(value.bookmarks);
     lifecycle.reset(); broker.approve(value.fixtureApproved ? grant : undefined); broker.approveStorage(value.storageApproved ? grant : undefined);
-    setInput(url); setEntry(url); entryRef.current = url; setRoute(url);
+    setInput(url); setEntry(url); entryRef.current = url; setRoute(value.entryURL);
     setApproved(value.fixtureApproved); setStorageApproved(value.storageApproved);
     setBootstrap(''); setDocument(undefined); setError(''); setReload(n => n + 1);
     lastLink.current = undefined;
@@ -89,30 +93,49 @@ export default function App() {
     });
     return () => { subscription.remove(); state.remove(); lifecycle.reset(); };
   }, [lifecycle]);
-  async function saveSettings(value: MobileSettings, loadDeployment = true) {
+  async function saveSettings(value: MobileSettingsInput, loadDeployment = true) {
     setSettingsBusy(true);
     try {
-      await settings.save(value);
-      if (loadDeployment) applySettings(value);
+      const saved = await settings.save(value);
+      if (loadDeployment) applySettings(saved);
       else {
-        const grant = grantForEntry(value.entryURL);
-        broker.approve(value.fixtureApproved ? grant : undefined); broker.approveStorage(value.storageApproved ? grant : undefined);
-        setApproved(value.fixtureApproved); setStorageApproved(value.storageApproved); setError('');
+        savedSettings.current = saved; setBookmarks(saved.bookmarks);
+        const grant = grantForEntry(saved.scopeURL);
+        broker.approve(saved.fixtureApproved ? grant : undefined); broker.approveStorage(saved.storageApproved ? grant : undefined);
+        setApproved(saved.fixtureApproved); setStorageApproved(saved.storageApproved); setError('');
       }
-    } catch { setError('Could not save deployment settings. Retry Set deployment before restarting; changes are not durable.'); }
+      return true;
+    } catch { setError('Could not save deployment settings or bookmarks. Retry before restarting; changes are not durable.'); return false; }
     finally { setSettingsBusy(false); }
   }
   function configure() {
     try {
-      const entryURL = deploymentURL(input).href, same = entryURL === entry;
-      void saveSettings({ entryURL, fixtureApproved: same && approved, storageApproved: same && storageApproved });
+      const scopeURL = deploymentScope(input), same = scopeURL === entry;
+      void saveSettings({ scopeURL, entryURL: same ? savedSettings.current?.entryURL ?? scopeURL : scopeURL, bookmarks,
+        fixtureApproved: same && approved, storageApproved: same && storageApproved });
     } catch (cause) { setError(String(cause)); }
   }
   function permission(fixtureApproved: boolean, storageApproved: boolean) {
     // Revocation takes effect before persistence, including during pending reads.
     if (!fixtureApproved) { broker.approve(); setApproved(false); }
     if (!storageApproved) { broker.approveStorage(); setStorageApproved(false); }
-    void saveSettings({ entryURL: entry, fixtureApproved, storageApproved }, false);
+    if (savedSettings.current) void saveSettings({ ...savedSettings.current, fixtureApproved, storageApproved }, false);
+  }
+  async function addBookmark(name: string, url: string) {
+    try {
+      if (!savedSettings.current) throw new Error('Set a deployment scope first.');
+      return await saveSettings(saveMobileBookmark({ ...savedSettings.current, fixtureApproved: approved, storageApproved }, name, url), false);
+    } catch (cause) { setError(cause instanceof Error && cause.name !== 'ZodError' ? cause.message : 'Use a bookmark name of 1–80 characters and at most 100 bookmarks.'); return false; }
+  }
+  async function openBookmark(url: string) {
+    try {
+      if (!savedSettings.current) throw new Error('Set a deployment scope first.');
+      const entryURL = bookmarkTarget(savedSettings.current.scopeURL, url);
+      if (await saveSettings({ ...savedSettings.current, entryURL, fixtureApproved: approved, storageApproved })) setShowSettings(false);
+    } catch (cause) { setError(String(cause)); }
+  }
+  function removeBookmark(url: string) {
+    if (savedSettings.current) void saveSettings({ ...savedSettings.current, fixtureApproved: approved, storageApproved, bookmarks: bookmarks.filter(item => item.url !== url) }, false);
   }
   function onDocument(event: DocumentEvent) {
     const ready = lifecycle.documentChanged(event);
@@ -132,10 +155,12 @@ export default function App() {
     {showSettings && <ScrollView style={styles.settings} contentContainerStyle={styles.settingsContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text accessibilityRole="header" style={styles.title}>Native settings</Text>
       <Text>Approve only a deployment whose scripts you trust. GitHub credentials stay in native secure storage; page storage and GitHub approvals are independent.</Text>
-      <Text>Deployment URL (website, not Expo installation link)</Text>
-      <TextInput accessibilityLabel="HTTPS entry URL" editable={!settingsBusy} autoCapitalize="none" autoCorrect={false} value={input} onChangeText={setInput} placeholder="https://your-pages-host/project/app/" style={styles.input} />
+      <Text>Deployment scope (HTTPS origin or directory subpath)</Text>
+      <TextInput accessibilityLabel="HTTPS deployment scope" editable={!settingsBusy} autoCapitalize="none" autoCorrect={false} value={input} onChangeText={setInput} placeholder="https://your-pages-host/ or https://your-pages-host/project/" style={styles.input} />
       <Button title={settingsBusy ? 'Loading or saving deployment…' : 'Set deployment'} disabled={settingsBusy} onPress={configure} />
-      {grant && <><Text>Fixture grant: {grant.origin}{grant.subpath}</Text>
+      {grant && <><Text>Connection grant scope: {grant.origin}{grant.subpath}</Text>
+        <Text>Grant each connection below to share it with web apps in this scope. Changing scope does not expand existing connection grants.</Text>
+        <DeploymentBookmarks bookmarks={bookmarks.filter(bookmark => matchesMobileGrant(grant, bookmark.url))} busy={settingsBusy} currentURL={document?.state === 'ready' ? document.documentURL : route} add={addBookmark} open={url => void openBookmark(url)} remove={removeBookmark} />
         <View style={styles.toolbar}><Switch accessibilityLabel="Approve fixture bridge" disabled={settingsBusy} value={approved} onValueChange={value => permission(value, storageApproved)} /><Text>Approve fixture bridge</Text></View>
         <Text>Page data namespace: {grant.origin}. All approved paths on this origin share data; no GitHub/S3 credentials belong here.</Text>
         <View style={styles.toolbar}><Switch accessibilityLabel="Approve page storage" disabled={settingsBusy} value={storageApproved} onValueChange={value => permission(approved, value)} /><Text>Approve page storage</Text></View></>}

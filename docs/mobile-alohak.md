@@ -138,6 +138,31 @@ settings when needed. Upstream revocation may affect other connections to the
 same App. Installation changes and grant revocation suppress pending results
 immediately. There is no implicit switch to another connection or installation.
 
+### Deployment scope and bookmarks
+
+Native settings accept an explicit **deployment scope**: a whole HTTPS origin
+(`https://example.com/`) or a directory subpath (`https://example.com/apps/`).
+A subpath without a trailing slash is treated as that directory, not its parent.
+Scope URLs cannot contain a query or fragment. Existing saved document URLs
+migrate using their original containing-directory boundary; migration never
+widens a previously approved scope.
+
+Save named HTTPS bookmarks within that scope, including queries and hash routes.
+**Use current page URL** fills the bookmark form. Opening a bookmark retains the
+configured scope, resets the old native document/operations and opens the selected
+page; the last bookmark opened restores on cold launch. Removing a bookmark does
+not revoke any connection. Bookmarks outside the selected scope are hidden but
+retained for when that scope is selected again.
+
+Grant each GitHub, inference, S3 or VD connection to the displayed scope once to
+share it among web apps in that scope. These remain the same native connections
+and credentials. Changing the scope resets fixture/page-storage approvals and
+does not widen existing connection grants; explicitly grant each connection to
+the new scope. For a whole-origin grant, every covered app can use that connection.
+Page key/value data remains origin-scoped and is shared by approved apps on the
+same origin. Bookmark navigation does not create a separate credential or storage
+namespace.
+
 On cold launch, the confirmed deployment and its fixture/storage approvals now
 restore automatically; GitHub credentials/grants persist separately. Verify
 restart, automatic expired-token rotation, **Refresh credentials**, revocation

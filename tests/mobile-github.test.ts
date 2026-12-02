@@ -3,6 +3,7 @@ import { Connections, type ConnectionRecord, type PublicConnection } from '../sr
 import { MobileConnectionStore } from '../src/mobile-connection-store';
 import { MobileGitHub } from '../src/mobile-github';
 import { grantForEntry, MobileFixtureBroker } from '../src/mobile-protocol';
+import { deploymentScope, bookmarkTarget } from '../src/mobile-settings';
 
 const entry = 'https://pages.example/approved/app/index.html';
 const context = { documentId: 'native-document', documentURL: entry, isMainFrame: true };
@@ -38,6 +39,24 @@ function github(store: MobileConnectionStore) {
 }
 
 describe('native GitHub credential persistence', () => {
+  it.each(['https://pages.example', 'https://pages.example/apps'])('shares one native GitHub connection between bookmarked apps in scope %s', async scope => {
+    const scopeURL = deploymentScope(scope), grant = grantForEntry(scopeURL);
+    const disk = storage(); await disk.store.put({ ...record(), hostedGrants: [] });
+    const app = github(disk.store);
+    await app.host.settings({ operation: 'grantOrigin', id, ...grant });
+    for (const path of ['one/?workspace=a#/chat', 'two/#/documents']) {
+      const documentURL = bookmarkTarget(scopeURL, scopeURL + path);
+      const native = { documentId: crypto.randomUUID(), documentURL, isMainFrame: true };
+      app.broker.invalidate(); app.broker.activate(native);
+      const result = await app.call({ operation: 'connections' }, native);
+      expect(result.result).toMatchObject([{ id, appId: 123 }]);
+      expect(JSON.stringify(result)).not.toMatch(/ghu_|ghr_/);
+    }
+    const outside = { documentId: crypto.randomUUID(), documentURL: 'https://elsewhere.example/apps/one/', isMainFrame: true };
+    app.broker.invalidate(); app.broker.activate(outside);
+    expect((await app.call({ operation: 'connections' }, outside)).error).toBeDefined();
+    expect((await disk.store.get(id))?.hostedGrants).toEqual([grant]);
+  });
   it('advertises and authorizes native serving-pack refs through the existing mobile Git bridge', async () => {
     const disk = storage(); await disk.store.put(record()); const app = github(disk.store);
     expect((await app.call({ operation: 'discover' })).result).toMatchObject({ capabilities: expect.arrayContaining(['beadsServingPacks']) });

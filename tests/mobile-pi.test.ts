@@ -6,11 +6,28 @@ import { MobilePiStore } from '../src/mobile-pi-store';
 import { MobilePi } from '../src/mobile-pi';
 import { mobilePiRequest } from '../src/mobile-pi-client';
 import { S3Connections, type S3ConnectionRecord } from '../src/s3-connections';
-import { InferenceConnections } from '../src/inference-connections';
+import { InferenceConnections, type InferenceRecord } from '../src/inference-connections';
 import { utf8Bytes } from '../src/utf8';
 import { PiTelemetry } from '../hosted/pi-telemetry';
+import { deploymentScope, bookmarkTarget } from '../src/mobile-settings';
+import { grantForEntry } from '../src/mobile-protocol';
 
 const s3: S3ConnectionRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'S3', endpoint: 'https://s3.example/', bucket: 'chats', prefix: '', region: 'us-east-1', addressing: 'path', allowRead: true, allowUpload: true, allowOverwrite: false, accessKeyId: 'private-key', secretAccessKey: 'private-secret', sessionToken: 'private-token', hostedGrants: [{ origin: 'https://agent.example', subpath: '/pi-web/' }] };
+test.each(['https://agent.example', 'https://agent.example/apps'])('bookmarked apps share native inference and S3 grants within %s', async scope => {
+  const scopeURL = deploymentScope(scope), grant = grantForEntry(scopeURL);
+  const inference: InferenceRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Shared inference', model: 'model', url: 'https://inference.example/v1/chat/completions', headers: [], hostedGrants: [grant] };
+  const storage = { ...s3, hostedGrants: [grant] };
+  const service = new MobilePi(new S3Connections({ all: async () => [storage], get: async () => storage, put: async () => {}, remove: async () => {} }),
+    new InferenceConnections({ all: async () => [inference], get: async () => inference, put: async () => {}, remove: async () => {} }));
+  for (const path of ['one/#/chat', 'two/?workspace=other#/chat']) {
+    const url = bookmarkTarget(scopeURL, scopeURL + path);
+    expect(await service.hosted(url, { operation: 'inferenceConnections' }, () => true)).toMatchObject([{ id: inference.id }]);
+    expect(await service.hosted(url, { operation: 's3Connections' }, () => true)).toMatchObject([{ id: storage.id }]);
+    service.clear();
+  }
+  expect(await service.hosted('https://elsewhere.example/', { operation: 'inferenceConnections' }, () => true)).toEqual([]);
+  if (grant.subpath !== '/') expect(await service.hosted('https://agent.example/apps-other/', { operation: 'inferenceConnections' }, () => true)).toEqual([]);
+});
 test.each(['GET', 'PUT'])('native SigV4 %s agrees with the existing WebCrypto signer, including encoded keys and versions', async method => {
   const now = new Date('2026-11-23T20:00:00Z'), url = new URL('https://s3.example/chats/a%20b/%E2%98%83%25.json?versionId=v%2B1&prefix=a%2Fb');
   const init: RequestInit = { method, headers: { 'x-amz-date': '20261123T200000Z', 'Content-Type': 'application/json', 'If-None-Match': '*' }, ...(method === 'PUT' ? { body: new TextEncoder().encode('Café 🌴').buffer } : {}) };
