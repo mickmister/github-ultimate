@@ -20,7 +20,7 @@ export function workflowNeedsRefresh(workflow: ChatWorkflow) {
   // Failed CI can be rerun independently of the completed development execution.
   return !observed.sourceCi || observed.sourceCi.partial || observed.sourceCi.state !== 'success';
 }
-export type ChatSnapshot = { sessionId?: string; reference?: string; title: string; messages: ChatMessage[]; busy: boolean; dirty: boolean; phase: 'idle' | 'pending' | 'interrupted'; error?: string; streaming?: boolean; telemetry?: import('./pi-telemetry').PiTelemetryStatus; workflows?: ChatWorkflow[]; workflowNotices?: import('../src/workflow-notifications').WorkflowNotice[] };
+export type ChatSnapshot = { sessionId?: string; reference?: string; title: string; messages: ChatMessage[]; busy: boolean; dirty: boolean; phase: 'idle' | 'pending' | 'interrupted'; error?: string; streaming?: boolean; telemetry?: import('./pi-telemetry').PiTelemetryStatus; workflows?: ChatWorkflow[]; workflowNotices?: import('../src/workflow-notifications').WorkflowNotice[]; sources?: { state: 'loading' | 'full' | 'directory' | 'error'; message: string } };
 export interface ChatHandle {
   snapshot(): ChatSnapshot;
   subscribe(listener: () => void): () => void;

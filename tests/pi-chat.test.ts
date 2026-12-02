@@ -60,6 +60,39 @@ test('chat durably journals the user before inference and restores with new devi
   expect((await otherStore.read(saved.session_id, other.snapshot().reference!)).messages).toHaveLength(4);
 });
 
+test('chat warms source on open, waits before inference, refreshes later turns and keeps cache payloads out of checkpoints', async () => {
+  const f = fixture(), store = new ChatStorage(f.bridge, f.storage), workspace = { repository: 'owner/storage', workspace: 'workspace' };
+  let finish!: (results: Record<string, unknown>[]) => void;
+  const prepareSources = vi.fn(() => new Promise<Record<string, unknown>[]>(resolve => { finish = resolve; }));
+  const chat = new BrowserChat(store, f.inference, f.bridge, undefined, workspace, f.bridge, { workspace: () => workspace, prepareSources });
+  expect(prepareSources).toHaveBeenCalledTimes(1);
+  expect(chat.snapshot().sources?.state).toBe('loading');
+  const first = chat.send('Investigate source');
+  await vi.waitFor(() => expect(f.objects.size).toBeGreaterThan(0));
+  expect(f.requests).toHaveLength(0);
+  finish([{ hydrated: true, sourcePayload: 'not-a-transcript-payload' }]); await first;
+  expect(chat.snapshot().sources?.state).toBe('full');
+  expect(f.requests).toHaveLength(1);
+  expect(JSON.stringify(await store.read(chat.snapshot().sessionId!, chat.snapshot().reference!))).not.toContain('not-a-transcript-payload');
+  const second = chat.send('Investigate again');
+  await vi.waitFor(() => expect(prepareSources).toHaveBeenCalledTimes(2));
+  finish([{ hydrated: false, mode: 'directory' }]); await second;
+  expect(chat.snapshot().sources?.state).toBe('directory');
+});
+
+test('Stop aborts source warmup without starting inference', async () => {
+  const f = fixture(), store = new ChatStorage(f.bridge, f.storage), workspace = { repository: 'owner/storage', workspace: 'workspace' };
+  let aborted = false;
+  const chat = new BrowserChat(store, f.inference, f.bridge, undefined, workspace, f.bridge, { workspace: () => workspace,
+    prepareSources: (_workspace, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => { aborted = true; reject(Error('aborted')); }, { once: true }); }),
+  });
+  const pending = chat.send('Investigate source');
+  await vi.waitFor(() => expect(f.objects.size).toBeGreaterThan(0));
+  chat.stop(); await pending;
+  expect(aborted).toBe(true); expect(f.requests).toHaveLength(0);
+  expect(chat.snapshot().phase).toBe('interrupted');
+});
+
 test('restored conversation polls only its retained workflow without inference or dispatch, recovers on another device and retains stale status after revocation', async () => {
   const f = fixture(), store = new ChatStorage(f.bridge, f.storage), original = new BrowserChat(store, f.inference, f.bridge);
   await original.retrySave();

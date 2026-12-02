@@ -126,7 +126,12 @@ test('restored conversation shows live workflow steps and elapsed time, polls wi
     await page.context().setOffline(false); await expect(card).not.toContainText('Offline.');
     await expect(card.locator('time').first()).not.toHaveAttribute('dateTime', beforeOffline!);
     workflow.complete();
-    for (let i = 0; i < 45; i++) { await page.clock.fastForward(1000); await new Promise(done => setTimeout(done, 30)); }
+    // The offline-recovery read can still be settling when the clock advances.
+    // Drive the next scheduled poll instead of assuming its timer is already armed.
+    await expect.poll(async () => {
+      for (let i = 0; i < 11; i++) { await page.clock.fastForward(1000); await new Promise(done => setTimeout(done, 30)); }
+      return card.textContent();
+    }).toContain('Analysis: complete');
     await expect(card).toContainText('Delivery: delivered'); await expect(card).toContainText('Analysis: complete');
     await expect(card).toContainText('8/8 steps finished');
     const polls = workflow.polls(); await page.clock.fastForward(30000); expect(workflow.polls()).toBe(polls);
