@@ -51,6 +51,20 @@ export function piWorkflowTools(send: PiBridge, currentWorkspace: () => Promise<
   }
   const call = async (name: string, input: any, signal?: AbortSignal, passive = false) => {
     signal?.throwIfAborted(); if (!passive) context.capability?.();
+    if(name==='workflow_operation' || name==='publish_review_request') {
+      await context.refresh?.();const workspace=await currentWorkspace();
+      if(!workspace || workspace.workspace!==input.workspace)throw Error('Workflow operations must use the current conversation workspace');
+      const scope=z.object(workflowScope).strict().parse(JSON.parse(input.connectionRef));
+      if(name==='publish_review_request') {
+        const catalog:any=await send({operation:'workflowOperation',workspace:input.workspace,envelope:{schemaVersion:1,operationId:input.requestId+'-discover',operation:'list'},allowSourceEffects:false,...scope});
+        const selected=catalog.value.workflows.find((entry:any)=>entry.tool==='publish_review_request');
+        if(!selected)throw Error('Review publication is not configured for this host');
+        return send<Record<string,any>>({operation:'workflowOperation',workspace:input.workspace,workspaceContext:input.workspaceContext,allowSourceEffects:false,...scope,
+          envelope:{schemaVersion:1,operationId:input.requestId,operation:'run',runtime:'github-actions',request:{schemaVersion:1,requestId:input.requestId,mode:'workflow',workflow:selected.workflow,workspace:{handle:input.workspace,ref:input.workspaceContext.workspace_ref},inputs:{packet:input.packet},sources:[],policy:{capabilities:selected.capabilities,timeoutSeconds:180}}}});
+      }
+      const {connectionRef:_ref,...args}=input;
+      return send<Record<string,any>>({operation:'workflowOperation',...args,...scope});
+    }
     if (name === 'workspace_sources' || name === 'workspace_files') {
       await context.refresh?.(); signal?.throwIfAborted();
       return name === 'workspace_sources' ? workspaceContext.discover(input, signal) : workspaceContext.files(input, signal);

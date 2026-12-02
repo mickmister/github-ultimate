@@ -7,6 +7,7 @@ import { previewFixture } from './preview-fixture';
 import { previewDirectory } from '../../src/preview-directory';
 import { beadsRuntime } from './beads-runtime';
 import { workflowFixture } from './workflow-fixture';
+import {genericWorkflowFixture} from './generic-workflow-fixture';
 const root = resolve('hosted-dist/pi-web');
 let server: Server, origin: string, base: string;
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
@@ -31,6 +32,30 @@ test.beforeAll(async () => {
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done)); origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 test.afterAll(async () => { if (server) await new Promise<void>(done => server.close(() => done())); });
+
+test('generic workflow discovery, validation and durable review handle use real codemode/native brokers and survive reload without replay',async({page})=>{
+  const host=genericWorkflowFixture(`${origin}${base}`),workspace=host.workspace;
+  const context={schema_version:2,workspace,workspace_ref:'ws-'+'b'.repeat(32),engagement:'browser-test'};
+  const remote=remoteFixture(undefined,`const binding={connectionRef:${JSON.stringify(host.connectionRef)},workspace:${JSON.stringify(workspace)},workspaceContext:${JSON.stringify(context)}};
+    const envelope=(operation,rest={})=>({schemaVersion:1,operationId:'browser-test',operation,...rest});
+    const catalog=await tools.workflow_operation({...binding,envelope:envelope('list')});text(catalog);
+    const request={schemaVersion:1,requestId:'browser-review',mode:'workflow',workflow:catalog.value.workflows[0].workflow,workspace:{handle:binding.workspace,ref:binding.workspaceContext.workspace_ref},sources:[],inputs:{task:'Review exact candidate'},policy:{capabilities:[],timeoutSeconds:60}};
+    text(await tools.workflow_operation({...binding,envelope:envelope('validate',{request})}));
+    const launched=await tools.workflow_operation({...binding,envelope:envelope('run',{runtime:'github-actions',request})});text(launched);
+    text(await tools.workflow_operation({...binding,envelope:envelope('wait',{runId:launched.value.runId,timeoutSeconds:0})}));
+    text(await tools.workflow_operation({...binding,envelope:envelope('status',{runId:launched.value.runId})}));
+    text(await tools.workflow_operation({...binding,envelope:envelope('evidence',{runId:launched.value.runId})}));`);
+  const fixture=await nativeFixture(page,`${origin}${base}`,remote,host.host);
+  try {
+    await page.goto(fixture.url);await page.getByRole('button',{name:'New conversation',exact:true}).click();
+    await page.getByRole('textbox',{name:'Message',exact:true}).fill('Review through the common workflow launcher');await page.getByRole('button',{name:'Send',exact:true}).click();
+    await expect(page.getByRole('status')).toHaveText('Saved to S3',{timeout:20000});await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
+    expect(host.posts()).toBe(1);
+    await page.getByRole('button',{name:/^codemode/}).click();await expect(page.getByRole('log')).toContainText('https://example.test/pinned-review');
+    await page.reload();await expect(page.getByRole('button',{name:/^codemode/})).toBeVisible();await page.getByRole('button',{name:/^codemode/}).click();await expect(page.getByRole('log')).toContainText('https://example.test/pinned-review');
+    expect(host.posts()).toBe(1);expect(remote.requests).toHaveLength(2);
+  }finally{fixture.dispose();}
+});
 
 test('a streaming agent keeps its turn and durable transcript while Runs browses another workspace', async ({ page }) => {
   let release!: () => void;
