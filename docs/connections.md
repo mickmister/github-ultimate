@@ -109,6 +109,10 @@ clears the repository field.
 6. **Refresh credentials**, then repeat the read. Device-flow refresh uses no
    client secret. Rotated credentials are persisted before further requests.
    Near-expiry credentials also refresh automatically before an API read.
+   Refresh failures show recognized GitHub OAuth codes with guidance for signing
+   in again, checking App configuration, or retrying a temporary provider failure.
+   Invalid/revoked-token responses clear the saved credentials; other OAuth errors
+   retain them. Raw provider descriptions and unknown error values are not shown.
 7. Reload the extension and settings page. Enter the repository and repeat the
    read to test credential persistence.
 8. Add another named connection (another client App if available). Select its

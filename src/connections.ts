@@ -606,7 +606,22 @@ export class Connections {
         delete record.tokens;
         await this.store.put(record);
       }
-      throw new ConnectionError('Refresh did not succeed. Retry, or sign in again if authorization expired or was revoked.');
+      // Only display known codes and our own guidance: provider descriptions
+      // and unknown error values can reflect credentials back to the user.
+      const guidance: Record<string, string> = {
+        bad_refresh_token: 'GitHub rejected the saved refresh token. It may have been revoked or already rotated. Start GitHub sign-in again.',
+        invalid_grant: 'The saved authorization is no longer valid. Start GitHub sign-in again.',
+        expired_token: 'GitHub reports that the saved token expired. Start GitHub sign-in again.',
+        incorrect_client_credentials: 'GitHub rejected the connection’s Client ID. Check that it belongs to the intended GitHub App, then sign in again.',
+        unauthorized_client: 'The GitHub App is not authorized for this flow. Check its device-flow and expiring user-token settings.',
+        unsupported_grant_type: 'GitHub rejected the refresh flow. Check the GitHub App’s expiring user-token settings and that the mobile app is up to date.',
+        temporarily_unavailable: 'GitHub authorization is temporarily unavailable. Retry later; your saved credentials have been kept.',
+        server_error: 'GitHub authorization encountered a server error. Retry later; your saved credentials have been kept.',
+      };
+      const code = typeof data.error === 'string' && Object.hasOwn(guidance, data.error) ? data.error : undefined;
+      throw new ConnectionError(code
+        ? `Refresh did not succeed (${code}). ${guidance[code]}`
+        : 'Refresh did not succeed: GitHub returned an unrecognized OAuth error. Retry later. If it persists, check the connection’s GitHub App Client ID and sign in again.');
     }
     this.saveTokens(record, data);
     // Rotation invalidates the old pair. Persist the replacement before any API

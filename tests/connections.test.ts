@@ -268,6 +268,36 @@ test('an invalid refresh clears credentials without disclosing error payloads', 
   await expect(broker.handle({ operation: 'refresh', id: connection.id })).rejects.toThrow('Refresh did not succeed');
   expect((await store.get(connection.id))!.tokens).toBeUndefined();
 });
+test.each([
+  ['bad_refresh_token', 'already rotated', true],
+  ['invalid_grant', 'no longer valid', true],
+  ['expired_token', 'token expired', true],
+  ['incorrect_client_credentials', 'Client ID', false],
+  ['unauthorized_client', 'device-flow', false],
+  ['unsupported_grant_type', 'up to date', false],
+  ['temporarily_unavailable', 'Retry later', false],
+  ['server_error', 'Retry later', false],
+])('refresh explains %s with safe guidance and preserves the intended credential state', async (error, guidance, cleared) => {
+  const connection = await login();
+  oauthResults.push({ error, error_description: 'SECRET_SERVER_DETAIL', error_uri: 'https://example.com/ghr_secret' });
+  let message = '';
+  try { await broker.handle({ operation: 'refresh', id: connection.id }); }
+  catch (cause) { message = (cause as Error).message; }
+  expect(message).toContain(`(${error})`);
+  expect(message).toContain(guidance);
+  expect(message).not.toMatch(/SECRET_SERVER_DETAIL|ghr_secret|example.com/);
+  expect(Boolean((await store.get(connection.id))!.tokens)).toBe(!cleared);
+});
+test.each(['ghr_reflected_secret', 'constructor', '__proto__', { secret: 'ghr_reflected_secret' }])('refresh never reflects unknown OAuth errors: %j', async error => {
+  const connection = await login();
+  oauthResults.push({ error, error_description: 'SECRET_SERVER_DETAIL' });
+  let message = '';
+  try { await broker.handle({ operation: 'refresh', id: connection.id }); }
+  catch (cause) { message = (cause as Error).message; }
+  expect(message).toContain('GitHub returned an unrecognized OAuth error');
+  expect(message).not.toMatch(/ghr_reflected_secret|SECRET_SERVER_DETAIL|constructor|__proto__/);
+  expect((await store.get(connection.id))!.tokens).toBeDefined();
+});
 test('only installations belonging to the declared App can be selected; broad client writes are rejected', async () => {
   const connection = await login();
   const installations = await broker.handle({ operation: 'installations', id: connection.id });
