@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { InferenceConnections, type InferenceRecord, type InferenceStore } from '../src/inference-connections';
 import { inferenceFetch } from '../hosted/pi-fetch';
 import { inferenceStream, piModel, type PiBridge } from '../hosted/pi-transport';
-import { browserPiAgent } from '../hosted/pi-agent';
+import { Agent } from '@earendil-works/pi-agent-core';
+import { obj, str } from '@earendil-works/pi-schema';
 import { MobilePi } from '../src/mobile-pi';
 import { S3Connections } from '../src/s3-connections';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
@@ -57,7 +58,7 @@ describe('Pi provider adapter over host HTTP transport', () => {
       ]) : sse([chunk({ content: 'Found the head.' }), chunk({}, 'stop')]);
     });
     const send: PiBridge = async <T>(request: Parameters<PiBridge>[0]) => request.operation === 'agentProbe' ? { headOid: 'abc' } as T : bridge<T>(request);
-    const { agent } = browserPiAgent(send, connection, { id: crypto.randomUUID(), appId: 123, name: 'GitHub', user: { id: 42, login: 'tester' }, installation: { id: 456, account: 'tester' } });
+    const agent = new Agent({ initialState: { model: piModel(connection), thinkingLevel: 'medium', tools: [{ name: 'github_probe', label: 'Probe', description: 'Transport test tool', parameters: obj({ repository: str() }), execute: async (_id, args) => ({ content: [{ type: 'text' as const, text: JSON.stringify(await send({ operation: 'agentProbe', ...args })) }], details: undefined }) }] }, streamFn: inferenceStream(send, connection) });
     await agent.prompt('Read owner/repo');
     expect(agent.state.thinkingLevel).toBe('medium');
     expect(payloads[0]).toMatchObject({ reasoning_effort: 'medium' });

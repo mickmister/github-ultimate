@@ -33,9 +33,9 @@ Playwright → browser test host → one owned module Worker
 
 Pi's VM, capability dispatch, schemas, error handling and call records are real.
 No model inference is needed: the test supplies deterministic codemode scripts.
-The experimental host implements success-only overlay application with the same
-revision guard as `hosted/scratch-execution.ts`; it does not replace or modify the
-production worker. `type_check` is not registered in the shipped app yet.
+The experimental host implements success-only overlay application with a revision
+guard. The original hosted-agent scratch executor was retired; this experiment
+retains its own worker. `type_check` is not registered in the shipped app yet.
 
 Example script in that sandbox:
 

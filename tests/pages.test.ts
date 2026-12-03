@@ -89,31 +89,20 @@ test('hosted build preserves legacy pages and adds a client-only Start shell und
   // The query runtime is self-hosted and compressed explicitly for static Pages.
   expect((await readdir('hosted-dist/app/assets')).filter(name => /^duckdb-eh\.wasm-.*\.gz$/.test(name))).toHaveLength(1);
   expect((await readdir('hosted-dist/app/assets')).some(name => name.endsWith('.wasm'))).toBe(false);
-  const wasm = (await readdir('hosted-dist/app/assets')).filter(name => /^quickjs\.wasm-.*\.gz$/.test(name));
-  expect(wasm).toHaveLength(1);
-  expect(wasm[0]).toMatch(/^quickjs\.wasm-.*\.gz$/);
-  expect((await stat(`hosted-dist/app/assets/${wasm[0]}`)).size).toBeLessThan(768 * 1024);
+  expect((await readdir('hosted-dist/app/assets')).filter(name => /^quickjs\.wasm-.*\.gz$/.test(name))).toHaveLength(0);
   // Keep legacy pages separate from the React app and opt-in Pi page. The 2 KiB allowance covers
   // portable text decoding and native transport selection, not review schemas,
   // transfer assembly or portable hashing (which stay out of this bundle).
   // Pi is an independently bundled optional page, not part of the legacy client.
-  const piRedirect = await readFile('hosted-dist/pi.html', 'utf8');
-  const piBytes = await payloadSize('hosted-dist/pi') + Buffer.byteLength(piRedirect);
   const demoBytes = await payloadSize('hosted-dist/pi-web');
   expect(demoBytes).toBeLessThan(12 * 1024 * 1024);
   const demoBuild = JSON.parse(await readFile('hosted-dist/pi-web/build.json', 'utf8'));
   expect(demoBuild).toMatchObject({ branch: 'test/subpath', demo: false, basePath: `/github-ultimate/previews/${previewDirectory('test/subpath')}/pi-web/`, upstream: { repository: 'agegr/pi-web', commit: '432366bd510c72ce7b678a6cb1220f9cac1ed56c' } });
   expect(html).toContain('href="./pi-web/"');
-  expect(await payloadSize('hosted-dist') - await payloadSize('hosted-dist/app') - await payloadSize('hosted-dist/isolation') - piBytes - demoBytes).toBeLessThan(66 * 1024);
+  expect(await payloadSize('hosted-dist') - await payloadSize('hosted-dist/app') - await payloadSize('hosted-dist/isolation') - demoBytes).toBeLessThan(66 * 1024);
   expect(await payloadSize('hosted-dist/isolation')).toBeLessThan(32 * 1024);
-  // The optional agent runtime and its licenses stay in a separately bounded
-  // directory, never shared with pages that do not run an agent.
-  expect(piBytes).toBeLessThan(768 * 1024);
-  expect(piRedirect).toContain('url=./pi/index.html');
-  const pi = await readFile('hosted-dist/pi/index.html', 'utf8');
-  expect(pi).toMatch(/src="\.\/pi-[A-Z0-9]+\.js"/);
-  expect(pi).toContain('href="../index.html"');
-  expect(await readdir('hosted-dist/pi')).toContain('THIRD_PARTY_LICENSES.txt');
+  expect(await readdir('hosted-dist')).not.toContain('pi.html');
+  expect(await readdir('hosted-dist')).not.toContain('pi');
   expect((await readdir('hosted-dist')).some(name => /^pi-.*\.(?:js|css)$/.test(name))).toBe(false);
 }, 600000);
 

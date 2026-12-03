@@ -36,5 +36,6 @@ the production runtime and the workspace app's Storybook.
 
 The parent builds Pi 1.5.2 separately and keeps provider/S3 credentials in the
 extension or Alohak native host. UI sessions use the versioned `pi-web-chat-1`
-profile, independently of the older workspace-agent checkpoint schema. Existing
-workspace-agent checkpoints remain supported by their original Agent screen.
+profile. The older hosted workspace agent and its checkpoint reader have been
+retired; their source remains in Git history before the removal (workspace commit
+`cb1774b`). Pi Web does not migrate or resume those legacy scratch checkpoints.

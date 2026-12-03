@@ -2,7 +2,7 @@ import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core';
 import { z } from 'zod';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { checkpointSchema, validateTranscript } from './pi-session';
+import { messagesSchema, validateTranscript } from './pi-session';
 import { piWorkflowTools, workflowIntentSchema } from './pi-workflow-tools';
 import { ChatBudget, type ChatLimits } from './pi-chat-budget';
 import { workflowDeliverySchema, workflowObservationSchema } from '../src/workflow-interface';
@@ -22,7 +22,7 @@ const chatSchema = z.object({
   session_id: z.string().uuid(), branch_id: z.string().uuid(), parent: z.string().max(4096).nullable(),
   created_at: z.string().datetime(), title: z.string().max(100), model: z.string().min(1).max(200),
   storage: z.string().regex(/^[a-f0-9]{64}$/), phase: z.enum(['idle', 'pending', 'interrupted']),
-  messages: checkpointSchema.shape.messages,
+  messages: messagesSchema,
   workflow_executions: z.array(workflowDeliverySchema.extend({ storageRepository: z.string().regex(/^[\w.-]+\/[\w.-]+$/).optional() })).max(200).optional(),
   workflow_intents: z.array(workflowIntentSchema).max(200).optional(),
   workflow_notices: z.array(workflowNoticeSchema).max(1000).optional(),
@@ -163,7 +163,7 @@ export class ChatStorage {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   }
   private parseChat(sessionId: string, raw: Record<string, unknown>, allowed = new Set([chatStorageId(this.connection)])): ChatCheckpoint {
-    if (raw?.schema_version !== 2 || raw?.profile !== 'pi-web-chat-1') throw new OtherCheckpointProfile('Open workspace-agent checkpoints in the Agent screen.');
+    if (raw?.schema_version !== 2 || raw?.profile !== 'pi-web-chat-1') throw new OtherCheckpointProfile('This checkpoint is not a Pi Web conversation. Legacy hosted-agent checkpoints are unsupported.');
     const checkpoint = chatSchema.parse(raw);
     if (checkpoint.phase === 'idle') validateTranscript(checkpoint.messages);
     if (checkpoint.session_id !== sessionId) throw Error('Conversation checkpoint identity mismatch.');

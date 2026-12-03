@@ -266,19 +266,21 @@ checkpoint migration are outside this text-chat slice.
 
 ### Agent tool availability
 
-The standalone `/pi-web/` chat exposes workflow `codemode`, with `workflows_list`,
-`workflow_start`, and `workflow_status` capabilities. See [workflow tooling](pi-workflows.md)
+The standalone `/pi-web/` chat exposes `codemode`, with workflow discovery,
+launch/status/operations, review publication, Beads queries, and read-only workspace
+source/file capabilities. The catalog is assembled in `src/pi-capabilities.ts`.
+See [workflow tooling](pi-workflows.md)
 for workspace binding, bounded Pi continuation and durable recovery. Its S3 saves
 are application lifecycle operations, not model-invokable tools. Storybook's
-file/shell tool cards demonstrate retained rendering only; general read/search
-workspace tools remain a separate follow-up.
+file/shell tool cards demonstrate retained rendering only; the production browser
+agent has no ambient shell or unrestricted network.
 
-The separate `/app/#/agent` workspace agent exposes `github_repositories`,
-`github_probe`, `github_graphql` (read-only), `beads_query`, `codemode`, and
-`git_commit` (scratch commits, not pushes). Codemode contains `list_files`,
-`find_files`, `read_file`, `write_file`, `delete_file`, `apply_patch`, `search`,
-`git_status`, `git_diff`, and `git_log`. These operate on the selected bounded
-scratch workspace; there is no ambient shell or unrestricted network.
+Pi Web is the sole browser-agent implementation. The original hosted-app agent
+(`/app/#/agent`) and standalone `pi.html` proof were retired; their source and
+documentation remain in Git history (last pre-removal workspace commit `cb1774b`).
+The maintained initializer is `BrowserChat` in `hosted/pi-chat.ts`, reached through
+`hosted/pi-web-runtime.ts`. The `hosted/` directory also houses shared services;
+its name does not imply the retired hosted-app agent.
 
 ## Checks
 
@@ -353,5 +355,4 @@ Storybook metadata pins the source SHA, and branch cleanup prunes its workbench.
 Remote services are controlled fixtures in these tests. Native wire emulation and
 an iOS bundle export are not installed-device acceptance. Actual user inference,
 B2 credentials, physical cross-device behavior and release installation need
-separate verification. The older `/app/#/agent` keeps its existing workspace/tools
-and checkpoint contract.
+separate verification.

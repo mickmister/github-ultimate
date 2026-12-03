@@ -33,7 +33,6 @@ for (const [entry, page] of [['mobile-isolation', 'isolation/index'], ['mobile-i
 }
 if (await payloadSize('hosted-dist/isolation') > 32 * 1024) throw new Error('Isolation diagnostics exceed 32 KiB.');
 await writeFile('hosted-dist/build.json', JSON.stringify(metadata) + '\n');
-await import('./build-pi.mjs');
 execFileSync('pnpm', ['--dir', 'webapp', 'build'], { stdio: 'inherit', env: { ...process.env, NODE_ENV: 'production', WEBAPP_BASE_PATH: webappBase } });
 // Start's server build is used only to generate the SPA shell. Publish only
 // client files: GitHub Pages does not run a server or server functions.
@@ -43,8 +42,6 @@ await cp('webapp/node_modules/monaco-editor/LICENSE', 'hosted-dist/app/MONACO_LI
 await cp('webapp/node_modules/monaco-editor/ThirdPartyNotices.txt', 'hosted-dist/app/MONACO_THIRD_PARTY_NOTICES.txt');
 await cp('licenses/duckdb-wasm-MIT.txt', 'hosted-dist/app/DUCKDB_LICENSE.txt');
 await cp('node_modules/apache-arrow/LICENSE.txt', 'hosted-dist/app/ARROW_LICENSE.txt');
-await cp('licenses/pi-MIT.txt', 'hosted-dist/app/PI_LICENSE.txt');
-await cp('node_modules/quickjs-wasi/LICENSE', 'hosted-dist/app/QUICKJS_LICENSE.txt');
 await cp('node_modules/diff/LICENSE', 'hosted-dist/app/DIFF_LICENSE.txt');
 await buildPiWeb(metadata);
 if (await payloadSize('hosted-dist') > previewLimit) throw new Error('Hosted pages exceed the branch preview payload limit.');

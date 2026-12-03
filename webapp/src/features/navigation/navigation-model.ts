@@ -9,7 +9,7 @@ export function workspaceSearch(search: Record<string, unknown>) {
 }
 export function navigationItems(pathname: string, search: Record<string, unknown>) {
   const query = new URLSearchParams(workspaceSearch(search)).toString();
-  return (['home', 'documents', 'reviews', 'beads', 'agent', 'runs', 'settings'] as const).map(key => {
+  return (['home', 'documents', 'reviews', 'beads', 'runs', 'settings'] as const).map(key => {
     const path = key === 'home' ? '/' : `/${key}`;
     return { key, label: copy[key], href: `#${path}${query ? `?${query}` : ''}`, active: path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`) };
   });

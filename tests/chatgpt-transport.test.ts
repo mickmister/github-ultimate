@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InferenceConnections, type InferenceRecord } from '../src/inference-connections';
 import { CHATGPT_INFERENCE_URL } from '../src/chatgpt-auth';
 import { inferenceStream, piModel, type PiBridge } from '../hosted/pi-transport';
-import { browserPiAgent } from '../hosted/pi-agent';
-import { checkpointSchema } from '../hosted/pi-session';
+import { Agent } from '@earendil-works/pi-agent-core';
+import { obj, str } from '@earendil-works/pi-schema';
+import { messagesSchema } from '../hosted/pi-session';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 // Match browser execution: Pi's optional Node-only zstd compressor is absent.
@@ -43,7 +44,7 @@ describe('ChatGPT Pi transport', () => {
     const payloads: any[] = [];
     const fetcher = vi.fn<typeof fetch>(async (_, init) => { payloads.push(JSON.parse(init!.body as string)); return sse(codexSSE(payloads.length === 1)); });
     const { bridge, connection } = fixture(fetcher);
-    const { agent } = browserPiAgent(bridge, connection, { id: crypto.randomUUID(), appId: 1, name: 'GitHub', user: { id: 42, login: 'tester' }, installation: { id: 2, account: 'tester' } });
+    const agent = new Agent({ initialState: { model: piModel(connection), thinkingLevel: 'medium', tools: [{ name: 'github_probe', label: 'Probe', description: 'Transport test tool', parameters: obj({ repository: str() }), execute: async (_id, args) => ({ content: [{ type: 'text' as const, text: JSON.stringify(await bridge({ operation: 'agentProbe', ...args })) }], details: undefined }) }] }, streamFn: inferenceStream(bridge, connection) });
     await agent.prompt('Read owner/repo');
     expect(agent.state.messages.at(-1)).not.toHaveProperty('errorMessage');
     expect(agent.state.messages.at(-1)).toMatchObject({ stopReason: 'stop', api: 'openai-codex-responses', content: [{ type: 'text', text: 'Connected 🌴' }], usage: { input: 12, output: 3 } });
@@ -55,7 +56,7 @@ describe('ChatGPT Pi transport', () => {
     for (const [url, init] of fetcher.mock.calls) {
       expect(url).toBe(CHATGPT_INFERENCE_URL); expect(new Headers(init!.headers).get('authorization')).toBe('Bearer real-private-token');
     }
-    const messages = checkpointSchema.shape.messages.parse(agent.state.messages.filter(m => m.role !== 'system'));
+    const messages = messagesSchema.parse(agent.state.messages.filter(m => m.role !== 'system'));
     expect(messages.at(-1)).toMatchObject({ content: [{ textSignature: expect.any(String) }] });
     agent.state.messages = messages; await agent.prompt('Continue after restore');
     expect(agent.state.messages.at(-1)).toMatchObject({ stopReason: 'stop' });
@@ -81,6 +82,6 @@ describe('ChatGPT Pi transport', () => {
   it('preserves reasoning signatures and legacy checkpoint messages', () => {
     const base = { role: 'assistant', provider: 'extension', model: 'model', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: 'stop', timestamp: 0 };
     const messages = [{ ...base, api: 'openai-completions', content: [{ type: 'text', text: 'old' }] }, { ...base, api: 'openai-codex-responses', responseId: 'resp_1', endTurn: true, content: [{ type: 'thinking', thinking: '', thinkingSignature: '{"encrypted_content":"opaque"}' }, { type: 'text', text: 'new', textSignature: '{"v":1,"id":"msg_1"}' }] }];
-    expect(checkpointSchema.shape.messages.parse(messages)).toEqual(messages);
+    expect(messagesSchema.parse(messages)).toEqual(messages);
   });
 });

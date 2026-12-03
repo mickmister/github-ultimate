@@ -21,6 +21,7 @@ for (const [surface, orientation, width, height] of configurations) {
     const chatURL = new URL((await piWeb.getAttribute('href'))!, page.url());
     expect(chatURL.pathname).toContain('/pi-web/'); expect(chatURL.searchParams.get('repository')).toBe('octo-example/workspace-storage'); expect(chatURL.searchParams.get('workspace')).toBe('product-research');
     await expect(piWeb).toHaveAttribute('target', '_blank');
+    await expect(page.locator('a[href^="#/agent"]')).toHaveCount(0);
     await page.getByText('Tree appearance', { exact: true }).click();
     await page.getByLabel('Tree density').selectOption('compact');
     await page.getByRole('treeitem', { name: 'planning', exact: true }).click();
