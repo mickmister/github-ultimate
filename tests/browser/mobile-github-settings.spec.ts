@@ -7,6 +7,7 @@ test('native GitHub settings expose sign-in and grant actions without any releas
     builder.onResolve({ filter: /^react(?:\/jsx-runtime)?$/ }, args => ({ path: resolve('webapp/node_modules', args.path, args.path.includes('/') ? '../jsx-runtime.js' : 'index.js') }));
     builder.onResolve({ filter: /^react-native$/ }, () => ({ path: resolve('tests/browser/fixtures/native-ui.jsx') }));
     builder.onResolve({ filter: /^\.\/github$/ }, args => args.importer.endsWith('mobile/GitHubConnections.tsx') ? { path: resolve('tests/browser/fixtures/mobile-github-settings-host.ts') } : undefined);
+    builder.onResolve({ filter: /^\.\/connection-test-runtime$/ }, () => ({ path: resolve('tests/browser/fixtures/mobile-diagnostics-runtime.ts') }));
   } }] });
   await page.route('https://native-settings.example/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' }));
   await page.goto('https://native-settings.example/'); await page.addScriptTag({ content: result.outputFiles[0].text });
