@@ -54,6 +54,8 @@ export function useChat() {
   const [attachment, setAttachment] = useState<{ workspace: ChatWorkspace; beads: BeadReference[]; destination: string; message: string; error: string }>();
   const [destinationSearch, setDestinationSearch] = useState('');
   const drafts = useRef(new Map<string, { text: string; beads: BeadReference[] }>());
+  const retained = useRef(new Map<string, { chat: ChatHandle; storageId: string; workspace?: ChatWorkspace; baseReference?: string; unsubscribe: () => void }>());
+  const [, updateRetained] = useState(0);
   const [movedConversation, setMovedConversation] = useState<SavedChat>();
   const navigation = useRef('');
   const [draftMode, setDraftMode] = useState(false);
@@ -65,7 +67,16 @@ export function useChat() {
   const working = useRef(false);
   const loadingNavigation = useRef(false);
   const selectedStorage = storage.find(item => item.id === storageId), selectedInference = inference.find(item => item.id === inferenceId);
-  function stashDraft() { drafts.current.set(workspaceKey(workspace) + ':' + (active.current?.snapshot().sessionId ?? 'new'), { text: draft, beads: draftBeads }); }
+  function retain(handle = active.current) {
+    const session = handle?.snapshot().sessionId;
+    if (!handle || !session || !selectedStorage || !handle.snapshot().dirty) return;
+    const key = selectedStorage.id + ':' + session;
+    if (retained.current.get(key)?.chat === handle) return;
+    retained.current.get(key)?.unsubscribe();
+    retained.current.set(key, { chat: handle, storageId: selectedStorage.id, workspace, baseReference: chats.find(item => item.sessionId === session)?.reference, unsubscribe: handle.subscribe(() => updateRetained(value => value + 1)) });
+  }
+  function stashDraft() { retain(); drafts.current.set(workspaceKey(workspace) + ':' + (active.current?.snapshot().sessionId ?? 'new'), { text: draft, beads: draftBeads }); }
+  useEffect(() => { const sessions = retained.current; return () => { for (const session of sessions.values()) session.unsubscribe(); }; }, []);
   function restoreDraft(session?: string, target = workspace) { const saved = drafts.current.get(workspaceKey(target) + ':' + (session ?? 'new')); setDraft(saved?.text ?? ''); setDraftBeads(saved?.beads ?? []); }
   function choosePanel(next: 'chat' | 'beads' | 'runs') { setPanel(next); const url = new URL(location.href); if (next !== 'chat') url.searchParams.set('panel', next); else url.searchParams.delete('panel'); writeURL(url); }
   function chooseSection(next: 'agents' | 'runs') { setSection(next); const url = new URL(location.href); if (next === 'runs') url.searchParams.set('section', next); else url.searchParams.delete('section'); writeURL(url); }
@@ -97,7 +108,7 @@ export function useChat() {
     finally { working.current = false; setBusy(false); }
   }
   async function connect() {
-    if (working.current || active.current?.snapshot().busy || active.current?.snapshot().dirty) return;
+    if (working.current || active.current?.snapshot().busy) return;
     const current = ++generation.current;
     let expectedURL = location.href;
     const params = new URL(expectedURL).searchParams;
@@ -122,6 +133,12 @@ export function useChat() {
       setStorageId(target?.id ?? ''); setInferenceId(model?.id ?? '');
       if (expected && !target) throw Error('Configure and grant the S3 location used by this conversation, then reconnect.');
       if (!target) return;
+      const local = retained.current.get(target.id + ':' + params.get('session'));
+      if (local?.chat.snapshot().dirty && params.get('view') !== 'checkpoint') {
+        if (scope.kind === 'chooser') { scope = local.workspace ? { kind: 'workspace', workspace: local.workspace } : { kind: 'inbox' }; setRoute(scope); }
+        if (!inChatScope(scope, local.workspace)) throw Error('Open the conversation’s workspace to continue.');
+        setChat(local.chat); active.current = local.chat; restoreDraft(local.chat.snapshot().sessionId, local.workspace); return;
+      }
       const page = await api.list(target); if (current !== generation.current || location.href !== expectedURL) return; acceptCatalog(page);
       const session = params.get('session'), checkpoint = params.get('checkpoint');
       if (session && model) {
@@ -149,7 +166,8 @@ export function useChat() {
     before.searchParams.delete('panel'); after.searchParams.delete('panel');
     before.searchParams.delete('section'); after.searchParams.delete('section');
     if (before.href === after.href) { const params = new URL(location.href).searchParams; setPanel(params.get('panel') === 'runs' ? 'runs' : params.get('panel') === 'beads' ? 'beads' : 'chat'); setSection(params.get('section') === 'runs' ? 'runs' : 'agents'); navigation.current = location.href; return; }
-    if (working.current || active.current?.snapshot().busy || active.current?.snapshot().dirty) { history.pushState(null, '', navigation.current); setError('Finish saving or stop the current turn before switching workspace.'); return; }
+    if (working.current || active.current?.snapshot().busy) { history.pushState(null, '', navigation.current); setError('Stop the current turn before switching workspace.'); return; }
+    stashDraft();
     bootstrap();
   });
   useEffect(() => { bootstrap(); const listener = () => popstate(); window.addEventListener('popstate', listener); const owner = generation, current = active; return () => { window.removeEventListener('popstate', listener); owner.current++; current.current?.stop(); }; }, []);
@@ -189,10 +207,10 @@ export function useChat() {
   async function open(saved: SavedChat) {
     await action(async () => {
       if (!selectedStorage || !selectedInference) throw Error('Choose storage and inference connections.');
-      if (active.current?.snapshot().dirty) throw Error('Retry saving this conversation before opening another.');
       checkConversation(saved);
       stashDraft();
-      const restored = await (await runtime()).restore(selectedInference, selectedStorage, saved.sessionId, saved.reference);
+      const local = retained.current.get(selectedStorage.id + ':' + saved.sessionId)?.chat;
+      const restored = local?.snapshot().dirty ? local : await (await runtime()).restore(selectedInference, selectedStorage, saved.sessionId, saved.reference);
       const url = workspaceURL(saved.workspace); url.searchParams.delete('view'); url.searchParams.set('session', saved.sessionId); url.searchParams.set('checkpoint', saved.reference); writeURL(url); setMovedConversation(undefined);
       setChat(restored); active.current = restored; setDraftMode(false); restoreDraft(saved.sessionId); setShowList(presentation !== 'phone');
     });
@@ -200,7 +218,6 @@ export function useChat() {
   async function create() {
     await action(async () => {
       if (!selectedStorage || !selectedInference) throw Error('Choose storage and inference connections.');
-      if (active.current?.snapshot().dirty) throw Error('Retry saving this conversation before creating another.');
       requireWorkspace();
       stashDraft(); setChat(undefined); active.current = undefined; setDraftMode(true); restoreDraft(); setShowList(presentation !== 'phone');
       writeURL(clearConversationURL(new URL(location.href)));
@@ -216,31 +233,29 @@ export function useChat() {
       if (!next) {
         if (!draftMode || resume) return;
         requireWorkspace();
-        next = api.create(selectedInference, selectedStorage, workspace); active.current = next; setChat(next); setDraftMode(false);
+         next = api.create(selectedInference, selectedStorage, workspace); active.current = next; setChat(next); setDraftMode(false);
+         retain(next);
         try { localStorage.setItem('pi-web:storage', api.storageId(selectedStorage)); } catch { /* S3 owns the conversation. */ }
       }
       const message = resume ? undefined : workspace ? withBeadContext(text, workspace, draftBeads) : text;
       setDraft(''); setDraftBeads([]);
       drafts.current.delete(workspaceKey(workspace) + ':' + next.snapshot().sessionId); drafts.current.delete(workspaceKey(workspace) + ':new');
       try { await next.send(resume ? undefined : message); } catch (error) { if (!resume) { setDraft(text); setDraftBeads(draftBeads); } throw error; }
-      if (next.snapshot().reference) {
-        const page = await api.list(selectedStorage); acceptCatalog(page);
-        const saved = page.chats.find(item => item.sessionId === next.snapshot().sessionId);
-        if (saved && !inChatScope(route, saved.workspace)) { setChat(undefined); active.current = undefined; checkConversation(saved); }
-      }
+      retain(next);
     });
   }
   function chooseStorage(id: string) {
-    if (snapshot.busy || snapshot.dirty) return;
+    if (snapshot.busy) return;
+    stashDraft();
     setStorageId(id); setChats([]); setCopied([]); setChat(undefined); setDraftMode(false); setMovedConversation(undefined); setError(''); setShowList(true);
     writeURL(clearConversationURL(new URL(location.href)));
   }
   function close() {
-    if (snapshot.busy || snapshot.dirty && snapshot.messages.length) return;
+    if (snapshot.busy) return;
     stashDraft(); setChat(undefined); active.current = undefined; setDraftMode(false); restoreDraft(); setMovedConversation(undefined); writeURL(clearConversationURL(new URL(location.href)));
   }
   function chooseWorkspace(key: string) {
-    if (busy || snapshot.busy || snapshot.dirty || previews.busy) return;
+    if (busy || snapshot.busy || previews.busy) return;
     const next = workspaceOptions.get(key); if (key && key !== 'inbox' && !next) return;
     const scope: ChatRoute = next ? { kind: 'workspace', workspace: next } : key === 'inbox' ? { kind: 'inbox' } : { kind: 'chooser' };
     stashDraft(); setAttachment(undefined); setPickerOpen(false);
@@ -273,6 +288,12 @@ export function useChat() {
   // repeats catalog entries. The runtime orders newest continuations first.
   const canonical = new Map<string, SavedChat>();
   for (const item of chats) if (!canonical.has(item.sessionId)) canonical.set(item.sessionId, item);
+  for (const item of retained.current.values()) {
+    const state = item.chat.snapshot();
+    if (item.storageId !== selectedStorage?.id || !state.sessionId) continue;
+    const saved = canonical.get(state.sessionId);
+    if (state.dirty || !saved || saved.reference === item.baseReference && state.reference !== item.baseReference) canonical.set(state.sessionId, { sessionId: state.sessionId, reference: state.reference ?? '', label: state.title, updatedAt: saved?.updatedAt ?? '', messageCount: state.messages.length, workspace: item.workspace });
+  }
   const scopedPreviews = workspace && previews.catalog && (previews.catalog.workspace !== workspace.workspace || previews.catalog.navigation?.repository !== workspace.repository)
     ? { ...previews, catalog: undefined, error: '' } : previews;
   async function followConversation() {
@@ -292,22 +313,21 @@ export function useChat() {
         if (!selectedStorage || !selectedInference) throw Error('Choose storage and inference connections.');
         if (workspaceKey(workspace) !== workspaceKey(request.workspace)) throw Error('Workspace changed. Select Beads again.');
         if (!request.beads.length) throw Error('Select at least one Bead.');
-        if (active.current?.snapshot().dirty) throw Error('Save the current conversation before attaching context.');
         requireWorkspace();
         const api = await runtime(), message = withBeadContext(request.message, request.workspace, request.beads);
         let target = request.destination === 'current' ? active.current : undefined;
         if (!target && request.destination !== 'current' && request.destination !== 'new') {
           const row = (await api.list(selectedStorage)).chats.find(value => value.sessionId === request.destination);
           if (!row || !inChatScope(route, row.workspace)) throw Error('Destination conversation is no longer in this workspace.');
-          target = await api.restore(selectedInference, selectedStorage, row.sessionId, row.reference);
+          const local = retained.current.get(selectedStorage.id + ':' + row.sessionId)?.chat;
+          target = local?.snapshot().dirty ? local : await api.restore(selectedInference, selectedStorage, row.sessionId, row.reference);
         }
         target ??= api.create(selectedInference, selectedStorage, request.workspace);
-        if (target.snapshot().busy || target.snapshot().phase !== 'idle' || target.snapshot().dirty && target.snapshot().reference) throw Error('Resolve the destination’s unsaved or interrupted turn before sending.');
+        if (target.snapshot().busy || target.snapshot().phase !== 'idle') throw Error('Resolve the destination’s interrupted turn before sending.');
         stashDraft(); setChat(target); active.current = target; setDraftMode(false); restoreDraft(target.snapshot().sessionId); setAttachment(undefined); setPanel('chat');
         const url = new URL(location.href); url.searchParams.delete('panel'); url.searchParams.delete('view'); writeURL(url);
-        await target.send(message);
+        retain(target); await target.send(message);
         sent = true;
-        setChats((await api.list(selectedStorage)).chats);
       } catch (reason) { if (!sent) setAttachment({ ...request, error: reason instanceof Error ? reason.message : 'Context could not be sent.' }); throw reason; }
     });
   }
@@ -316,6 +336,6 @@ export function useChat() {
     draftBeads, removeDraftBead: (id: string) => setDraftBeads(value => value.filter(bead => bead.id !== id)), pickerOpen, pickerSearch, setPickerSearch, openPicker: () => setPickerOpen(true), closePicker: () => setPickerOpen(false), addPickedBeads: () => { setDraftBeads(value => [...new Map([...value, ...beads.selected].map(bead => [bead.id, bead])).values()]); setPickerOpen(false); }, workspaceChats,
     theme, previews: scopedPreviews, route, movedConversation, followConversation, workspace, workspaces, canCreate, chooseWorkspace, moveWorkspace, snapshot, presentation, inference, storage, inferenceId, storageId, selectedStorage, selectedInference, chats: workspaceChats.filter(item => item.label.toLowerCase().includes(search.trim().toLowerCase())), search, draftMode, busy: busy || snapshot.busy, error: error || snapshot.error, draft, showList,
     copiedCount: copied.reduce((count, item) => count + item.conversations, 0), importCopied,
-    settingsDialog, openSettings, closeSettings, openAlohak, setSearch, setDraft, setInferenceId, chooseStorage, setShowList, connect, list, open, create, send, close, copyLink, stop: () => chat?.stop(), retrySave: () => action(async () => { await active.current?.retrySave(); if (selectedStorage) acceptCatalog(await (await runtime()).list(selectedStorage)); }) };
+    settingsDialog, openSettings, closeSettings, openAlohak, setSearch, setDraft, setInferenceId, chooseStorage, setShowList, connect, list, open, create, send, close, copyLink, stop: () => chat?.stop(), retrySave: () => { void active.current?.retrySave(); } };
 }
 export type ChatModel = ReturnType<typeof useChat>;

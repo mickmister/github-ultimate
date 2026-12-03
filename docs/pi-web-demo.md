@@ -20,7 +20,7 @@ tab-memory-only adapter have been superseded. The production source is
    selected automatically. Otherwise open the gear **Settings → Connections** and choose explicitly.
 4. Choose a nugs workspace, then select **New conversation** and compose a draft. No conversation, URL identity
    or S3 object is created until the first message is sent. That message is saved
-   while model generation may start; tools wait for durability and the settled reply
+   in the background while model generation and tools proceed; the settled reply
    is saved automatically. The URL then contains the exact conversation,
    checkpoint/version reference and a fingerprint of the storage location.
 5. Reload or reopen the ordinary page URL to restore the conversation's latest
@@ -44,7 +44,7 @@ tab-memory-only adapter have been superseded. The production source is
 ## Pi tool performance telemetry
 
 Each explicit Send or Continue collects one OpenTelemetry trace and exports it as
-**SNAPPY-compressed Parquet** after required conversation checkpoints finish. It uses the selected
+**SNAPPY-compressed Parquet** after the turn's background save queue settles. It uses the selected
 chat storage and its existing host-owned credentials/grants; no collector endpoint
 or browser-held S3 credentials are needed. Update the extension/native host as well
 as the hosted frontend: delivery uses the scoped `s3PiTelemetry` operation. Older
@@ -68,7 +68,7 @@ The host validates a bounded OTLP/JSON envelope, then writes one span per row:
   sandbox result is also marked as an error without changing agent behavior.
 - Resource `service.name=github-ultimate-pi-web` and the built source SHA in
   `service.version` for comparing performance across deployments.
-- `pi.chat.save`, `pi.chat.catalog`, `pi.chat.sources` and `pi.chat.model` phase
+- `pi.chat.save`, `pi.chat.sources` and `pi.chat.model` phase
   timings make overlapping save/model work visible. `host.transport` identifies
   native versus extension transport.
 
@@ -214,14 +214,22 @@ existing `s3Checkpoint` broker operation under the approved
 exact stored object. B2 uses ordinary PUT and requires a returned version ID;
 restore uses that exact version. Other endpoints retain create-only PUT behavior.
 
-The initial immutable user-message checkpoint and model generation can overlap;
-the UI independently displays **Working · saving…**, **Working…** and **Saving…**.
-Context resolution, tool execution and workflow dispatch still wait for required
-durable checkpoints. Initial-save failure aborts generation, discards speculative
-replies and retains the unsaved user message. Completed, failed or aborted
-replies are saved after settlement. A save failure keeps the in-memory state,
-shows **Not saved** and blocks further sends until **Retry session save** succeeds.
-An unsaved in-memory reply can still be lost if the page/process is killed.
+Conversation messages save in the background, independently of model generation,
+tool execution and model follow-up. The queue keeps one upload in flight and one
+latest immutable full snapshot, coalescing intermediate updates when storage is
+slow. Completed turns release the composer immediately; another turn, context
+attachment or conversation switch does not wait for S3. Unsaved conversations stay
+available in this page's in-memory sidebar while their uploads finish.
+
+The UI independently displays **Working · saving…**, **Working…** and
+**Saving in background…**. Save failure retains all in-memory messages and tool
+results, displays a separate save error and **Retry session save**, and does not
+abort or pause the agent. A new turn or explicit retry attempts persistence again.
+Retrying a save never reissues inference or tools. Workflow dispatch intent and
+receipt persistence remain explicit effect-recovery requirements; a failed workflow
+journal operation rejects that tool operation without aborting ordinary chat.
+Copied checkpoint links include only their saved revision. Reload or page/process
+termination can lose messages not yet uploaded; there is no persistent local outbox.
 
 A page reloaded from a pending checkpoint shows an interrupted turn. It never
 automatically reissues the request; **Continue interrupted turn** is explicit.
@@ -357,7 +365,7 @@ Storybook metadata pins the source SHA, and branch cleanup prunes its workbench.
 ### Production checks
 
 - Root, mobile and client typechecks; client lint and production static export.
-- Chat tests: pre-inference durability, save failure/retry, portable connection IDs,
+- Chat tests: nonblocking background saves, coalescing, save failure/retry, portable connection IDs,
   restored history, divergent branches, model mismatch and tampered bytes.
 - Native tests: secure-vault chunk restart, frame bounds, large responses, document
   invalidation and SigV4 conformance against the existing WebCrypto signer.
@@ -365,7 +373,7 @@ Storybook metadata pins the source SHA, and branch cleanup prunes its workbench.
   save/reload, independent-device restore/continue, branches, no global mock API
   traffic and no published demo manifest.
 - Packaged Chromium extension: real brokers, private headers, signed B2 versioned
-  checkpoints, reload/history continuation and save denial before inference.
+  checkpoints, reload/history continuation and continued interaction during save denial.
 
 Remote services are controlled fixtures in these tests. Native wire emulation and
 an iOS bundle export are not installed-device acceptance. Actual user inference,

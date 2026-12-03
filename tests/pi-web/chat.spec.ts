@@ -283,7 +283,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { 
   } finally { fixture.dispose(); }
 });
 
-test('dedicated title/ID picker retains @ text and saves references before inference, including save retry', async ({ page }) => {
+test('dedicated title/ID picker retains @ text and save retry preserves references without replaying inference', async ({ page }) => {
   const remote = remoteFixture(), fixture = await nativeFixture(page, `${origin}${base}`, remote); await beadsRuntime(page);
   try {
     await page.goto(fixture.url); await page.getByRole('button', { name: 'New conversation', exact: true }).click();
@@ -294,12 +294,44 @@ test('dedicated title/ID picker retains @ text and saves references before infer
     await picker.getByRole('checkbox').check(); await picker.getByRole('button', { name: 'Add to message (1)' }).click();
     await expect(page.getByLabel('Beads in draft')).toContainText('Retain mobile draft');
     remote.setFailSaves(true); await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Retry session save' })).toBeVisible(); expect(remote.requests).toHaveLength(0);
-    remote.setFailSaves(false); await page.getByRole('button', { name: 'Retry session save' }).click(); await expect(page.getByRole('status')).toHaveText('Saved to S3'); expect(remote.requests).toHaveLength(0);
-    await page.getByRole('button', { name: 'Continue interrupted turn' }).click(); await expect(page.getByRole('status')).toHaveText('Saved to S3');
+    await expect(page.getByRole('button', { name: 'Retry session save' })).toBeVisible(); await expect(page.getByRole('log')).toContainText('Real Pi reply 1'); expect(remote.requests).toHaveLength(1);
+    remote.setFailSaves(false); await page.getByRole('button', { name: 'Retry session save' }).click(); await expect(page.getByRole('status')).toHaveText('Saved to S3'); expect(remote.requests).toHaveLength(1);
     expect(remote.requests).toHaveLength(1); const sent = JSON.stringify(remote.requests[0]); expect(sent).toContain('@review this task'); expect(sent).toContain('demo-2'); expect(sent).toContain('tools.beads_query'); expect(sent).not.toContain('Detailed mobile task');
     await page.reload(); await expect(page.getByLabel('Attached Beads')).toContainText('demo-2'); expect(remote.requests).toHaveLength(1);
   } finally { fixture.dispose(); }
+});
+
+test('slow background saving does not block tools, another turn or switching away and back', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const remote = remoteFixture(undefined, 'text("Background tool result")'), fixture = await nativeFixture(page, `${origin}${base}`, remote);
+  remote.setSavePause(() => gate);
+  try {
+    await page.goto(fixture.url); await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep working while S3 saves');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
+    await expect(page.getByRole('status')).toHaveText('Saving in background…');
+    expect(JSON.stringify(remote.requests[1].messages.at(-1))).toContain('Background tool result');
+    expect(remote.checkpoints().filter(checkpoint => checkpoint.profile === 'pi-web-chat-1')).toHaveLength(0);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A second turn while saving');
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 4');
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Draft');
+    await page.getByRole('button', { name: /Keep working while S3 saves/ }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 4');
+    release(); await expect(page.getByRole('status')).toHaveText('Saved to S3');
+    await page.reload(); await expect(page.getByRole('log')).toContainText('A second turn while saving');
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 4'); expect(remote.requests).toHaveLength(4);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Continue the restored conversation');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 6'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await page.getByRole('button', { name: /Keep working while S3 saves/ }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 6'); expect(remote.requests).toHaveLength(6);
+  } finally { release(); fixture.dispose(); }
 });
 
 test('named Beads filters restore and delete durably', async ({ page }) => {
@@ -713,8 +745,8 @@ test('new is only a draft and the upstream-adapted sidebar shows one row per con
     const firstTurnObjects = remote.objects.size;
     await input.fill('Second turn'); await input.press('Enter'); await expect(page.getByRole('log')).toContainText('Real Pi reply 2'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
     await expect(library.locator('li')).toHaveCount(1); expect(remote.objects.size).toBeGreaterThan(firstTurnObjects);
-    const savedObjects = remote.objects.size;
-    await create.click(); await expect(library.locator('li')).toHaveCount(1); expect(remote.objects.size).toBe(savedObjects);
+    const savedObjects = remote.checkpoints().length;
+    await create.click(); await expect(library.locator('li')).toHaveCount(1); expect(remote.checkpoints()).toHaveLength(savedObjects);
     await library.getByRole('button', { name: /Canonical first conversation/ }).click();
     await expect(page.getByRole('log')).toContainText('Second turn'); await expect(page.getByRole('log')).toContainText('Real Pi reply 2'); expect(remote.requests).toHaveLength(2);
     await create.click(); await input.fill('Canonical second conversation'); await input.press('Enter'); await expect(page.getByRole('status')).toHaveText('Saved to S3');

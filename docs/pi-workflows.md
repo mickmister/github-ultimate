@@ -77,12 +77,15 @@ Hosts need the read-only `commitCi` capability and authorized repository access.
 ## Effects and recovery
 
 - Pi owns normal tool → result → assistant scheduling. Tools run sequentially.
-  Awaited Pi message-end subscribers save tool intent before execution and completed
-  results before the next inference request. Checkpoint writes are serialized. A
-  required save failure aborts the invocation and requires explicit save recovery.
+  Message-end subscribers schedule background persistence without delaying tools
+  or the next model request. One in-flight write and one coalesced full snapshot
+  preserve ordering without an unbounded save backlog. Transcript save failure is
+  reported separately and leaves the agent interactive; retry never replays tools.
 - Each workflow's parsed identity/digest is also saved as `workflow_intents` before
   the host is called. Receipts are separately saved as `workflow_executions`, with
-  their originating storage repository, before codemode proceeds. A failed script
+  their originating storage repository, before codemode proceeds. These explicit
+  effect-journal writes may delay or reject workflow dispatch independently of
+  background transcript saving. A failed script
   or absent final assistant answer does not erase these references.
 - The privileged host checks document origin/path, original authenticated actor,
   installation, repository visibility and Actions write access.
