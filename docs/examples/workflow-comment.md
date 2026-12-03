@@ -12,7 +12,7 @@ This is example data, not evidence of an actual agent run. The private dashboard
   "attempt_id": "attempt-one",
   "status": "needs-input",
   "updated_at": "2026-11-05T07:00:00Z",
-  "dashboard_url": "https://gascity.example.ts.net/",
+  "dashboard_url": "https://workflow.example.ts.net/",
   "dashboard_status": "offline",
   "formula": "simple-investigation",
   "summary": "The agent identified a timing-sensitive unit test and is waiting for your choice of scope. This saved comment remains useful after the runner stops.",

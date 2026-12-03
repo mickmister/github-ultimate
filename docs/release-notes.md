@@ -21,4 +21,10 @@ The ZIP is built and tested in GitHub Actions. Its SHA-256 checksum is attached 
 
 ### Deliberate boundaries
 
-This is the Chrome presentation/interaction release. Gas City/OpenCode workflow handlers, LiteLLM execution, durable session restoration, OAuth, account-wide dashboards, Monaco and Safari packaging follow separately. No ordinary comment launches an agent; this extension itself does not execute commands. Workflow snapshots are comment-provided data, not verified live status. Only comments loaded by GitHub are indexed. Private dashboard links require access to your Tailscale tailnet.
+This release describes the original Chrome presentation/interaction scope. The
+current product entry and capability status are in [the README](../README.md).
+The extension renderer does not execute commands. Workflow snapshots are
+comment-provided data, not verified live status; execution requires independently
+authorized workflow admission. Only comments loaded by GitHub are indexed.
+Private dashboard links require access to your Tailscale tailnet. This historical
+release scope is not acceptance evidence for later Pi, auth or mobile features.

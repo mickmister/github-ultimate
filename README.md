@@ -1,6 +1,34 @@
 # GitHub Ultimate
 
-**Your pull request, a human–agent workspace.** A browser extension that turns ordinary GitHub comments into decision forms, saved workflow views and bead progress. Chrome is installable today; Safari iOS compatibility code and build resources are available for later Xcode packaging. GitHub remains the persistent workspace; the comment renderer needs no application backend or API token. An optional [GitHub App connections proof](docs/connections.md) adds device login, refresh and authenticated repository reads.
+**Coding agents in GitHub Actions, with Pi Web and human review.** The maintained
+v2 application is [Pi Web](docs/pi-web-demo.md): streaming chat, durable S3
+conversations, scoped workspace tools and workflow launch/status interfaces.
+Extension and native hosts provide protected credentials and authorized transport.
+The extension also renders decision forms and saved workflow records in ordinary
+GitHub comments; that renderer itself needs no application backend or API token.
+See [connections](docs/connections.md) for authentication and host boundaries.
+
+Current workspace Documents use Git and tasks use Beads/Dolt through published
+nugs. The TypeScript/BacklogHQ/S3-backed AgentDB migration is tracked in
+[workspace-nuggets #2](https://github.com/mickmister/workspace-nuggets/issues/2).
+It has not switched production authority. Shared Devframe workflow capabilities,
+CI-published Kody access for ChatGPT and deployment-owned plugins have separate
+integration/release gates. The target exposes shared operations directly to Pi and
+Actions, without requiring Kody for either path.
+
+## Application surfaces
+
+- `pi-web/client/`: maintained application UI. Port new workspace views here.
+- `hosted/` and `src/`: shared runtime, protocol and trusted host/broker adapters.
+- `webapp/`: frozen hosted workspace UI; existing pinned review links remain useful.
+- `src/` extension renderer: comment forms, immutable response summaries and saved
+  workflow presentation. Forms remain multi-select; answers are evidence, not
+  independent workflow execution authority.
+
+Installed/mobile/live-provider acceptance is tracked separately from source and
+synthetic browser tests. [Pi work #7](https://github.com/mickmister/github-ultimate/issues/7)
+and [architecture #5](https://github.com/mickmister/github-ultimate/issues/5)
+record the remaining scope.
 
 ## Install
 
@@ -61,7 +89,14 @@ Use a fenced `github-task` block for a standard form, `github-workflow` for a sa
 
 See [the versioned protocol](docs/protocol.md) for supported fields, bounds and dispatch semantics. Raw source remains available with **Show / hide original record**. Unknown fields/versions are rejected with an error while preserving the original code.
 
-Records are untrusted presentation data. A saved response/run does not prove who executed it. Future trusted handlers must verify requester permission, source revision, allowed action and session context independently. There are currently **no agent-execution handlers**. Ordinary comments do not trigger anything. Future workflow runs will use Gas City → OpenCode, an external LiteLLM URL from CI secrets, durable resumable sessions and a private Tailscale dashboard.
+Records are untrusted presentation data. A saved response/run does not prove who
+executed it. Workflow admission must independently verify requester permission,
+exact source/review revision, allowed action and execution context, then reconcile
+prior effects before continuation. The supported execution engine is Spec Kit
+with pinned Pi integration in
+[gh-agentic-workflows](https://github.com/mickmister/gh-agentic-workflows).
+Rendering or submitting an ordinary comment alone does not establish dispatch.
+Execution state, native sessions and telemetry belong in private S3.
 
 ## Privacy and permissions
 
@@ -192,7 +227,13 @@ Both branch prereleases and tagged releases put **Download Chrome extension (ZIP
 
 ## Scope and research
 
-The first release focuses on the Chrome PR view. Safari iOS compatibility/mobile code is implemented; Xcode packaging and signed real-device acceptance remain pending. Gas City execution handlers, model/session infrastructure, account-wide workflow monitoring, Notifications integration and Monaco remain planned follow-on work.
+The original Chrome comment renderer remains supported alongside Pi Web. Native
+and extension builds, installed-device acceptance and live-provider checks have
+distinct evidence requirements. Account-wide workflow aggregation, Notifications
+enrichment and native-editor Monaco integration remain scoped follow-on work
+(`task-h1i.17`, `.18`, `.19`); existing editor use elsewhere does not complete them.
+Deployment plugin composition remains tracked in
+[issue #10](https://github.com/mickmister/github-ultimate/issues/10).
 
 - [Initial research](docs/intake-analysis.md) — historical intake; later decisions are tracked in beads.
 - [Original standalone decision form](docs/intake-form.json)
