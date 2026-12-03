@@ -51,7 +51,13 @@
     "webapp:storybook": "pnpm --dir webapp storybook",
     "webapp:storybook:build": "pnpm --dir webapp storybook:build",
     "test:webapp-storybook": "playwright test --config playwright.webapp-storybook.config.ts",
-    "package": "pnpm run build && node scripts/package.mjs"
+    "package": "pnpm run build && node scripts/package.mjs",
+    "pi-web:dev": "node --experimental-strip-types cli/browser/dev.ts",
+    "browser:verify": "node --experimental-strip-types cli/browser/run.ts",
+    "pi-web:fast": "pnpm run browser:verify pnpm exec playwright test --config playwright.pi-web.config.ts --project chromium --workers 1",
+    "pi-web:headed": "PI_BROWSER_HEADED=1 pnpm run browser:verify pnpm exec playwright test --config playwright.pi-web.config.ts --project chromium --workers 1 --headed",
+    "browser:witness": "pnpm run browser:verify pnpm exec playwright test --config playwright.capture.config.ts",
+    "pi-web:local-build": "node --experimental-strip-types cli/browser/build.ts"
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",

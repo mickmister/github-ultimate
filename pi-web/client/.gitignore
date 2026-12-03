@@ -4,3 +4,10 @@
 /public/demo-files/
 next-env.d.ts
 *.tsbuildinfo
+
+/.browser-dev/
+/public/extension-runtime.js
+/public/workflow-worker-*.js
+/public/workflow-quickjs-*.wasm.gz
+/public/source-search-worker-*.js
+/.browser-tsconfig.json

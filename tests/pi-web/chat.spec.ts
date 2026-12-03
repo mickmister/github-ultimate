@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../browser-support/capture';
 import { createServer, type Server } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -8,7 +8,7 @@ import { previewDirectory } from '../../src/preview-directory';
 import { beadsRuntime } from './beads-runtime';
 import { workflowFixture } from './workflow-fixture';
 import {genericWorkflowFixture} from './generic-workflow-fixture';
-const root = resolve('hosted-dist/pi-web');
+const root = resolve(process.env.PI_WEB_BUILD_DIR ?? 'hosted-dist/pi-web');
 let server: Server, origin: string, base: string;
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 test.beforeAll(async () => {

@@ -10,6 +10,8 @@ const basePath = (process.env.PAGES_BASE_PATH ?? "").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   output: "export",
+  distDir: process.env.PI_WEB_DIST_DIR ?? ".next",
+  typescript: { tsconfigPath: process.env.PI_WEB_TSCONFIG ?? "tsconfig.json" },
   productionBrowserSourceMaps: true,
   basePath,
   trailingSlash: true,

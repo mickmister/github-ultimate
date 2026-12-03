@@ -187,13 +187,17 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           TEST_BUILT_ASSETS: 'true'
-        run: pnpm run "test:$SUITE"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          PI_DIAGNOSTIC_S3_ENDPOINT: ${{ vars.PI_DIAGNOSTIC_S3_ENDPOINT }}
+          PI_DIAGNOSTIC_S3_BUCKET: ${{ vars.PI_DIAGNOSTIC_S3_BUCKET }}
+          PI_DIAGNOSTIC_S3_PREFIX: ${{ vars.PI_DIAGNOSTIC_S3_PREFIX }}
+          PI_DIAGNOSTIC_S3_REGION: ${{ vars.PI_DIAGNOSTIC_S3_REGION }}
+          PI_DIAGNOSTIC_S3_ACCESS_KEY_ID: ${{ secrets.PI_DIAGNOSTIC_S3_ACCESS_KEY_ID }}
+          PI_DIAGNOSTIC_S3_SECRET_ACCESS_KEY: ${{ secrets.PI_DIAGNOSTIC_S3_SECRET_ACCESS_KEY }}
+          PI_DIAGNOSTIC_S3_SESSION_TOKEN: ${{ secrets.PI_DIAGNOSTIC_S3_SESSION_TOKEN }}
+        run: pnpm run browser:verify pnpm run "test:$SUITE"
+      - name: Private publication readiness
         if: always()
-        with:
-          name: browser-evidence-${{ matrix.suite }}
-          path: test-results/
-          if-no-files-found: ignore
+        run: echo "Private diagnostics publication health is reported by browser:verify; no public diagnostic artifacts."
       # Disabled: do not publish network diagnostics as Actions artifacts.
       # - name: Preserve job network audit
       #   if: always()
