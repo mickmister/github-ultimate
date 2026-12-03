@@ -102,3 +102,18 @@ test('the shared adapter preserves inference JSON and returns the original strea
   expect(received).toBe(response);
   expect(await received.text()).toContain('"content":"OK"');
 });
+
+test('native HTTP observations contain only categorical timing/status metadata and exclude telemetry uploads', async () => {
+  nativeGlobals();
+  const observe = vi.fn(), transport = vi.fn<typeof fetch>(async () => new Response('private-provider-body', { status: 501 }));
+  const fetcher = createMobileFetch(transport, observe);
+  const signed = await mobileS3Sign(record, new URL(record.endpoint + 'chats/?list-type=2'), {});
+  await fetcher(signed, { cache: 'no-store' });
+  expect(observe).toHaveBeenCalledWith({ operation: 's3.list', method: 'GET', status: 501, durationMs: expect.any(Number) });
+  expect(JSON.stringify(observe.mock.calls)).not.toMatch(/private|https|cloudflarestorage|Authorization/);
+  observe.mockClear();
+  const upload = await mobileS3Sign(record, new URL(record.endpoint + 'chats/telemetry/mobile/batch.parquet'), { method: 'PUT', body: new ArrayBuffer(0) });
+  await fetcher(upload, { cache: 'no-store' });
+  expect(observe).not.toHaveBeenCalled();
+  await expect(createMobileFetch(transport, () => { throw Error('telemetry unavailable'); })(signed, { cache: 'no-store' })).resolves.toHaveProperty('status', 501);
+});

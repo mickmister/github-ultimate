@@ -11,6 +11,8 @@ import { CacheSettingsService } from '../src/cache-settings';
 import { WorkspaceCache } from '../src/workspace-cache';
 import { VdConnections } from '../src/vd-connections';
 import { MobileVdStore } from '../src/mobile-vd-store';
+import { createMobileFetch } from '../src/mobile-fetch';
+import { nativeTelemetry } from './telemetry';
 
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const store = new MobileConnectionStore(AsyncStorage, {
@@ -19,7 +21,7 @@ const store = new MobileConnectionStore(AsyncStorage, {
   removeItem: key => SecureStore.deleteItemAsync(key, options),
 }, randomUUID);
 // Expo's fetch has streaming response bodies; RN's legacy fetch does not.
-const fetcher: typeof fetch = (input, init) => expoFetch(String(input), { ...init, body: init?.body ?? undefined, signal: init?.signal ?? undefined }) as unknown as Promise<Response>;
+const fetcher = createMobileFetch(expoFetch as unknown as typeof fetch, value => nativeTelemetry.http(value), 'github');
 const timeout = (ms: number) => {
   const controller = new AbortController();
   setTimeout(() => controller.abort(), ms);

@@ -20,3 +20,5 @@ patchedDependencies:
 minimumReleaseAgeExclude:
   # Published compiler being evaluated; keep this experiment's version explicit.
   - '@tsrs/wasm@7.1.0-beta.tsrs5'
+  - hyparquet-writer@0.18.3
+  - hyparquet@1.34.1

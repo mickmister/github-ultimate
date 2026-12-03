@@ -20,7 +20,8 @@ tab-memory-only adapter have been superseded. The production source is
    selected automatically. Otherwise open the gear **Settings → Connections** and choose explicitly.
 4. Choose a nugs workspace, then select **New conversation** and compose a draft. No conversation, URL identity
    or S3 object is created until the first message is sent. That message is saved
-   before inference; the settled reply is saved automatically. The URL then contains the exact conversation,
+   while model generation may start; tools wait for durability and the settled reply
+   is saved automatically. The URL then contains the exact conversation,
    checkpoint/version reference and a fingerprint of the storage location.
 5. Reload or reopen the ordinary page URL to restore the conversation's latest
    saved continuation without resending. On another authorized device,
@@ -42,8 +43,8 @@ tab-memory-only adapter have been superseded. The production source is
 
 ## Pi tool performance telemetry
 
-Each explicit Send or Continue collects one OpenTelemetry **OTLP/JSON trace** and
-uploads it after required conversation checkpoints finish. It uses the selected
+Each explicit Send or Continue collects one OpenTelemetry trace and exports it as
+**SNAPPY-compressed Parquet** after required conversation checkpoints finish. It uses the selected
 chat storage and its existing host-owned credentials/grants; no collector endpoint
 or browser-held S3 credentials are needed. Update the extension/native host as well
 as the hosted frontend: delivery uses the scoped `s3PiTelemetry` operation. Older
@@ -52,10 +53,10 @@ hosts show **Not uploaded** without failing the saved conversation.
 Objects are append-only and separate from conversation discovery:
 
 ```
-<connection-prefix>telemetry/pi-agent/<YYYY-MM-DD>/<conversation-UUID>/<trace-ID>-<upload-UUID>.otel.json
+<connection-prefix>telemetry/pi-agent/<YYYY-MM-DD>/<conversation-UUID>/<trace-ID>-<upload-UUID>.parquet
 ```
 
-The OTLP `resourceSpans` envelope contains:
+The host validates a bounded OTLP/JSON envelope, then writes one span per row:
 
 - `pi.agent.invocation`: overall invocation wall time, conversation/branch UUIDs
   and success/interrupted/error outcome. Every invocation has a new trace ID.
@@ -67,14 +68,20 @@ The OTLP `resourceSpans` envelope contains:
   sandbox result is also marked as an error without changing agent behavior.
 - Resource `service.name=github-ultimate-pi-web` and the built source SHA in
   `service.version` for comparing performance across deployments.
+- `pi.chat.save`, `pi.chat.catalog`, `pi.chat.sources` and `pi.chat.model` phase
+  timings make overlapping save/model work visible. `host.transport` identifies
+  native versus extension transport.
 
-Times are Unix nanosecond strings; duration in milliseconds is
-`(endTimeUnixNano - startTimeUnixNano) / 1e6`. Parent durations include child work;
+Parquet columns include `trace_id`, `span_id`, `parent_span_id`, `name`, `kind`,
+exact INT64 `start_time_ns`/`end_time_ns`, `duration_ms`, `status_code`, scope and
+service identity, plus `attributes_json` and `resource_attributes_json`.
+Parent durations include child work;
 do not sum them as exclusive time. Inputs, script text, outputs, prompt/reasoning,
 credentials, connection endpoints and error messages are not recorded.
 
-Capture is bounded to 256 tool/capability spans plus the invocation root and
-128 KiB per upload, with `pi.dropped_spans` reporting omitted spans. Incomplete
+Capture is bounded to 256 tool/capability/phase spans plus the invocation root,
+128 KiB of validated OTLP input and 512 KiB of Parquet output, with
+`pi.dropped_spans` reporting omitted spans. Incomplete
 capabilities still running after Stop are omitted rather than assigned fabricated
 completion times. Export is best-effort, once per invocation, outside Pi's tool
 and message barriers. An upload failure does not mark conversation data unsaved,
@@ -207,7 +214,11 @@ existing `s3Checkpoint` broker operation under the approved
 exact stored object. B2 uses ordinary PUT and requires a returned version ID;
 restore uses that exact version. Other endpoints retain create-only PUT behavior.
 
-The user message is saved before inference starts. Completed, failed or aborted
+The initial immutable user-message checkpoint and model generation can overlap;
+the UI independently displays **Working · saving…**, **Working…** and **Saving…**.
+Context resolution, tool execution and workflow dispatch still wait for required
+durable checkpoints. Initial-save failure aborts generation, discards speculative
+replies and retains the unsaved user message. Completed, failed or aborted
 replies are saved after settlement. A save failure keeps the in-memory state,
 shows **Not saved** and blocks further sends until **Retry session save** succeeds.
 An unsaved in-memory reply can still be lost if the page/process is killed.

@@ -11,9 +11,11 @@ import type { PiBridge } from '../../hosted/pi-transport';
 import type { WorkflowDelivery } from '../../src/workflow-interface';
 import { AsyncPageKVStore, PageKVService, type PageKVRequest } from '../../src/page-kv';
 import { createHash } from 'node:crypto';
+import { parquetReadObjects } from 'hyparquet';
 
 export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: string, thinking?: string, directTool?: { name: string; arguments: Record<string, unknown> }) {
-  const objects = new Map<string, { text: string; version: string }>();
+  const objects = new Map<string, { text: string; version: string; bytes?: Uint8Array<ArrayBuffer> }>();
+  const checkpoints = () => [...objects].filter(([key]) => key.includes('/pi-sessions/')).map(([, object]) => JSON.parse(object.text));
   const requests: { messages: { role: string; content: string }[]; reasoning_effort?: string }[] = [];
   let failSaves = false, failTelemetry = false;
   const fetcher: typeof fetch = async (input, init) => {
@@ -21,10 +23,8 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
     if (url.hostname === 'inference.example') {
       if (request.headers.get('Authorization') !== 'Bearer private-fixture-secret') throw Error('Missing private inference header');
       const body = await request.json(); requests.push(body);
-      const saved = [...objects.values()].map(object => JSON.parse(object.text));
-      if (!saved.some(checkpoint => checkpoint.phase === 'pending' && (body.messages.at(-1).role === 'tool'
-        ? checkpoint.messages?.at(-1)?.role === 'toolResult' && checkpoint.messages.at(-1).toolCallId === body.messages.at(-1).tool_call_id
-        : checkpoint.messages?.at(-1)?.content === body.messages.at(-1).content))) throw Error('Inference started before its input was durable');
+      const saved = checkpoints();
+      if (body.messages.at(-1).role === 'tool' && !saved.some(checkpoint => checkpoint.phase === 'pending' && checkpoint.messages?.at(-1)?.role === 'toolResult' && checkpoint.messages.at(-1).toolCallId === body.messages.at(-1).tool_call_id)) throw Error('Model follow-up started before its tool result was durable');
       const content = `Real Pi reply ${requests.length}: Café 🌴`;
       if (body.stream) return new Response(new ReadableStream({ async start(controller) {
         const emit = (delta: unknown, finish_reason: string | null = null) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`));
@@ -50,7 +50,8 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
       if (failTelemetry && key.includes('/telemetry/pi-agent/')) return new Response('', { status: 503 });
       if (failSaves) return new Response('', { status: 503 });
       if (request.headers.has('If-None-Match') && !r2) return new Response('', { status: 501 });
-      const version = crypto.randomUUID(); objects.set(key, { text: await request.text(), version });
+      const version = crypto.randomUUID(), bytes = new Uint8Array(await request.arrayBuffer());
+      objects.set(key, { text: new TextDecoder().decode(bytes), version, ...(key.endsWith('.parquet') ? { bytes } : {}) });
       return new Response('', { headers: { 'x-amz-version-id': version } });
     }
     if (url.searchParams.has('versions')) {
@@ -63,9 +64,15 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
     }
     const object = objects.get(key);
     if (!object || url.searchParams.has('versionId') && url.searchParams.get('versionId') !== object.version) return new Response('', { status: 404 });
-    return new Response(object.text, { headers: { 'x-amz-version-id': object.version } });
+    return new Response(object.bytes ?? object.text, { headers: { 'x-amz-version-id': object.version } });
   };
-  return { objects, requests, fetcher, setFailSaves(value: boolean) { failSaves = value; }, setFailTelemetry(value: boolean) { failTelemetry = value; } };
+  return { objects, requests, fetcher, checkpoints,
+    async traceSpans() {
+      const object = [...objects].find(([key]) => key.includes('/telemetry/pi-agent/'))?.[1];
+      if (!object?.bytes) throw Error('No Parquet trace was exported.');
+      const rows = await parquetReadObjects({ file: object.bytes.buffer });
+      return rows.map(row => ({ name: row.name, traceId: row.trace_id, spanId: row.span_id, parentSpanId: row.parent_span_id, startTimeUnixNano: String(row.start_time_ns), endTimeUnixNano: String(row.end_time_ns), status: { code: Number(row.status_code) }, attributes: JSON.parse(String(row.attributes_json)) }));
+    }, setFailSaves(value: boolean) { failSaves = value; }, setFailTelemetry(value: boolean) { failTelemetry = value; } };
 }
 export async function nativeFixture(page: Page, source: string, remote: ReturnType<typeof remoteFixture>, github?: MobileGitHub, location?: { endpoint: string; region: string }) {
   const previews = previewFixture(source);

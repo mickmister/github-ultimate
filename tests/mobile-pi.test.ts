@@ -11,6 +11,7 @@ import { utf8Bytes } from '../src/utf8';
 import { PiTelemetry } from '../hosted/pi-telemetry';
 import { deploymentScope, bookmarkTarget } from '../src/mobile-settings';
 import { grantForEntry } from '../src/mobile-protocol';
+import { parquetReadObjects } from 'hyparquet';
 
 const s3: S3ConnectionRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'S3', endpoint: 'https://s3.example/', bucket: 'chats', prefix: '', region: 'us-east-1', addressing: 'path', allowRead: true, allowUpload: true, allowOverwrite: false, accessKeyId: 'private-key', secretAccessKey: 'private-secret', sessionToken: 'private-token', hostedGrants: [{ origin: 'https://agent.example', subpath: '/pi-web/' }] };
 test.each(['https://agent.example', 'https://agent.example/apps'])('bookmarked apps share native inference and S3 grants within %s', async scope => {
@@ -79,7 +80,9 @@ test('native Pi transfers bounded OTLP traces to the scoped S3 broker and retain
   expect(utf8Bytes(body)).toBeGreaterThan(16000);
   const request = { operation: 's3PiTelemetry' as const, id: record.id, revision: record.revision, sessionId, base64: btoa(body) };
   const receipt = await mobilePiRequest<{ key: string }>(client, request, 30000);
-  expect(receipt.key).toContain('/' + sessionId + '/'); expect(await writes[0].text()).toBe(body);
+  expect(receipt.key).toContain('/' + sessionId + '/'); expect(receipt.key).toMatch(/\.parquet$/);
+  const rows = await parquetReadObjects({ file: await writes[0].arrayBuffer() });
+  expect(rows).toHaveLength(101); expect(rows[0]).toMatchObject({ name: 'pi.agent.invocation', trace_id: trace.traceId });
   expect(Math.max(...frames)).toBeLessThan(16 * 1024);
   record.hostedGrants = [];
   await expect(mobilePiRequest(client, request, 30000)).rejects.toThrow('not approved');

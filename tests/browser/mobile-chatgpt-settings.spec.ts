@@ -10,6 +10,7 @@ async function openSettings(page: Page, entry = 'tests/browser/fixtures/mobile-c
     builder.onResolve({ filter: /^react-native$/ }, () => ({ path: resolve('tests/browser/fixtures/native-ui.jsx') }));
     builder.onResolve({ filter: /^\.\/pi$/ }, args => /mobile\/(ChatGPTConnections|PiConnections)\.hooks\.ts$/.test(args.importer) ? { path: resolve('tests/browser/fixtures/mobile-chatgpt-pi.ts') } : undefined);
     builder.onResolve({ filter: /^\.\/connection-test-runtime$/ }, () => ({ path: resolve('tests/browser/fixtures/mobile-diagnostics-runtime.ts') }));
+    builder.onResolve({ filter: /^\.\/telemetry$/ }, () => ({ path: resolve('tests/browser/fixtures/mobile-telemetry-runtime.ts') }));
   } }] });
   await page.route('https://native-settings.example/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' }));
   await page.goto('https://native-settings.example/'); await page.addScriptTag({ content: result.outputFiles[0].text });
@@ -101,4 +102,16 @@ test('late native sign-in responses stay hidden in background and pending login 
   await page.getByRole('button', { name: 'Cancel ChatGPT sign-in: ChatGPT', exact: true }).click();
   await expect(page.getByText('ChatGPT · disconnected', { exact: true })).toBeVisible();
   await expect(page.getByText('NATIVE-1234', { exact: true })).toHaveCount(0);
+});
+
+test('native telemetry destination selection exports a real Parquet batch and can be disabled', async ({ page }) => {
+  await openSettings(page, 'tests/browser/fixtures/mobile-pi-settings-ui.jsx');
+  await expect(page.getByText(/Parquet destination: Choose an S3 connection below/)).toBeVisible();
+  await page.getByRole('button', { name: 'Use for mobile diagnostics: Saved R2', exact: true }).click();
+  await expect(page.getByText(/Parquet destination: Saved R2/)).toBeVisible();
+  await page.getByRole('button', { name: 'Upload mobile diagnostics now', exact: true }).click();
+  await expect(page.getByText(/Parquet destination: Saved R2 · saved/)).toBeVisible();
+  await expect(page.getByText(/Last export: .*telemetry\/mobile\/.*\.parquet/)).toBeVisible();
+  await page.getByRole('button', { name: 'Disable mobile diagnostics uploads', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Upload mobile diagnostics now', exact: true })).toBeDisabled();
 });

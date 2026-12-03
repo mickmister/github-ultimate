@@ -207,6 +207,28 @@ connection rather than creating a second one.
 
 ### Native connection diagnostics
 
+### Native performance diagnostics
+
+Pi connection settings include **Mobile diagnostics**. Explicitly choose an existing
+S3 connection with uploads enabled and overwrites disabled. The selection survives
+app restart; **Disable uploads** removes it. Diagnostics show buffered/dropped span
+counts, upload status and the most recent object key; **Upload now** flushes a batch.
+
+Native HTTP durations/status/method, connection-test timing, WebView load timing and
+app lifecycle events are recorded as bounded OpenTelemetry spans. Batches flush
+after 15 seconds of buffered activity or best-effort on background, without delaying
+user requests. Uploads are not recursively instrumented. Up to 128 child spans are
+buffered; failed uploads and overflow increase the dropped counter. There is no
+persistent outbox, so process termination can lose buffered events.
+
+The host writes SNAPPY Parquet under
+`<connection-prefix>telemetry/mobile/<YYYY-MM-DD>/<batch-UUID>/<trace-ID>-<upload-UUID>.parquet`.
+The schema matches [Pi Web telemetry](pi-web-demo.md#pi-tool-performance-telemetry),
+with service `github-ultimate-mobile`. Prompts, tool payloads, URLs, credentials and
+raw provider/error text are excluded. Native-shell destination selection is not
+exposed to hosted pages. Pi Web traces independently use conversation storage under
+`telemetry/pi-agent/`.
+
 Every saved GitHub, S3, inference/ChatGPT and VD connection has a **Test connection**
 control with separate PASS/FAIL/SKIP results. Tests use the current retained WebView
 URL and real broker authorization; they never silently add a deployment grant.

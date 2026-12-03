@@ -7,6 +7,12 @@ export function PiConnectionsView({ model: m, grant }: { model: PiConnectionsMod
   const field = (label: string, value: string, onChangeText: (text: string) => void, secret = false) => <TextInput accessibilityLabel={label} placeholder={label} value={value} onChangeText={onChangeText} secureTextEntry={secret} editable={!m.busy} autoCapitalize="none" autoCorrect={false} style={styles.input} />;
   return <View style={styles.section}><Text accessibilityRole="header">Pi connections</Text><Text>Credentials stay in native secure storage. Grant each connection to the configured deployment.</Text>
     {m.error ? <Text accessibilityRole="alert">{m.error}</Text> : null}
+    <Text accessibilityRole="header">Mobile diagnostics</Text>
+    <Text>Parquet destination: {m.telemetry.destination?.name ?? 'Choose an S3 connection below'} · {m.telemetry.state}</Text>
+    <Text>{m.telemetry.buffered} buffered spans · {m.telemetry.dropped} dropped. Performance metadata only; no prompts, response text, credentials or URLs.</Text>
+    {m.telemetry.key && <Text selectable>Last export: {m.telemetry.key}</Text>}
+    <Button title="Upload mobile diagnostics now" disabled={m.busy || !m.telemetry.destination || m.telemetry.state === 'uploading'} onPress={() => void m.flushDiagnostics()} />
+    {m.telemetry.destination && <Button title="Disable mobile diagnostics uploads" disabled={m.busy} onPress={() => void m.diagnosticsStorage()} />}
     <Text accessibilityRole="header">Inference</Text>
     {field('Inference connection name', m.name, m.setName)}{field('Inference URL', m.url, m.setURL)}{field('Inference model', m.model, m.setModel)}{field('Inference headers JSON', m.headers, m.setHeaders, true)}
     <Button title="Save inference connection" disabled={m.busy} onPress={() => void m.addInference()} />
@@ -26,6 +32,7 @@ export function PiConnectionsView({ model: m, grant }: { model: PiConnectionsMod
       <Text>Reads: {item.allowRead ? 'enabled' : 'disabled'} · Uploads: {item.allowUpload ? 'enabled' : 'disabled'} · Overwrites: {item.allowOverwrite ? 'enabled' : 'disabled'}</Text>
       {item.hostedGrants.map(pair => <Text key={pair.origin + pair.subpath} selectable>Granted: {pair.origin}{pair.subpath}</Text>)}
       <ConnectionDiagnostics target={{ kind: 's3', connection: item }} grant={grant} />
+      <Button title={m.telemetry.destination?.id === item.id ? 'Mobile diagnostics destination' : `Use for mobile diagnostics: ${item.name}`} disabled={m.busy || !item.allowUpload || item.allowOverwrite || m.telemetry.destination?.id === item.id} onPress={() => void m.diagnosticsStorage(item)} />
       <Button title={`Edit S3 connection: ${item.name}`} disabled={m.busy} onPress={() => m.editStorage(item)} />
       <Button title={`Grant S3 reads and saves: ${item.name}`} disabled={m.busy || !grant} onPress={() => void m.permission('s3', item.id, 'grantOrigin')} /><Button title={`Revoke S3: ${item.name}`} disabled={m.busy || !grant} onPress={() => void m.permission('s3', item.id, 'revokeOrigin')} /><Button title={`Remove S3: ${item.name}`} disabled={m.busy} onPress={() => void m.remove('s3', item.id)} />
     </View>)}

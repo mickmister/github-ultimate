@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { build } from 'esbuild';
 import { readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { assertPortableDevframeBundle, portableDevframePlugin } from '../../scripts/portable-devframe.mjs';
 
 /** Real Pi, storage, codemode and shared Beads owner; invented engine data only. */
 export async function beadsRuntime(page: Page, hold = false) {
@@ -24,7 +25,8 @@ export async function beadsRuntime(page: Page, hold = false) {
         query:async operation=>({operation,request:{},durationMs:0,issues:operation==='list'?records:operation==='ready'?[records[0]]:[records[2]]}),dispose(){} };
     };
     window.piWebExtension = createPiWebRuntime(new PiBeads(bridgeRequest, open));
-  `, resolveDir: resolve('.') }, bundle: true, format: 'esm', platform: 'browser', target: ['chrome120', 'safari16.4'], write: false, define: { WORKFLOW_WORKER_URL: JSON.stringify(`./${worker}`) } });
+  `, resolveDir: resolve('.') }, bundle: true, format: 'esm', platform: 'browser', target: ['chrome120', 'safari16.4'], write: false, metafile: true, plugins: [portableDevframePlugin], define: { WORKFLOW_WORKER_URL: JSON.stringify(`./${worker}`) } });
+  assertPortableDevframeBundle(result, { allowPiProviderEnv: true });
   await page.route('**/extension-runtime.js?*', route => route.fulfill({ contentType: 'text/javascript', body: result.outputFiles[0].text }));
   await page.addInitScript(held => {
     Object.assign(window, { holdBeads: held });

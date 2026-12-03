@@ -82,7 +82,7 @@ test('a run opens its exact workflow-created review inside Pi Web without infere
   const row = fixture.seedRun(), target = fixture.previews.document('threads/conversation/review.md', '# Retained workflow review\n\nInspect this exact delivered candidate.');
   const pin = fixture.previews.document('review-requests/exact-workflow/request.json', JSON.stringify({ kind: 'review-request', schema_version: 2, request_id: 'exact-workflow', revision_id: 'r1', workspace: fixture.previews.workspace, execution: { kind: 'development', id: row.executionId, process: row.binding.process, thread_id: 'conversation' }, thread: 'threads/conversation', title: 'Candidate review', purpose: 'Review retained delivery', question: 'Does this match the assignment?', status: 'published', change_kind: 'implemented', members: [{ kind: 'document', id: 'delivery', label: 'Delivery report', target }] }));
   const link = new URL(`${origin}${base}`); link.hash = `/reviews/exact-workflow?repository=owner%2Fstorage&workspace=${fixture.previews.workspace}&version=${pin.version}&snapshot=${pin.snapshot}`;
-  const entry = [...remote.objects.values()].find(v => JSON.parse(v.text).executionId === row.executionId && JSON.parse(v.text).reference);
+  const entry = [...remote.objects.values()].filter(value => !value.bytes).find(v => JSON.parse(v.text).executionId === row.executionId && JSON.parse(v.text).reference);
   const value = JSON.parse(entry!.text); value.result.reviewUrl = link.href; entry!.text = JSON.stringify(value);
   try {
     await page.goto(fixture.url); await page.getByRole('navigation', { name: 'Application', exact: true }).getByRole('button', { name: 'Runs', exact: true }).click();
@@ -324,7 +324,7 @@ test('SDK-shaped streamed tool calls render, execute, persist and restore', asyn
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Run a tool'); await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('button', { name: /^codemode/ })).toBeVisible(); release();
     await expect(page.getByRole('status')).toHaveText('Saved to S3');
-    const saved = [...remote.objects.values()].map(object => JSON.parse(object.text)).reverse().find(checkpoint => checkpoint.phase === 'idle');
+    const saved = remote.checkpoints().reverse().find(checkpoint => checkpoint.phase === 'idle');
     expect(saved.messages.find((message: { role: string }) => message.role === 'assistant').content[0]).toMatchObject({ type: 'toolCall', id: 'call-render', name: 'codemode', arguments: { code: 'text("Tool result café")' } });
     expect(saved.messages.some((message: { role: string; toolCallId?: string }) => message.role === 'toolResult' && message.toolCallId === 'call-render')).toBe(true);
     expect(saved.messages.at(-1).content).toContainEqual({ type: 'thinking', thinking: 'Checked the tool result.', thinkingSignature: 'reasoning_content' });
@@ -349,7 +349,7 @@ test('direct Devframe source tool uses real Pi and native Git brokers and surviv
     await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
     const registered = (remote.requests[0] as unknown as { tools: { function: { name: string } }[] }).tools.map(tool => tool.function.name);
     expect(registered).toEqual(expect.arrayContaining(['workspace_sources', 'workspace_files', 'codemode']));
-    const saved = [...remote.objects.values()].map(object => JSON.parse(object.text)).reverse().find(checkpoint => checkpoint.phase === 'idle');
+    const saved = remote.checkpoints().reverse().find(checkpoint => checkpoint.phase === 'idle');
     const result = saved.messages.find((message: { role: string; toolName?: string }) => message.role === 'toolResult' && message.toolName === 'workspace_files');
     expect(JSON.stringify(result)).toContain('Pinned repository context');
     expect(JSON.stringify(result)).toContain('manifestSnapshot');
@@ -378,13 +378,14 @@ test('workspace context reads use real codemode and native Git/S3 brokers and su
     await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
     await expect.poll(() => [...remote.objects.keys()].filter(key => key.includes('/telemetry/pi-agent/')).length).toBe(1);
     const trace = [...remote.objects].find(([key]) => key.includes('/telemetry/pi-agent/'))!;
-    const spans = JSON.parse(trace[1].text).resourceSpans[0].scopeSpans[0].spans;
-    expect(spans.map((span: { name: string }) => span.name)).toEqual(['pi.agent.invocation', 'pi.agent.tool', ...Array(5).fill('pi.agent.capability')]);
-    expect(spans.slice(2).every((span: { parentSpanId: string }) => span.parentSpanId === spans[1].spanId)).toBe(true);
-    expect(spans.slice(2).map((span: { attributes: { key: string; value: { stringValue: string } }[] }) => span.attributes.find(attribute => attribute.key === 'pi.capability.name')?.value.stringValue)).toEqual(['workspace_sources', ...Array(4).fill('workspace_files')]);
+     const spans = await remote.traceSpans(), tools = spans.filter(span => span.name === 'pi.agent.tool'), capabilities = spans.filter(span => span.name === 'pi.agent.capability');
+     expect(trace[0]).toMatch(/\.parquet$/);
+     expect(tools).toHaveLength(1); expect(capabilities).toHaveLength(5);
+     expect(capabilities.every(span => span.parentSpanId === tools[0].spanId)).toBe(true);
+     expect(capabilities.map(span => span.attributes.find((attribute: { key: string }) => attribute.key === 'pi.capability.name')?.value.stringValue)).toEqual(['workspace_sources', ...Array(4).fill('workspace_files')]);
     expect(spans.every((span: { status: { code: number }; startTimeUnixNano: string; endTimeUnixNano: string }) => span.status.code === 1 && BigInt(span.endTimeUnixNano) >= BigInt(span.startTimeUnixNano))).toBe(true);
-    expect(trace[1].text).not.toMatch(/private-key|private-s3-secret|Needle source line|Workspace S3 context note|Read selected workspace context/);
-    const saved = [...remote.objects.values()].map(object => JSON.parse(object.text)).reverse().find(checkpoint => checkpoint.phase === 'idle');
+     expect(JSON.stringify(spans)).not.toMatch(/private-key|private-s3-secret|Needle source line|Workspace S3 context note|Read selected workspace context/);
+    const saved = remote.checkpoints().reverse().find(checkpoint => checkpoint.phase === 'idle');
     const result = JSON.stringify(saved.messages.filter((message: { role: string }) => message.role === 'toolResult').at(-1));
     expect(result).toContain('Pinned repository context'); expect(result).toContain('Needle source line');
     expect(result).toContain('manifestSnapshot'); expect(result).not.toContain('observedCommit');
@@ -408,9 +409,10 @@ test('failed codemode and nested capabilities produce error spans without exposi
     await expect(page.getByRole('status')).toHaveText('Saved to S3');
     await expect.poll(() => [...remote.objects.keys()].filter(key => key.includes('/telemetry/pi-agent/')).length).toBe(1);
     const trace = [...remote.objects].find(([key]) => key.includes('/telemetry/pi-agent/'))!;
-    const spans = JSON.parse(trace[1].text).resourceSpans[0].scopeSpans[0].spans;
-    expect(spans.map((span: { status: { code: number } }) => span.status.code)).toEqual([1, 2, 2]);
-    expect(trace[1].text).not.toMatch(/Private prompt|private-input|private-sandbox|private-key|private-s3-secret/);
+     const spans = await remote.traceSpans();
+     expect(spans.filter(span => span.name === 'pi.agent.tool' || span.name === 'pi.agent.capability').map(span => span.status.code)).toEqual([2, 2]);
+     expect(trace[0]).toMatch(/\.parquet$/);
+     expect(JSON.stringify(spans)).not.toMatch(/Private prompt|private-input|private-sandbox|private-key|private-s3-secret/);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Agent telemetry:' })).toContainText('Saved to S3');
     const before = remote.objects.size; await page.reload(); await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
@@ -439,7 +441,7 @@ test('Super Slurper B2 copies explicitly import into R2 without rewriting histor
   try {
     const copied = await fixture.seedCopied('Copied B2 conversation', true);
     const originals = new Map(remote.objects);
-    const oldStorage = [...originals.values()].map(object => JSON.parse(object.text)).find(checkpoint => checkpoint.profile === 'pi-web-chat-1').storage;
+    const oldStorage = [...originals.values()].filter(object => !object.bytes).map(object => JSON.parse(object.text)).find(checkpoint => checkpoint.profile === 'pi-web-chat-1').storage;
     await page.goto(`${fixture.url}&storage=${oldStorage}`);
     await expect(page.getByRole('alert').filter({ hasText: 'Configure and grant the S3 location' })).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -459,7 +461,7 @@ test('Super Slurper B2 copies explicitly import into R2 without rewriting histor
     expect(remote.requests).toHaveLength(1);
     await page.getByRole('button', { name: 'Continue interrupted turn', exact: true }).click();
     await expect(page.getByRole('status')).toHaveText('Saved to S3');
-    const latest = [...remote.objects.values()].map(object => JSON.parse(object.text)).reverse().find(checkpoint => checkpoint.session_id === copied.snapshot().sessionId && checkpoint.phase === 'idle');
+    const latest = remote.checkpoints().reverse().find(checkpoint => checkpoint.session_id === copied.snapshot().sessionId && checkpoint.phase === 'idle');
     expect(latest.messages).toHaveLength(4); expect(latest.storage).not.toBe(oldStorage);
     expect(remote.requests).toHaveLength(2);
   } finally { fixture.dispose(); }
@@ -506,13 +508,12 @@ for (const action of ['stop', 'reload'] as const) test(`${action} during a tool 
     expect(remote.requests).toHaveLength(1);
     if (action === 'stop') {
       await expect.poll(() => [...remote.objects.keys()].filter(key => key.includes('/telemetry/pi-agent/')).length).toBe(1);
-      const data = JSON.parse([...remote.objects].find(([key]) => key.includes('/telemetry/pi-agent/'))![1].text);
-      const spans = data.resourceSpans[0].scopeSpans[0].spans;
+       const spans = await remote.traceSpans();
       expect(spans[0].attributes).toContainEqual({ key: 'pi.outcome', value: { stringValue: 'interrupted' } });
       expect(spans[0].attributes).toContainEqual({ key: 'pi.dropped_spans', value: { intValue: '1' } });
-      expect(spans[1].attributes).toContainEqual({ key: 'pi.outcome', value: { stringValue: 'cancelled' } });
+       expect(spans.find(span => span.name === 'pi.agent.tool')?.attributes).toContainEqual({ key: 'pi.outcome', value: { stringValue: 'cancelled' } });
     }
-    const checkpoints = [...remote.objects.values()].map(object => JSON.parse(object.text));
+    const checkpoints = remote.checkpoints();
     expect(checkpoints.some(checkpoint => checkpoint.phase === 'pending' && checkpoint.messages?.at(-1)?.content?.some?.((block: { type: string }) => block.type === 'toolCall'))).toBe(true);
     release();
     await page.reload(); await expect(page.getByRole('button', { name: 'Continue interrupted turn', exact: true })).toBeEnabled();
@@ -620,7 +621,7 @@ for (const [name, width, height] of [['phone portrait',390,844],['phone landscap
     expect(remote.objects.size).toBe(0); expect(new URL(page.url()).searchParams.has('session')).toBe(false);
     const input = page.getByRole('textbox', { name: 'Message', exact: true }); await input.fill('Hello from a real session'); await input.press('Enter');
     await expect(page.getByRole('status')).toHaveText('Saved to S3');
-    await expect.poll(() => [...remote.objects.values()].map(object => JSON.parse(object.text)).filter(value => value.profile === 'pi-web-chat-1').at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Real Pi reply 1: Café 🌴' }] });
+    await expect.poll(() => remote.checkpoints().filter(value => value.profile === 'pi-web-chat-1').at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Real Pi reply 1: Café 🌴' }] });
     await expect(page.getByRole('alert').filter({ hasText: /.+/ })).toHaveCount(0);
     await expect(page.getByRole('log')).toContainText('Real Pi reply 1: Café 🌴');
     await input.fill('Retain this unsent draft'); await page.setViewportSize({ width: height, height: width }); await expect(input).toHaveValue('Retain this unsent draft');
@@ -687,7 +688,7 @@ test('independent device connections restore the same S3 conversation and preser
     expect(remote.requests[1].messages).toContainEqual({ role: 'assistant', content: 'Real Pi reply 1: Café 🌴' });
     await left.getByRole('textbox', { name: 'Message', exact: true }).fill('Independent desktop continuation'); await left.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(left.getByRole('log')).toContainText('Real Pi reply 3'); await expect(left.getByRole('status')).toHaveText('Saved to S3');
-    const children = [...remote.objects.values()].map(object => JSON.parse(object.text)).filter(checkpoint => checkpoint.parent === parent);
+    const children = remote.checkpoints().filter(checkpoint => checkpoint.parent === parent);
     expect(children).toHaveLength(2); expect(new Set(children.map(child => child.branch_id)).size).toBe(2);
     const pinned = new URL(right.url()); pinned.searchParams.set('view', 'checkpoint');
     await left.goto(pinned.href); await expect(left.getByRole('log')).toContainText('Continue on phone'); await expect(left.getByRole('log')).toContainText('Real Pi reply 2');

@@ -28,11 +28,13 @@ function fixture(pageSize = 100, sameTimestamp = false, response?: (body: any, c
     }
     if (request.operation === 'inferenceComplete') {
       const body = JSON.parse(request.body); requests.push(body);
-      const last = [...objects.values()].at(-1)!;
-      const pending = JSON.parse(Buffer.from(last, 'base64').toString());
-      expect(pending.phase).toBe('pending');
-      expect(pending.messages.at(-1).role).toBe(body.messages.at(-1).role === 'tool' ? 'toolResult' : 'user');
-      if (body.messages.at(-1).role === 'tool') expect(pending.messages.at(-1).toolCallId).toBe(body.messages.at(-1).tool_call_id);
+      if (body.messages.at(-1).role === 'tool') {
+        const last = [...objects.values()].at(-1)!;
+        const pending = JSON.parse(Buffer.from(last, 'base64').toString());
+        expect(pending.phase).toBe('pending');
+        expect(pending.messages.at(-1).role).toBe('toolResult');
+        expect(pending.messages.at(-1).toolCallId).toBe(body.messages.at(-1).tool_call_id);
+      }
       if (response) return response(body, requests.length) as never;
       return { choices: [{ finish_reason: 'stop', message: { content: `Reply ${requests.length}: Café 🌴` } }] } as never;
     }
@@ -46,7 +48,7 @@ function fixture(pageSize = 100, sameTimestamp = false, response?: (body: any, c
   return { storage, inference, bridge, objects, requests, listingRequests, setFailSave(value: boolean) { failSave = value; }, setFailResults(value: boolean) { failResults = value; } };
 }
 
-test('chat durably journals the user before inference and restores with new device-local connection IDs', async () => {
+test('chat retains durable turn history and restores with new device-local connection IDs', async () => {
   const f = fixture(), store = new ChatStorage(f.bridge, f.storage), chat = new BrowserChat(store, f.inference, f.bridge);
   await chat.retrySave(); await chat.send('Hello');
   expect(chat.snapshot().dirty).toBe(false);
@@ -58,6 +60,47 @@ test('chat durably journals the user before inference and restores with new devi
   await other.send('Continue');
   expect(f.requests[1].messages).toContainEqual({ role: 'assistant', content: 'Reply 1: Café 🌴' });
   expect((await otherStore.read(saved.session_id, other.snapshot().reference!)).messages).toHaveLength(4);
+});
+
+test('initial saving and model generation overlap while immutable checkpoints remain ordered', async () => {
+  const f = fixture(), store = new ChatStorage(f.bridge, f.storage), chat = new BrowserChat(store, f.inference, f.bridge);
+  await chat.retrySave();
+  const originalSave = store.save.bind(store); let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let frozen: ChatCheckpoint | undefined;
+  vi.spyOn(store, 'save').mockImplementation(async checkpoint => {
+    if (!frozen) { frozen = checkpoint; await gate; }
+    return originalSave(checkpoint);
+  });
+  const turn = chat.send('Start model work while storage is slow');
+  await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+  expect(chat.snapshot()).toMatchObject({ busy: true, saving: true, working: true, dirty: true });
+  expect(frozen?.messages.map(message => message.role)).toEqual(['user']);
+  expect(frozen?.phase).toBe('pending');
+  release(); await turn;
+  expect(chat.snapshot()).toMatchObject({ busy: false, saving: false, working: false, dirty: false, phase: 'idle' });
+  const final = await store.read(chat.snapshot().sessionId!, chat.snapshot().reference!);
+  expect(final.messages.map(message => message.role)).toEqual(['user', 'assistant']);
+  expect(frozen?.messages.map(message => message.role)).toEqual(['user']);
+});
+
+test('speculative model tools stay blocked behind the initial save and save failure cancels provisional work', async () => {
+  const f = fixture(100, false, () => ({ choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'blocked-tool', type: 'function', function: { name: 'unavailable_read', arguments: '{}' } }] } }] }));
+  const store = new ChatStorage(f.bridge, f.storage), chat = new BrowserChat(store, f.inference, f.bridge);
+  await chat.retrySave(); const savedReference = chat.snapshot().reference;
+  let reject!: (error: Error) => void;
+  vi.spyOn(store, 'save').mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const turn = chat.send('Keep this input if the upload fails');
+  await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+  expect(chat.snapshot().messages.some(message => message.role === 'toolResult')).toBe(false);
+  reject(Error('Initial checkpoint failed')); await turn;
+  expect(f.requests).toHaveLength(1);
+  expect(chat.snapshot()).toMatchObject({ phase: 'interrupted', dirty: true, error: 'Initial checkpoint failed', reference: savedReference });
+  expect(chat.snapshot().messages.map(message => message.role)).toEqual(['user']);
+  await chat.retrySave();
+  expect(chat.snapshot().dirty).toBe(false);
+  const saved = await store.read(chat.snapshot().sessionId!, chat.snapshot().reference!);
+  expect(saved.messages.map(message => message.role)).toEqual(['user']);
 });
 
 test('chat warms source on open, waits before inference, refreshes later turns and keeps cache payloads out of checkpoints', async () => {

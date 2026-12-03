@@ -1,5 +1,6 @@
 /** Adapt Request objects to Expo fetch without changing an already-signed URL. */
-export function createMobileFetch(fetcher: typeof fetch): typeof fetch {
+export type MobileFetchObservation = { operation: string; method: string; durationMs: number; status?: number };
+export function createMobileFetch(fetcher: typeof fetch, observe?: (value: MobileFetchObservation) => void, service: 'pi' | 'github' = 'pi'): typeof fetch {
   return async (input, init) => {
     // React Native's whatwg-fetch Request appends/replaces a `_` query parameter
     // for no-store/no-cache GETs. Doing that after SigV4 signing breaks the URL
@@ -12,10 +13,21 @@ export function createMobileFetch(fetcher: typeof fetch): typeof fetch {
       if (cache === 'no-store') request.headers.set('cache-control', 'no-cache, no-store');
       else if (cache === 'no-cache' || cache === 'reload') request.headers.set('cache-control', 'no-cache');
     }
-    return fetcher(request.url, {
-      ...options, method: request.method, headers: request.headers,
-      body: ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer(),
-      signal: request.signal,
-    });
+    const url = new URL(request.url), started = Date.now();
+    const telemetry = /\/telemetry\/(?:pi-agent|mobile)\//.test(url.pathname);
+    const s3 = request.headers.get('authorization')?.startsWith('AWS4-HMAC-SHA256');
+    const operation = s3 ? request.method === 'PUT' ? 's3.write' : url.searchParams.has('list-type') || url.searchParams.has('versions') ? 's3.list' : 's3.read'
+      : service === 'github' ? url.hostname === 'github.com' ? 'github.oauth' : url.hostname === 'api.github.com' ? 'github.api' : 'vd.api' : 'inference.request';
+    let status: number | undefined;
+    try {
+      const response = await fetcher(request.url, {
+        ...options, method: request.method, headers: request.headers,
+        body: ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer(),
+        signal: request.signal,
+      });
+      status = response.status; return response;
+    } finally {
+      if (!telemetry) { try { observe?.({ operation, method: request.method, durationMs: Math.max(0, Date.now() - started), status }); } catch { /* Diagnostics never fail user requests. */ } }
+    }
   };
 }

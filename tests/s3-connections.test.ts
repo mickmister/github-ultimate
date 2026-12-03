@@ -6,6 +6,7 @@ import { IndexedWorkspaceCacheStore } from '../src/indexed-workspace-cache';
 import { CacheSettingsService } from '../src/cache-settings';
 import { WorkspaceCache } from '../src/workspace-cache';
 import { PiTelemetry } from '../hosted/pi-telemetry';
+import { parquetReadObjects } from 'hyparquet';
 
 class MemoryStore implements S3ConnectionStore {
   records = new Map<string, S3ConnectionRecord>();
@@ -51,9 +52,11 @@ test('Pi telemetry is bounded, append-only, session-bound and reauthorizes the o
   const request = { operation: 's3PiTelemetry', ...scope(record), sessionId, base64: btoa(JSON.stringify(data)) };
   const receipt = await broker.handleHosted(documentURL, request) as { key: string; size: number };
   expect(receipt.key).toMatch(/^workspace-a\/telemetry\/pi-agent\/\d{4}-\d{2}-\d{2}\//);
-  expect(JSON.parse(new TextDecoder().decode(objects.get(receipt.key)))).toEqual(data);
+  const rows = await parquetReadObjects({ file: objects.get(receipt.key)!.buffer as ArrayBuffer });
+  expect(rows[0]).toMatchObject({ name: 'pi.agent.invocation', trace_id: data.resourceSpans[0].scopeSpans[0].spans[0].traceId, service_name: 'github-ultimate-pi-web' });
+  expect(receipt.key).toMatch(/\.parquet$/);
   expect(calls.at(-1)!.headers.get('If-None-Match')).toBe('*');
-  expect(calls.at(-1)!.headers.get('Content-Type')).toBe('application/json');
+  expect(calls.at(-1)!.headers.get('Content-Type')).toBe('application/vnd.apache.parquet');
   await expect(broker.handleHosted(documentURL, { ...request, sessionId: crypto.randomUUID() })).rejects.toThrow('identity');
   const bad = structuredClone(data); (bad.resourceSpans[0] as any).prompt = 'private data';
   await expect(broker.handleHosted(documentURL, { ...request, base64: btoa(JSON.stringify(bad)) })).rejects.toThrow();

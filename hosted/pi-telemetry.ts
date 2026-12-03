@@ -18,8 +18,8 @@ export class PiTelemetry {
   private spans: Span[] = [];
   private dropped = 0;
   constructor(private sessionId: string, private branchId: string) {}
-  async measure<T>(kind: 'tool' | 'capability', name: string, operation: (parent: string, failed: () => void) => Promise<T>, options: { parent?: string; callId?: string; signal?: AbortSignal } = {}): Promise<T> {
-    const span: Span = { traceId: this.traceId, spanId: id(8), parentSpanId: options.parent ?? this.rootId, name: `pi.agent.${kind}`, kind: 1, startTimeUnixNano: nano(now()), endTimeUnixNano: '0', attributes: [attribute(kind === 'tool' ? 'gen_ai.tool.name' : 'pi.capability.name', name), ...(options.callId ? [attribute('pi.tool.call_id', options.callId)] : [])], status: { code: 1 } };
+  async measure<T>(kind: 'tool' | 'capability' | 'phase', name: string, operation: (parent: string, failed: () => void) => Promise<T>, options: { parent?: string; callId?: string; signal?: AbortSignal } = {}): Promise<T> {
+    const span: Span = { traceId: this.traceId, spanId: id(8), parentSpanId: options.parent ?? this.rootId, name: (kind === 'phase' ? `pi.chat.${name}` : `pi.agent.${kind}`) as Span['name'], kind: 1, startTimeUnixNano: nano(now()), endTimeUnixNano: '0', attributes: [attribute(kind === 'tool' ? 'gen_ai.tool.name' : kind === 'phase' ? 'pi.phase.name' : 'pi.capability.name', name), ...(options.callId ? [attribute('pi.tool.call_id', options.callId)] : [])], status: { code: 1 } };
     // Reserve on entry, so the parent survives truncation and parallel calls stay bounded.
     if (this.spans.length < maxPiTelemetrySpans) this.spans.push(span); else this.dropped++;
     let outcome = 'success';
@@ -32,7 +32,7 @@ export class PiTelemetry {
     const end = nano(now());
     const root: Span = { traceId: this.traceId, spanId: this.rootId, name: 'pi.agent.invocation', kind: 1, startTimeUnixNano: nano(this.start), endTimeUnixNano: end, attributes: [attribute('pi.conversation.id', this.sessionId), attribute('pi.branch.id', this.branchId), attribute('pi.outcome', outcome)], status: { code: outcome === 'success' ? 1 : 2 } };
     const spans = [root, ...this.spans.filter(span => span.endTimeUnixNano !== '0')];
-    const data: PiTelemetryData = { resourceSpans: [{ resource: { attributes: [attribute('service.name', 'github-ultimate-pi-web'), ...(typeof PI_WEB_BUILD_SHA === 'undefined' ? [] : [attribute('service.version', PI_WEB_BUILD_SHA)])] }, scopeSpans: [{ scope: { name: 'pi-agent-performance', version: '1' }, spans }] }] };
+    const data: PiTelemetryData = { resourceSpans: [{ resource: { attributes: [attribute('service.name', 'github-ultimate-pi-web'), attribute('host.transport', typeof window !== 'undefined' && window.alohakNative ? 'native' : 'extension'), ...(typeof PI_WEB_BUILD_SHA === 'undefined' ? [] : [attribute('service.version', PI_WEB_BUILD_SHA)])] }, scopeSpans: [{ scope: { name: 'pi-agent-performance', version: '1' }, spans }] }] };
     const dropped = { key: 'pi.dropped_spans' as const, value: { intValue: String(this.dropped + this.spans.length - spans.length + 1) } };
     root.attributes.push(dropped);
     while (new TextEncoder().encode(JSON.stringify(data)).length > maxPiTelemetryBytes && spans.length > 1) { spans.pop(); dropped.value.intValue = String(Number(dropped.value.intValue) + 1); }
@@ -42,8 +42,8 @@ export class PiTelemetry {
     try {
       const bytes = new TextEncoder().encode(JSON.stringify(this.data(outcome)));
       let binary = ''; for (let offset = 0; offset < bytes.length; offset += 16384) binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
-      const receipt = await bridge<{ key: string; size: number }>({ operation: 's3PiTelemetry', id: storage.id, revision: storage.revision, sessionId: this.sessionId, base64: btoa(binary) }, 35000);
-      if (!receipt.key.startsWith(`${storage.prefix}telemetry/pi-agent/`) || receipt.size !== bytes.length) throw Error('Invalid telemetry receipt.');
+      const receipt = await bridge<{ key: string; size: number; inputSize?: number; format?: string }>({ operation: 's3PiTelemetry', id: storage.id, revision: storage.revision, sessionId: this.sessionId, base64: btoa(binary) }, 35000);
+      if (!receipt.key.startsWith(`${storage.prefix}telemetry/pi-agent/`) || (receipt.format === 'parquet' ? !receipt.key.endsWith('.parquet') || receipt.inputSize !== bytes.length || receipt.size <= 0 : receipt.size !== bytes.length)) throw Error('Invalid telemetry receipt.');
       return { state: 'saved', traceId: this.traceId, key: receipt.key };
     } catch { return { state: 'failed', traceId: this.traceId }; }
   }

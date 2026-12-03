@@ -2,7 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { z } from 'zod';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { utf8Text } from './utf8';
+import { utf8Encode, utf8Text } from './utf8';
 import { ConnectionError } from './connections';
 import { loadedDocument, matchesGrant, trustedSubpath, type HostedGrant } from './hosted-access';
 import { trustedOrigin } from './hosted-protocol';
@@ -103,17 +103,9 @@ export class S3Connections {
       const url = s3BucketURL(record);
       if (!await this.hasHostAccess(url.origin)) throw new ConnectionError('Browser host access to the S3 endpoint was revoked.');
       if (request.operation === 's3PiTelemetry') {
-        if (record.allowOverwrite) throw new ConnectionError('Pi telemetry requires overwrites disabled.');
         const bytes = Uint8Array.from(atob(request.base64), char => char.charCodeAt(0));
-        if (base64(bytes) !== request.base64 || bytes.length > maxPiTelemetryBytes) throw new ConnectionError('Invalid Pi telemetry bytes or exceeds 128 KiB.');
-        const data = piTelemetrySchema.parse(JSON.parse(utf8Text(bytes)));
-        const spans = data.resourceSpans[0].scopeSpans[0].spans, root = spans[0];
-        if (root.name !== 'pi.agent.invocation' || root.parentSpanId || !root.attributes.some(item => item.key === 'pi.conversation.id' && 'stringValue' in item.value && item.value.stringValue === request.sessionId) || spans.some(span => span.traceId !== root.traceId || BigInt(span.endTimeUnixNano) < BigInt(span.startTimeUnixNano))) throw new ConnectionError('Invalid Pi telemetry trace identity.');
-        const key = s3Key(`${record.prefix}telemetry/pi-agent/${new Date().toISOString().slice(0, 10)}/${request.sessionId}/${root.traceId}-${this.newId()}.otel.json`);
-        url.pathname += key.split('/').map(encodeURIComponent).join('/');
-        const response = await this.send(record, url, { method: 'PUT', body: bytes.buffer, headers: { 'Content-Type': 'application/json', ...(!backblaze(record.endpoint) ? { 'If-None-Match': '*' } : {}) } }, false, current);
-        await response.body?.cancel();
-        return { key, size: bytes.length };
+        if (base64(bytes) !== request.base64) throw new ConnectionError('Invalid Pi telemetry bytes or exceeds 128 KiB.');
+        return this.writeTelemetry(record, request.sessionId, bytes, current);
       }
       if (request.operation === 's3Checkpoint') {
         if (record.allowOverwrite || !record.allowRead) throw new ConnectionError('Checkpoints require reads/uploads enabled and overwrites disabled.');
@@ -214,6 +206,33 @@ export class S3Connections {
       await this.cache?.clearConnection(`s3:${record.id}`).catch(() => {});
       return { key: path, size: bytes.length, etag: response.headers.get('ETag') ?? undefined, versionId: cloudflareR2(record.endpoint) ? undefined : response.headers.get('x-amz-version-id') ?? undefined };
     }).then(value => { if (!current() || epoch !== this.epoch) throw new ConnectionError('S3 access changed during the request. Reconnect.'); return value; });
+  }
+  /** Trusted native shell only. No WebView method exposes destination selection. */
+  nativeTelemetry(id: string, batchId: string, data: unknown) {
+    const epoch = this.epoch;
+    return this.serialize(async () => {
+      const record = await this.store.get(id);
+      if (!record) throw new ConnectionError('Mobile diagnostics storage is unavailable.');
+      const parsed = piTelemetrySchema.parse(data);
+      if (parsed.resourceSpans[0].scopeSpans[0].scope.name !== 'mobile-app-performance') throw new ConnectionError('Expected native mobile diagnostics.');
+      return this.writeTelemetry(record, z.string().uuid().parse(batchId), utf8Encode(JSON.stringify(parsed)), () => epoch === this.epoch, true);
+    });
+  }
+  private async writeTelemetry(record: S3ConnectionRecord, identity: string, bytes: Uint8Array, current: () => boolean, native = false) {
+    if (!record.allowUpload || record.allowOverwrite) throw new ConnectionError('Telemetry requires uploads enabled and overwrites disabled.');
+    if (bytes.length > maxPiTelemetryBytes) throw new ConnectionError('Invalid Pi telemetry bytes or exceeds 128 KiB.');
+    const data = piTelemetrySchema.parse(JSON.parse(utf8Text(bytes)));
+    const scope = data.resourceSpans[0].scopeSpans[0], spans = scope.spans, root = spans[0];
+    const mobile = scope.scope.name === 'mobile-app-performance';
+    if (mobile !== native) throw new ConnectionError('Telemetry source does not match its host entry point.');
+    if (root.name !== (mobile ? 'mobile.app.batch' : 'pi.agent.invocation') || root.parentSpanId || !root.attributes.some(item => item.key === (mobile ? 'mobile.batch.id' : 'pi.conversation.id') && 'stringValue' in item.value && item.value.stringValue === identity) || spans.some(span => span.traceId !== root.traceId || BigInt(span.endTimeUnixNano) < BigInt(span.startTimeUnixNano))) throw new ConnectionError('Invalid Pi telemetry trace identity.');
+    const parquet = await (await import('./telemetry-parquet')).telemetryParquet(data);
+    const key = s3Key(`${record.prefix}telemetry/${mobile ? 'mobile' : 'pi-agent'}/${new Date().toISOString().slice(0, 10)}/${identity}/${root.traceId}-${this.newId()}.parquet`);
+    const url = s3BucketURL(record); url.pathname += key.split('/').map(encodeURIComponent).join('/');
+    if (!await this.hasHostAccess(url.origin)) throw new ConnectionError('S3 endpoint access was revoked.');
+    const response = await this.send(record, url, { method: 'PUT', body: parquet.buffer, headers: { 'Content-Type': 'application/vnd.apache.parquet', ...(!backblaze(record.endpoint) ? { 'If-None-Match': '*' } : {}) } }, false, current);
+    await response.body?.cancel();
+    return { key, size: parquet.length, inputSize: bytes.length, format: 'parquet' as const };
   }
   private async send(record: S3ConnectionRecord, url: URL, init: RequestInit = {}, allowMissing = false, current = () => true) {
     // Hermes uses the injected portable signer; it must not evaluate aws4fetch's

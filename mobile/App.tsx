@@ -19,6 +19,7 @@ import { MobileLifecycle } from '../src/mobile-lifecycle';
 import { pi } from './pi';
 import { PiConnections } from './PiConnections';
 import { ChatGPTConnections } from './ChatGPTConnections';
+import { nativeTelemetry } from './telemetry';
 
 export default function App() {
   const systemMode = useColorScheme();
@@ -32,6 +33,7 @@ export default function App() {
   const [bookmarks, setBookmarks] = useState<MobileBookmark[]>([]);
   const savedSettings = useRef<MobileSettings | undefined>(undefined);
   const [document, setDocument] = useState<DocumentEvent>();
+  const documentStarted = useRef<number | undefined>(undefined);
   const [bootstrap, setBootstrap] = useState('');
   const [error, setError] = useState('');
   const [showSettings, setShowSettings] = useState(true);
@@ -82,9 +84,12 @@ export default function App() {
     } catch (cause) { setError(String(cause)); }
   };
   useEffect(() => {
+    if (AppState.currentState === 'active') nativeTelemetry.event('active');
     void Linking.getInitialURL().then(url => { if (url) openLink.current(url); });
     const subscription = Linking.addEventListener('url', ({ url }) => openLink.current(url));
     const state = AppState.addEventListener('change', value => {
+      if (['active', 'inactive', 'background'].includes(value)) nativeTelemetry.event(value as 'active' | 'inactive' | 'background');
+      if (value !== 'active') void nativeTelemetry.flush();
       const ready = lifecycle.stateChanged(value);
       if (value !== 'active') setBootstrap('');
       else {
@@ -139,6 +144,11 @@ export default function App() {
     if (savedSettings.current) void saveSettings({ ...savedSettings.current, fixtureApproved: approved, storageApproved, bookmarks: bookmarks.filter(item => item.url !== url) }, false);
   }
   function onDocument(event: DocumentEvent) {
+    if (event.state === 'loading') documentStarted.current = Date.now();
+    else {
+      const end = Date.now(); nativeTelemetry.record('mobile.webview.load', event.state, documentStarted.current ?? end, end, event.state === 'ready');
+      documentStarted.current = undefined;
+    }
     const ready = lifecycle.documentChanged(event);
     setBootstrap(''); setDocument(event);
     if (ready) {

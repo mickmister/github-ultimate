@@ -69,6 +69,18 @@ are not saved in page preferences.
 
 ## Direct and review uploads
 
+### Performance telemetry
+
+Pi Web exports validated OpenTelemetry spans as SNAPPY-compressed `.parquet` files
+under `telemetry/pi-agent/`; the native app can explicitly select an S3 diagnostics
+destination under `telemetry/mobile/`. Both require uploads enabled and overwrites
+disabled, and use the host's existing credentials. Exports are bounded to 128 KiB
+of OTLP input and 512 KiB of Parquet output. Standard endpoints use create-only PUT;
+B2 uses a unique-key PUT without the unsupported conditional-create header.
+See [Pi Web telemetry](pi-web-demo.md#pi-tool-performance-telemetry) and
+[native diagnostics](mobile-alohak.md#native-performance-diagnostics) for schemas,
+privacy boundaries and best-effort delivery behavior.
+
 ### Browser-agent checkpoints on Backblaze B2
 
 The agent uses a dedicated `s3Checkpoint` operation, rather than the general
