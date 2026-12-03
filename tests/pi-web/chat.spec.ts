@@ -337,6 +337,30 @@ test('SDK-shaped streamed tool calls render, execute, persist and restore', asyn
   } finally { release(); fixture.dispose(); }
 });
 
+test('direct Devframe source tool uses real Pi and native Git brokers and survives reload without replay', async ({ page }) => {
+  const host = previewFixture(`${origin}${base}`, true);
+  const remote = remoteFixture(undefined, undefined, undefined, { name: 'workspace_files', arguments: { operation: 'read', source: 'github:repo', path: 'README.md' } });
+  const fixture = await nativeFixture(page, `${origin}${base}`, remote, host.host);
+  try {
+    await page.goto(fixture.url); await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Inspect the source with the direct tool');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText('Saved to S3', { timeout: 20000 });
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
+    const registered = (remote.requests[0] as unknown as { tools: { function: { name: string } }[] }).tools.map(tool => tool.function.name);
+    expect(registered).toEqual(expect.arrayContaining(['workspace_sources', 'workspace_files', 'codemode']));
+    const saved = [...remote.objects.values()].map(object => JSON.parse(object.text)).reverse().find(checkpoint => checkpoint.phase === 'idle');
+    const result = saved.messages.find((message: { role: string; toolName?: string }) => message.role === 'toolResult' && message.toolName === 'workspace_files');
+    expect(JSON.stringify(result)).toContain('Pinned repository context');
+    expect(JSON.stringify(result)).toContain('manifestSnapshot');
+    expect(JSON.stringify(result)).not.toMatch(/private-key|private-s3-secret|private-github-secret/);
+    await page.reload(); await expect(page.getByRole('button', { name: /^workspace_files/ })).toBeVisible();
+    await page.getByRole('button', { name: /^workspace_files/ }).click();
+    await expect(page.getByRole('log')).toContainText('Pinned repository context');
+    expect(remote.requests).toHaveLength(2);
+  } finally { fixture.dispose(); }
+});
+
 test('workspace context reads use real codemode and native Git/S3 brokers and survive reload with provenance', async ({ page }) => {
   const host = previewFixture(`${origin}${base}`, true);
   const remote = remoteFixture(undefined, `text(await tools.workspace_sources({}));

@@ -59,7 +59,7 @@ The OTLP `resourceSpans` envelope contains:
 
 - `pi.agent.invocation`: overall invocation wall time, conversation/branch UUIDs
   and success/interrupted/error outcome. Every invocation has a new trace ID.
-- `pi.agent.tool`: `codemode` execution duration, provider tool-call ID and outcome.
+- `pi.agent.tool`: codemode/direct source-tool execution duration, provider tool-call ID and outcome.
   It includes QuickJS startup/execution and awaited host work.
 - `pi.agent.capability`: nested `workspace_sources`, `workspace_files`, Beads and
   workflow capability timings/outcomes, parented to their tool span. Caught
@@ -176,10 +176,11 @@ the destination catalog; newly copied links name R2.
 
 ## Read-only workspace context
 
-Chat's existing codemode now includes `workspace_sources` and `workspace_files`
-for scoped document/GitHub/S3 discovery, listing, literal path/content search and
-line-window reads. Sources carry exact revisions and provenance, with lazy verified
-blob reads and one source commit per repository per invocation. S3 requires
+Chat exposes `workspace_sources` and `workspace_files` directly and within codemode
+from the same Devframe definitions. They provide scoped document/GitHub/S3
+discovery, listing, path search, literal/RE2 content search, sizing, bounded cache
+preparation and line-window reads. Sources carry exact revisions and provenance,
+with verified blob caching and one source commit per repository per invocation. S3 requires
 explicit published workspace bindings; the chat storage prefix is not implicitly
 exposed as workspace files. See [workspace context tools](pi-workspace-context.md)
 for examples, optional S3 configuration, coverage/limits and native host support.
@@ -266,9 +267,12 @@ checkpoint migration are outside this text-chat slice.
 
 ### Agent tool availability
 
-The standalone `/pi-web/` chat exposes `codemode`, with workflow discovery,
-launch/status/operations, review publication, Beads queries, and read-only workspace
-source/file capabilities. The catalog is assembled in `src/pi-capabilities.ts`.
+The standalone `/pi-web/` chat exposes direct read-only `workspace_sources` and
+`workspace_files` tools, plus `codemode` for workflow discovery,
+launch/status/operations, review publication, Beads queries and scripted source
+reads. Source RPCs use `src/workspace-source-tools.ts` Devframe definitions;
+`src/pi-capabilities.ts` projects those into the codemode catalog. The separately
+qualified workflow-dispatch Devframe cutover is not implied by source migration.
 See [workflow tooling](pi-workflows.md)
 for workspace binding, bounded Pi continuation and durable recovery. Its S3 saves
 are application lifecycle operations, not model-invokable tools. Storybook's

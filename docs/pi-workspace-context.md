@@ -1,7 +1,28 @@
 # Read-only Pi Chat workspace context
 
-Chat exposes these capabilities inside its existing bounded QuickJS `codemode`
-tool. Pi still owns the model/tool loop and durable assistant/result boundaries.
+Chat exposes `workspace_sources` and `workspace_files` as direct Pi tools. The
+existing bounded QuickJS `codemode` tool calls the same capabilities for scripted
+investigation. Pi owns the model/tool loop and durable assistant/result boundaries.
+
+The sole definitions live in `src/workspace-source-tools.ts`, using pinned
+`devframe/rpc` 1.4.0. Direct Pi (`hosted/workspace-source-pi.ts`), codemode and the
+official MCP SDK projection (`src/workspace-source-mcp.ts`, SDK 2.4.0) invoke those
+same definitions. Input schemas remain in `src/workspace-context-interface.ts`;
+defaults are normalized explicitly and undeclared fields are rejected before
+calling a host service. JSON output, including provenance and coverage, has the
+same shape across adapters. Input JSON schemas preserve optional defaulted fields.
+
+The browser binding supplies the existing authorized `PiWorkspaceContext` service,
+refreshes the conversation scope and spends the same capability budget for direct
+and scripted reads. Fresh invocation bindings do not replace turn-pinned source
+identity or grant access. Direct read errors retain Pi's error status and failed
+tool/capability telemetry; source arguments/content stay out of telemetry.
+
+The MCP factory requires a host-supplied service/context factory and an explicit
+tool allowlist; it does not start a public endpoint, accept credentials in model
+arguments or remotely expose an arbitrary browser's cache. A host must bind its
+own authenticated source service. Browser source migration is independent of the
+separately qualified Devframe workflow-dispatch cutover.
 
 ```js
 text(await tools.workspace_sources({}));
@@ -164,3 +185,14 @@ Run `pnpm exec playwright test --config playwright.source-search.config.ts` for
 Chromium and mobile-emulated WebKit coverage of the released RE2JS worker, IndexedDB
 reload, delta downloads, authorization changes, eviction and cancellation. This
 establishes browser compatibility, not installed iPhone/iPad memory acceptance.
+
+`tests/workspace-source-tools.test.ts` checks direct RPC/Pi/official MCP schema and
+default parity, allowlists, authority rejection, revocation, cancellation and actual
+Pi tool-call/error semantics. Standalone Pi/MCP source bundles and the QuickJS
+worker are gated against external Node imports. Published Devframe 1.4.0 has an
+unused Node crypto import; `scripts/portable-devframe.mjs` permits only its removal
+by tree-shaking and rejects it if retained. The complete Pi runtime separately
+retains its pre-existing guarded `pi-ai` Node-environment probe; that exception is
+not permitted in the standalone source-adapter bundles. Production-browser tests
+exercise direct source calls and existing codemode through real Pi/native brokers,
+durable checkpoints and reload without replay.

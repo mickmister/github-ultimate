@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { buildWorkflowWorker } from '../../scripts/build-workflow-worker.mjs';
+import { portableDevframePlugin, assertPortableDevframeBundle } from '../../scripts/portable-devframe.mjs';
 import { Connections, type ConnectionRecord } from '../../src/connections';
 import { developmentHost, workflowRunName } from '../../src/workflow-interface';
 import { gitObject } from '../../src/scratch';
@@ -13,7 +14,8 @@ test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 test.beforeAll(async ({}, info) => {
   const root = resolve('test-results/workflow-fixture', info.project.name); await mkdir(root, { recursive: true });
   const worker = await buildWorkflowWorker(root);
-  await build({ entryPoints: ['tests/fixtures/workflow-client.ts'], outfile: `${root}/client.js`, bundle: true, format: 'esm', platform: 'browser', define: worker.define });
+  const client = await build({ entryPoints: ['tests/fixtures/workflow-client.ts'], outfile: `${root}/client.js`, bundle: true, format: 'esm', platform: 'browser', define: worker.define, plugins: [portableDevframePlugin], metafile: true });
+  assertPortableDevframeBundle(client, { allowPiProviderEnv: true });
   await writeFile(`${root}/index.html`, '<!doctype html><script type="module" src="./client.js"></script>');
   server = createServer(async (request, response) => {
     const file = resolve(root, new URL(request.url!, 'http://localhost').pathname.slice(1) || 'index.html');

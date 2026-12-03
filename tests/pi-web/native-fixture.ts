@@ -12,7 +12,7 @@ import type { WorkflowDelivery } from '../../src/workflow-interface';
 import { AsyncPageKVStore, PageKVService, type PageKVRequest } from '../../src/page-kv';
 import { createHash } from 'node:crypto';
 
-export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: string, thinking?: string) {
+export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: string, thinking?: string, directTool?: { name: string; arguments: Record<string, unknown> }) {
   const objects = new Map<string, { text: string; version: string }>();
   const requests: { messages: { role: string; content: string }[]; reasoning_effort?: string }[] = [];
   let failSaves = false, failTelemetry = false;
@@ -28,10 +28,10 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
       const content = `Real Pi reply ${requests.length}: Café 🌴`;
       if (body.stream) return new Response(new ReadableStream({ async start(controller) {
         const emit = (delta: unknown, finish_reason: string | null = null) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`));
-        if (toolCode !== undefined && body.messages.at(-1).role !== 'tool') {
-          emit({ tool_calls: [{ index: 0, id: requests.length === 1 ? 'call-render' : `call-render-${requests.length}`, type: 'function', function: { name: 'codemode', arguments: '' } }] });
+        if ((toolCode !== undefined || directTool) && body.messages.at(-1).role !== 'tool') {
+          emit({ tool_calls: [{ index: 0, id: requests.length === 1 ? 'call-render' : `call-render-${requests.length}`, type: 'function', function: { name: directTool?.name ?? 'codemode', arguments: '' } }] });
           await streamPause?.();
-          emit({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ code: toolCode }) } }] });
+          emit({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify(directTool?.arguments ?? { code: toolCode }) } }] });
           emit({}, 'tool_calls'); controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n')); controller.close(); return;
         }
         if (thinking) emit({ reasoning_content: thinking });

@@ -8,6 +8,7 @@ import { bundleLicenses } from './bundle-licenses.mjs';
 import { buildWorkflowWorker } from './build-workflow-worker.mjs';
 import { compactSourceMaps } from './compact-source-maps.mjs';
 import { buildSourceSearchWorker } from './build-source-search-worker.mjs';
+import { portableDevframePlugin, assertPortableDevframeBundle } from './portable-devframe.mjs';
 
 export async function buildPiWeb(metadata, output = 'hosted-dist/pi-web') {
   const repository = process.env.GITHUB_REPOSITORY?.split('/')[1] ?? 'github-ultimate';
@@ -21,7 +22,8 @@ export async function buildPiWeb(metadata, output = 'hosted-dist/pi-web') {
   await cp('pi-web/client/out', output, { recursive: true });
   const workflow = await buildWorkflowWorker(output);
   const source = await buildSourceSearchWorker(output);
-  const runtime = await build({ entryPoints: ['hosted/pi-web-runtime.ts'], outfile: `${output}/extension-runtime.js`, bundle: true, format: 'esm', platform: 'browser', target: ['chrome120', 'safari16.4'], minify: true, sourcemap: 'linked', sourcesContent: false, metafile: true, define: { ...workflow.define, ...source.define, PI_WEB_BUILD_SHA: JSON.stringify(metadata.sha) } });
+  const runtime = await build({ entryPoints: ['hosted/pi-web-runtime.ts'], outfile: `${output}/extension-runtime.js`, bundle: true, format: 'esm', platform: 'browser', target: ['chrome120', 'safari16.4'], minify: true, sourcemap: 'linked', sourcesContent: false, metafile: true, plugins: [portableDevframePlugin], define: { ...workflow.define, ...source.define, PI_WEB_BUILD_SHA: JSON.stringify(metadata.sha) } });
+  assertPortableDevframeBundle(runtime, { allowPiProviderEnv: true });
   await compactSourceMaps(output);
   await writeFile(`${output}/THIRD_PARTY_LICENSES.txt`, await bundleLicenses({ inputs: { ...runtime.metafile.inputs, ...workflow.metafile.inputs, ...source.metafile.inputs } }));
   await cp('pi-web/LICENSE', `${output}/PI_WEB_LICENSE.txt`);
