@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 const root = resolve('pi-web/client/storybook-static');
 let server: Server, origin: string;
@@ -23,6 +24,109 @@ test.beforeAll(async () => {
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done)); origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 test.afterAll(async () => { if (server) await new Promise<void>(done => server.close(() => done())); });
+
+const shellStories = ['local-runs', 'global-runs', 'phone-global-runs', 'tablet-global-runs', 'launch-anchored-active-workflow', 'launch-anchored-completion-and-review', 'launch-anchored-failed-workflow', 'multiple-launch-anchors', 'phone-launch-anchored-review'].map(name => `pi-web-chat--${name}`);
+const index = JSON.parse(readFileSync(resolve(root, 'index.json'), 'utf8')) as { entries: Record<string, { id: string; title: string; type: string }> };
+const runsStories = Object.values(index.entries).filter(entry => entry.type === 'story' && (entry.title.startsWith('Pi Web/Runs/') || entry.title === 'Pi Web/Workflows/Inline status' || shellStories.includes(entry.id)));
+test('the published catalog includes all Runs, reviews, settings, inline and app-shell scenarios', () => {
+  expect(runsStories.length).toBeGreaterThanOrEqual(82);
+  for (const id of shellStories) expect(index.entries[id]?.type).toBe('story');
+});
+for (const story of runsStories) test(`${story.id}: isolated production view renders without host calls`, async ({ page }) => {
+  const errors: string[] = [], remote: string[] = [];
+  page.on('pageerror', error => { if (!error.message.includes('ResizeObserver loop')) errors.push(error.message); });
+  // The existing Beads package imports its icon stylesheet/font from this CDN;
+  // that static asset is separate from runtime/credential-host service access.
+  page.on('request', request => { const url = new URL(request.url()); const iconAsset = url.hostname === 'cdn.svar.dev' && ['stylesheet', 'font'].includes(request.resourceType()); if ((url.protocol === 'http:' || url.protocol === 'https:') && !iconAsset && (url.origin !== new URL(origin).origin || url.pathname.startsWith('/api/') || url.pathname.endsWith('/extension-runtime.js'))) remote.push(request.url()); });
+  await page.goto(`${origin}/iframe.html?id=${story.id}&viewMode=story`);
+  const selector = story.title.endsWith('/Settings') ? '.pi-runs-settings' : story.title.endsWith('/Detail') ? '.pi-run-detail' : story.title.endsWith('/Review') ? '.pi-run-review' : story.title.endsWith('/Browser') ? '.pi-runs' : story.title === 'Pi Web/Workflows/Inline status' ? '.chat-workflow' : story.id.includes('runs') ? '.pi-runs' : '.chat-workflow';
+  await expect(page.locator(selector).first()).toBeVisible();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(errors).toEqual([]); expect(remote).toEqual([]);
+});
+
+test('Runs stories exercise workspace/search/status filters, scope, paging and pinned detail/review/back', async ({ page }) => {
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-browser--all-workspaces&viewMode=story`);
+  await expect(page.getByRole('article')).toHaveCount(4);
+  await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption('payments'); await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption('');
+  await page.getByRole('searchbox').fill('keyboard'); await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+  await expect(page.getByLabel('Pinned source diff')).toContainText('+export const sections');
+  await page.getByText('Workflow inputs · retained validated request', { exact: true }).click(); await expect(page.getByRole('region', { name: 'Run detail' })).toContainText('acceptanceCriteria');
+  await page.getByRole('button', { name: 'Review request', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Workflow review request' })).toContainText('Candidate delivery');
+  await page.getByRole('button', { name: 'Back to runs', exact: true }).click(); await expect(page.getByRole('article')).toHaveCount(1);
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-browser--paginated-history&viewMode=story`);
+  await expect(page.getByRole('article')).toHaveCount(20);
+  await page.getByRole('button', { name: 'Next', exact: true }).click(); await expect(page.getByRole('article')).toHaveCount(20);
+  await page.getByRole('button', { name: 'Next', exact: true }).click(); await expect(page.getByRole('article')).toHaveCount(5);
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-browser--current-chat&viewMode=story`);
+  await expect(page.getByRole('article')).toHaveCount(1); await page.getByLabel('Run scope').selectOption('workspace'); await expect(page.getByRole('article')).toHaveCount(3);
+});
+
+test('review stories validate feedback, retain failed drafts and explicitly withhold unsupported form submission', async ({ page }) => {
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-review--document-feedback&viewMode=story`);
+  await page.getByRole('button', { name: 'Submit review response' }).click(); await expect(page.getByRole('alert')).toContainText('Enter feedback or acknowledge');
+  await page.getByRole('textbox', { name: 'Review feedback' }).fill('The pinned candidate matches the assignment.');
+  await page.getByRole('button', { name: 'Submit review response' }).click(); await expect(page.getByRole('status')).toContainText('Response saved. No agent inference was started.');
+  await expect(page.getByRole('button', { name: 'Submit review response' })).toBeDisabled();
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-review--submission-failed-draft-retained&viewMode=story`);
+  await page.getByRole('textbox', { name: 'Review feedback' }).fill('Keep this feedback after the failed submission.');
+  await page.getByRole('button', { name: 'Submit review response' }).click(); await expect(page.getByRole('alert')).toContainText('Response not saved');
+  await expect(page.getByRole('textbox', { name: 'Review feedback' })).toHaveValue('Keep this feedback after the failed submission.');
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-review--unsupported-form-response&viewMode=story`);
+  await page.getByText('Follow-up choices · form definition', { exact: true }).click();
+  await expect(page.getByText('Form responses are not yet supported in Pi Web.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Submit review response' })).toHaveCount(0);
+});
+
+test('settings and evidence stories retain entered values and last detail across failures', async ({ page }) => {
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-settings--first-setup&viewMode=story`);
+  await page.getByRole('textbox', { name: 'Workspace store repository' }).fill('example/workspace-store');
+  await page.getByRole('textbox', { name: 'Workflow record prefix' }).fill('evidence/qrspi-hosted');
+  await page.getByRole('button', { name: 'Save default store' }).click(); await expect(page.getByRole('alert')).toContainText('prefix ending in /');
+  await expect(page.getByRole('textbox', { name: 'Workflow record prefix' })).toHaveValue('evidence/qrspi-hosted');
+  await page.getByRole('textbox', { name: 'Workflow record prefix' }).fill('evidence/qrspi-hosted/'); await page.getByRole('button', { name: 'Save default store' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-detail--evidence-read-failure&viewMode=story`);
+  await page.getByRole('button', { name: 'Inspect timing spans' }).click(); await expect(page.getByRole('alert')).toContainText('Evidence grant unavailable');
+  await expect(page.getByLabel('Pinned source diff')).toContainText('+export const sections');
+  await page.goto(`${origin}/iframe.html?id=pi-web-runs-detail--delivered-candidate&viewMode=story`);
+  await page.getByRole('button', { name: 'Inspect execution events' }).click(); await expect(page.getByRole('region', { name: 'Run detail' })).toContainText('result-recorded');
+});
+
+test('launch-anchored workflow actions and global navigation retain the composer draft', async ({ page }) => {
+  await page.goto(`${origin}/iframe.html?id=pi-web-chat--launch-anchored-completion-and-review&viewMode=story`);
+  const input = page.getByRole('textbox', { name: 'Message', exact: true }); await input.fill('Keep my unsent follow-up');
+  const card = page.getByRole('article', { name: 'Workflow navigation-3' }); await expect(card).toContainText('Workflow update');
+  const result = page.locator('.chat-transcript-content'); await expect(result.locator('.chat-workflow')).toHaveCount(1);
+  await card.getByRole('button', { name: 'Review changes', exact: true }).click(); await expect(page.getByLabel('Pinned source diff')).toBeVisible();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).click(); await expect(input).toHaveValue('Keep my unsent follow-up');
+  const navigation = page.getByRole('navigation', { name: 'Application' }); await navigation.getByRole('button', { name: 'Runs', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'All workspace runs' })).toBeVisible();
+  await navigation.getByRole('button', { name: 'Agents', exact: true }).click(); await expect(input).toHaveValue('Keep my unsent follow-up');
+  await page.goto(`${origin}/iframe.html?id=pi-web-chat--multiple-launch-anchors&viewMode=story`);
+  await expect(page.locator('.chat-transcript-content .chat-workflow')).toHaveCount(2);
+  await expect(page.getByRole('article', { name: 'Workflow navigation-4' })).toContainText('Attempt 1');
+  await page.goto(`${origin}/iframe.html?id=pi-web-workflows-inline-status--separate-rerun-attempts&viewMode=story`);
+  const attempts = page.getByRole('article', { name: 'Workflow navigation-3' });
+  await expect(attempts).toHaveCount(2); await expect(attempts.first()).toContainText('Attempt 1'); await expect(attempts.last()).toContainText('Attempt 2');
+});
+
+for (const [width, height] of [[390, 844], [844, 390], [768, 1024], [1024, 768], [900, 1440], [1440, 900]]) test(`${width}x${height}: Runs detail retains filters and pins across rotation in dark and light`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  for (const theme of ['light', 'dark']) {
+    await page.goto(`${origin}/iframe.html?id=pi-web-runs-browser--all-workspaces&viewMode=story&globals=theme:${theme}`);
+    await page.getByRole('searchbox').fill('keyboard'); await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await expect(page.getByLabel('Pinned source diff')).toContainText('+export const sections');
+    await page.setViewportSize({ width: height, height: width }); await expect(page.getByLabel('Pinned source diff')).toContainText('+export const sections');
+    await page.getByRole('button', { name: 'Back to runs', exact: true }).click(); await expect(page.getByRole('searchbox')).toHaveValue('keyboard');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.setViewportSize({ width, height });
+  }
+});
 
 test('message boundary keeps neighboring messages and composer visible during failure and retry', async ({ page }) => {
   await page.goto(`${origin}/iframe.html?id=pi-web-error-recovery--transcript&viewMode=story`);

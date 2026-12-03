@@ -1,0 +1,23 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { RunsStory } from './RunsStory';
+
+const meta = { title: 'Pi Web/Runs/Detail', component: RunsStory, args: { scenario: 'detail' } } satisfies Meta<typeof RunsStory>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+export const DeliveredCandidate: Story = {};
+export const ActiveEvaluation: Story = { args: { scenario: 'detail-active' } };
+export const AcceptedButDeliveryBlocked: Story = { args: { scenario: 'detail-blocked' } };
+export const InterruptedAndAnalysisFailed: Story = { args: { scenario: 'detail-uncertain' } };
+export const HistoricalInputsUnavailable: Story = { args: { scenario: 'detail-no-inputs' } };
+export const SourceUnavailable: Story = { args: { scenario: 'detail-no-changes' } };
+export const NoSourceDelta: Story = { args: { scenario: 'detail-zero' } };
+export const BinaryChange: Story = { args: { scenario: 'detail-binary' } };
+export const RenameDeleteAddAndUnicode: Story = { args: { scenario: 'detail-rename' } };
+export const OversizedPatch: Story = { args: { scenario: 'detail-large' } };
+export const PartialFileInventory: Story = { args: { scenario: 'detail-partial' } };
+export const ActionsUnavailableAndPartialJobs: Story = { args: { scenario: 'detail-jobs-partial' } };
+export const SampledTimingSpans: Story = { args: { scenario: 'detail-evidence' } };
+export const NoRetainedEvidence: Story = { args: { scenario: 'detail-evidence-empty' } };
+export const EvidenceReadFailure: Story = { args: { scenario: 'detail-evidence-error' } };
+export const PhonePinnedDiff: Story = { args: { width: 390, height: 844 } };
+export const TabletPinnedDiff: Story = { args: { width: 768, height: 1024 } };

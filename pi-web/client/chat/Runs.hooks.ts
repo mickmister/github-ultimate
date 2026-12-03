@@ -5,7 +5,7 @@ import type { ChatWorkflow, ChatWorkspace } from '../../../hosted/pi-chat-contra
 import type { DefaultWorkspaceStore, PiRuns, RunDetail, RunRow, RunsSetup } from '../../../hosted/pi-runs-contract';
 import { runActive } from '../../../hosted/pi-runs-contract';
 
-export function useRuns(workspace: ChatWorkspace | undefined, workflows: ChatWorkflow[], active: boolean, global: boolean) {
+export function useRuns(workspace: ChatWorkspace | undefined, workflows: ChatWorkflow[], active: boolean, global: boolean, loadService?: () => Promise<PiRuns>) {
   const service = useRef<PiRuns | undefined>(undefined), generation = useRef(0);
   const [setup, setSetup] = useState<RunsSetup>(), [config, setConfig] = useState<Partial<DefaultWorkspaceStore>>({});
   const [rows, setRows] = useState<RunRow[]>([]), [workspaces, setWorkspaces] = useState<string[]>([]), [notices, setNotices] = useState<string[]>([]);
@@ -13,7 +13,11 @@ export function useRuns(workspace: ChatWorkspace | undefined, workflows: ChatWor
   const [detail, setDetail] = useState<RunDetail>(), [review, setReview] = useState<Awaited<ReturnType<PiRuns['review']>>>(), [reviewLink, setReviewLink] = useState('');
   const [evidence, setEvidence] = useState<Awaited<ReturnType<PiRuns['evidence']>>>(), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [comment, setComment] = useState(''), [acknowledge, setAcknowledge] = useState(false), [responseNotice, setResponseNotice] = useState('');
-  async function api() { const host = await runtime(); if (!host.runs) throw Error('Reload Pi Web and update the host to enable Runs.'); return service.current ??= await host.runs(); }
+  async function api() {
+    if (service.current) return service.current;
+    if (loadService) return service.current = await loadService();
+    const host = await runtime(); if (!host.runs) throw Error('Reload Pi Web and update the host to enable Runs.'); return service.current = await host.runs();
+  }
   async function load() {
     const token = ++generation.current; setBusy(true); setError('');
     try {

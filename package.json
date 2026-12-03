@@ -24,6 +24,7 @@
     "test:pi-web": "playwright test --config playwright.pi-web.config.ts",
     "test:source-search": "playwright test --config playwright.source-search.config.ts",
     "pi-web:storybook": "npm --prefix pi-web/client run storybook",
+    "pi-web:storybook:preview": "node scripts/start-pi-web-storybook.mjs",
     "pi-web:storybook:build": "node scripts/build-pi-web-storybook.mjs",
     "test:pi-web-storybook": "playwright test --config playwright.pi-web-storybook.config.ts",
     "hosted:storybook:stage": "node scripts/stage-hosted-storybook.mjs",
