@@ -236,6 +236,17 @@ Raw provider messages are not displayed. HTTP 501 indicates an unsupported
 operation or request feature; compare the displayed mobile configuration with
 the working desktop connection before replacing credentials.
 
+The native fetch adapter preserves signed request URLs exactly. React Native's
+`whatwg-fetch` Request appends/replaces a `_=timestamp` query parameter for
+`cache: 'no-store'` or `'no-cache'` GET/HEAD requests. Passing that option while
+reconstructing an already-signed S3 request caused R2 ListObjectsV2 to return
+HTTP 501 `NotImplemented`. The adapter now removes the cache option before
+Request construction and expresses no-cache/no-store intent through HTTP
+Cache-Control instead, preserving existing signed cache headers. Regression tests
+execute the actual React Native Request dependency, including full signed S3
+listing and binary conditional PUT paths. No endpoint or credential replacement
+is needed for this transport defect.
+
 Automated coverage exercises the production secure record schema/store, auth and
 native Pi RPC without browser crypto/text codecs/TransformStream, and the actual
 settings hook/view with DOM native-control/AppState shims. Those UI rehearsals cover
