@@ -4,6 +4,7 @@ import { Button, Text, TextInput, View } from './Theme';
 import { vd } from './github';
 import type { MobileGrant } from '../src/mobile-protocol';
 import type { PublicVdConnection, VdDraft, VdSettingsRequest } from '../src/vd-protocol';
+import { ConnectionDiagnostics } from './ConnectionDiagnostics';
 
 const fresh = (): VdDraft => ({ name: '', origin: '', headers: [] });
 export default function VdConnections({ grant }: { grant?: MobileGrant }) {
@@ -37,6 +38,7 @@ export default function VdConnections({ grant }: { grant?: MobileGrant }) {
     <Text selectable accessibilityLiveRegion="polite">{notice}</Text>
     {records.map(record => <View key={record.id} style={styles.card}>
       <Text>{record.name} · {record.origin}</Text><Text>All accessible workspaces</Text>
+      <ConnectionDiagnostics target={{ kind: 'vd', connection: record }} grant={grant} />
       {record.headers.map(header => <Text key={header.name}>{header.name}: {header.mode === 'secret' ? 'Secret configured' : header.value}</Text>)}
       <Button title="Edit VD connection" disabled={busy} onPress={() => setDraft({ id: record.id, name: record.name, origin: record.origin, headers: record.headers.map(header => ({ name: header.name, mode: header.mode, ...(header.mode === 'plaintext' ? { value: header.value } : {}) })) })} />
       {grant && <Button title="Grant current deployment VK continuation" disabled={busy} onPress={() => void run({ operation: 'grantOrigin', id: record.id, ...grant })} />}

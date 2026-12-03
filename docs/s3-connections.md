@@ -62,8 +62,9 @@ Choose an object key and **Read object** for an inert UTF-8 preview or download.
 HTML/script bytes are displayed as text, never executed. Choose a local file to
 prefill its key under the allowed prefix, edit the key if needed, then use
 **Upload object**. The receipt shows the key, byte count and any ETag/version ID
-the service returned. Provider errors are surfaced without logging response
-bodies or returning signing headers/credentials. Object bodies and upload files
+the service returned. Provider errors identify the operation and allowlisted S3
+error codes/header names, without logging raw response bodies or returning
+provider messages, signing headers or credentials. Object bodies and upload files
 are not saved in page preferences.
 
 ## Direct and review uploads

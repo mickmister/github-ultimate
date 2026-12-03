@@ -4,6 +4,7 @@ import { Button, Text, TextInput, View } from './Theme';
 import type { ConnectionRequest, Installation, PublicConnection, Repository } from '../src/connections';
 import type { MobileGrant } from '../src/mobile-protocol';
 import { github } from './github';
+import { ConnectionDiagnostics } from './ConnectionDiagnostics';
 
 export default function GitHubConnections({ grant }: { grant?: MobileGrant }) {
   const [connections, setConnections] = useState<PublicConnection[]>([]);
@@ -46,7 +47,9 @@ export default function GitHubConnections({ grant }: { grant?: MobileGrant }) {
     {connections.length === 0 && <Text>No GitHub connections yet.</Text>}
     {connections.map(connection => <View key={connection.id} style={styles.connection}>
       <Text accessibilityRole="header">{connection.name} · App {connection.appId}</Text>
-      <Text>{connection.connected ? `Signed in${connection.user ? ` as ${connection.user.login}` : ''}` : 'Not signed in'}</Text>
+       <Text>{connection.connected ? `Signed in${connection.user ? ` as ${connection.user.login}` : ''}` : 'Not signed in'}</Text>
+       <Text selectable>Client ID: {connection.clientId}</Text>
+       <ConnectionDiagnostics target={{ kind: 'github', connection }} grant={grant} />
       {!connection.connected && <Button title="Start GitHub sign-in" disabled={busy} onPress={action({ operation: 'start', id: connection.id })} />}
       {connection.pending && <>
         <Text selectable>GitHub code: {connection.pending.userCode}</Text>

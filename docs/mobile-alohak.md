@@ -199,8 +199,42 @@ operations; settings mutations invalidate pending transfers and active inference
 The separate native Pi transport provides bounded inference open/read/cancel and
 S3 conversation list/read/checkpoint operations. Generic `s3Upload` remains
 unsupported; these controls do not imply a general native S3 file browser/upload
-transport. Existing S3 configuration editing/credential rotation and broader native
-settings parity are follow-up work.
+transport. Native S3 cards display the saved endpoint, bucket, prefix, region,
+addressing, operation permissions and deployment grants. **Edit S3 connection**
+loads non-secret settings into the form; blank credential fields preserve saved
+credentials, grants and operation permissions. Saving updates the existing
+connection rather than creating a second one.
+
+### Native connection diagnostics
+
+Every saved GitHub, S3, inference/ChatGPT and VD connection has a **Test connection**
+control with separate PASS/FAIL/SKIP results. Tests use the current retained WebView
+URL and real broker authorization; they never silently add a deployment grant.
+Without a loaded page, they use the configured scope URL. Results are local to
+the open settings screen, with credentials, header values and model output hidden.
+
+- **GitHub:** checks App authorization, selected-installation repository access,
+  deployment discovery and remembered workspace context. No remembered workspace
+  is reported as skipped, not an API failure. If Pi Web has no workspace choices,
+  configure its default workspace store in **Settings → Runs**, or open a full
+  repository/workspace URL. Desktop selections are not automatically copied to
+  native device storage.
+- **S3:** the default test performs ListObjectsV2 and reads an existing object if
+  one fits within the read limit. An empty bucket skips the existing-object test.
+  **Test S3 save/readback** explicitly creates a small uniquely named JSON object
+  under `<prefix>.alohak-connection-tests/`, reads it back and checks the bytes.
+  Diagnostic objects are retained; no delete or overwrite fallback is attempted.
+- **Inference/ChatGPT:** sends a small real model request, verifies streamed text,
+  and cancels the test stream. This uses provider capacity; HTTP success alone is
+  insufficient, and streaming errors fail the test. ChatGPT uses its saved Codex
+  authorization and Responses route, not a custom API-key endpoint.
+- **VD:** checks the saved instance's workspace API using its configured headers.
+
+S3 HTTP failures identify the attempted operation (such as ListObjectsV2 or
+PutObject), recognized S3 error code and recognized problem header when returned.
+Raw provider messages are not displayed. HTTP 501 indicates an unsupported
+operation or request feature; compare the displayed mobile configuration with
+the working desktop connection before replacing credentials.
 
 Automated coverage exercises the production secure record schema/store, auth and
 native Pi RPC without browser crypto/text codecs/TransformStream, and the actual

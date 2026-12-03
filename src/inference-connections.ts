@@ -26,6 +26,10 @@ export class InferenceConnections {
   constructor(private store: InferenceStore, private fetcher: typeof fetch = (...args) => fetch(...args), private hasHostAccess: (origin: string) => Promise<boolean> = async () => true, private newId: () => string = () => crypto.randomUUID(), private timeout = (ms: number) => AbortSignal.timeout(ms), private combine = (signals: AbortSignal[]) => AbortSignal.any(signals)) { this.chatgpt = new ChatGPTAuthService(store, fetcher, hasHostAccess, undefined, newId, timeout); }
   private serial<T>(work: () => Promise<T>) { const next = this.tail.catch(() => {}).then(work); this.tail = next; return next; }
   cancelActive() { for (const [id, job] of this.active) { job.controller.abort(); this.closeStream(id); } }
+  /** Native settings only; hosted discovery deliberately does not expose URLs or headers. */
+  async nativeDetails(): Promise<(PublicInferenceConnection & { endpoint: string; headerNames: string[] })[]> {
+    return (await this.store.all()).map(record => ({ ...publicRecord(record), endpoint: record.chatgpt ? CHATGPT_INFERENCE_URL : record.url, headerNames: record.headers.map(header => header.name) }));
+  }
   private closeStream(id: string) {
     const stream = this.streams.get(id);
     if (!stream) return;

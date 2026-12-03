@@ -225,10 +225,21 @@ export class S3Connections {
     catch { throw new ConnectionError('S3 request failed or timed out. Check endpoint, region, credentials and browser host access.'); }
     const notModified = response.status === 304 && (!init.method || init.method === 'GET') && new Headers(init.headers).has('If-None-Match');
     if (!response.ok && !notModified && !(allowMissing && response.status === 404)) {
-      await response.body?.cancel();
+      // Only recognized S3 error codes/header names cross the boundary. Provider
+      // messages, request IDs, object keys and arbitrary XML can reflect secrets.
+      let code = '', header = '';
+      try {
+        const text = utf8Text(await boundedBytes(response, 16384));
+        const candidate = /<Code>\s*([A-Za-z0-9]+)\s*<\/Code>/.exec(text)?.[1];
+        if (candidate && ['NotImplemented', 'AccessDenied', 'InvalidAccessKeyId', 'SignatureDoesNotMatch', 'AuthorizationHeaderMalformed', 'NoSuchBucket', 'InvalidArgument', 'InvalidRequest', 'RequestTimeTooSkewed', 'ExpiredToken', 'PreconditionFailed', 'SlowDown'].includes(candidate)) code = candidate;
+        const candidateHeader = /<Header>\s*([A-Za-z0-9-]+)\s*<\/Header>/i.exec(text)?.[1]?.toLowerCase();
+        if (candidateHeader && ['if-none-match', 'transfer-encoding', 'content-length', 'x-amz-content-sha256'].includes(candidateHeader)) header = candidateHeader;
+      } catch { /* Keep HTTP diagnostics even if the bounded error body is unreadable. */ }
+      await response.body?.cancel().catch(() => {});
       if (response.status === 412) throw new ConnectionError('That object already exists. This connection does not permit replacement; choose another key.');
       if ([401, 403, 404].includes(response.status)) await this.cache?.clearConnection(`s3:${record.id}`).catch(() => {});
-      throw new ConnectionError(`S3 returned HTTP ${response.status}. Check access and endpoint compatibility. No automatic retry or overwrite fallback was used.`);
+      const operation = init.method === 'PUT' ? 'PutObject' : url.searchParams.has('versions') ? 'ListObjectVersions' : url.searchParams.has('list-type') ? 'ListObjectsV2' : url.searchParams.has('versionId') ? 'GetObjectVersion' : 'GetObject';
+      throw new ConnectionError(`S3 returned HTTP ${response.status} during ${operation}${code ? ` (${code})` : ''}${header ? `; request header: ${header}` : ''}. ${response.status === 501 ? 'The endpoint does not implement this operation or a request feature. Compare endpoint, region and addressing with the working device.' : 'Check access and endpoint compatibility.'} No automatic retry or overwrite fallback was used.`);
     }
     return response;
   }

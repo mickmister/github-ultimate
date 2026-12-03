@@ -14,6 +14,7 @@ import CacheSettings from './CacheSettings';
 import VdConnections from './VdConnections';
 import { bookmarkTarget, deploymentScope, MobileSettingsStore, saveMobileBookmark, type MobileSettings, type MobileSettingsInput, type MobileBookmark } from '../src/mobile-settings';
 import { DeploymentBookmarks } from './DeploymentBookmarks';
+import { ConnectionDiagnosticsDocument } from './ConnectionDiagnostics.context';
 import { MobileLifecycle } from '../src/mobile-lifecycle';
 import { pi } from './pi';
 import { PiConnections } from './PiConnections';
@@ -152,7 +153,7 @@ export default function App() {
       <Button title="Back" disabled={navigation.key !== viewKey || !navigation.back} onPress={() => webView.current?.goBack()} />
       <Button title="Forward" disabled={navigation.key !== viewKey || !navigation.forward} onPress={() => webView.current?.goForward()} />
       <Button title="Reload" disabled={!entry} onPress={() => { lifecycle.reset(); setBootstrap(''); webView.current?.reload(); }} /></View>
-    {showSettings && <ScrollView style={styles.settings} contentContainerStyle={styles.settingsContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+    {showSettings && <ConnectionDiagnosticsDocument.Provider value={document?.documentURL || route}><ScrollView style={styles.settings} contentContainerStyle={styles.settingsContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text accessibilityRole="header" style={styles.title}>Native settings</Text>
       <Text>Approve only a deployment whose scripts you trust. GitHub credentials stay in native secure storage; page storage and GitHub approvals are independent.</Text>
       <Text>Deployment scope (HTTPS origin or directory subpath)</Text>
@@ -171,7 +172,7 @@ export default function App() {
       <ChatGPTConnections grant={grant} />
       <PiConnections grant={grant} />
       <CacheSettings />
-    </ScrollView>}
+    </ScrollView></ConnectionDiagnosticsDocument.Provider>}
     {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.error }]}>{error}</Text> : null}
     {entry && <View style={[styles.webview, showSettings && styles.retainedWebview]} accessibilityElementsHidden={showSettings} importantForAccessibility={showSettings ? 'no-hide-descendants' : 'auto'}><AlohakWebView ref={webView} key={viewKey} style={[styles.webview, { backgroundColor: theme.background }]} entryURL={route} scopeURL={grant!.origin + grant!.subpath} bootstrap={bootstrap}
       onNavigation={(back, forward) => { if (currentViewKey.current === viewKey) setNavigation({ key: viewKey, back, forward }); }}
