@@ -1,4 +1,5 @@
-import { test, expect, chromium, type BrowserContext } from '@playwright/test';
+import { chromium, type BrowserContext } from '@playwright/test';
+import { test, expect, videoOptions } from '../browser-support/capture';
 import { mkdtemp, cp, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, extname } from 'node:path';
@@ -6,7 +7,7 @@ import { createServer } from 'node:http';
 import { remoteFixture } from './native-fixture';
 import { previewFixture } from './preview-fixture';
 
-test('packaged extension saves and restores real Pi chats through signed versioned S3', async ({ browserName }) => {
+test('packaged extension saves and restores real Pi chats through signed versioned S3', async ({ browserName, captureContext }, info) => {
   test.skip(browserName !== 'chromium', 'Chromium loads the packaged extension; WebKit verifies the native wire adapter.');
   test.setTimeout(120000);
   const profile = await mkdtemp(resolve(tmpdir(), 'pi-web-extension-')), remote = remoteFixture();
@@ -28,7 +29,7 @@ test('packaged extension saves and restores real Pi chats through signed version
     const manifest = JSON.parse(await readFile(resolve(extension, 'manifest.json'), 'utf8'));
     manifest.host_permissions.push('https://agent.example/*', 'https://inference.example/*', 'https://s3.us-west-004.backblazeb2.com/*', 'http://127.0.0.1/*');
     await writeFile(resolve(extension, 'manifest.json'), JSON.stringify(manifest));
-    context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-sandbox'] });
+    context = await captureContext(await chromium.launchPersistentContext(profile, { recordVideo: videoOptions(info), channel: 'chromium', headless: !process.env.PI_BROWSER_HEADED, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-sandbox'] }));
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     await worker.evaluate(endpoint => {
       const original = globalThis.fetch.bind(globalThis);
@@ -40,7 +41,7 @@ test('packaged extension saves and restores real Pi chats through signed version
         return new Response(Uint8Array.from(atob(result.body), character => character.charCodeAt(0)), { status: result.status, headers: result.headers });
       };
     }, endpoint);
-    const root = resolve('hosted-dist/pi-web'), base = JSON.parse(await readFile(resolve(root, 'build.json'), 'utf8')).basePath;
+    const root = resolve(process.env.PI_WEB_BUILD_DIR ?? 'hosted-dist/pi-web'), base = JSON.parse(await readFile(resolve(root, 'build.json'), 'utf8')).basePath;
     previews = previewFixture(`https://agent.example${base}`);
     await worker.evaluate(async record => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('github-ultimate-credentials', 4); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
