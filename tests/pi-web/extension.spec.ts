@@ -67,6 +67,18 @@ test('packaged extension saves and restores real Pi chats through signed version
     const storage = settings.getByRole('article', { name: 'Shared chats', exact: true });
     await storage.getByLabel('S3 hosted origin').fill('https://agent.example'); await storage.getByLabel('S3 hosted subpath').fill(base); await storage.getByRole('button', { name: 'Grant hosted S3 access' }).click();
     const page = await context.newPage(); await page.goto(`https://agent.example${base}?${new URLSearchParams({ repository: previews.navigation.repository, workspace: previews.workspace })}`);
+    // Missing page-storage authorization is a setup denial, not slow readiness.
+    await page.getByLabel('Preview slots', { exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Page storage is not approved' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New conversation', exact: true })).toBeDisabled();
+    expect(remote.requests).toHaveLength(0); expect(remote.objects.size).toBe(0);
+    // Workspace discovery reads host-owned preferences. Its independent grant is
+    // required even when inference, S3 and GitHub are already authorized.
+    await settings.getByLabel('Page storage origin', { exact: true }).fill('https://agent.example');
+    await settings.getByLabel('Page storage subpath', { exact: true }).fill(base);
+    await settings.getByRole('button', { name: 'Grant page storage', exact: true }).click();
+    await expect(settings.getByRole('button', { name: `Revoke page storage https://agent.example${base}`, exact: true })).toBeVisible();
+    await page.reload();
     await expect(page.getByRole('button', { name: 'New conversation', exact: true })).toBeEnabled(); await page.getByRole('button', { name: 'New conversation', exact: true }).click(); await expect(page.getByRole('status')).toContainText('Draft'); expect(remote.objects.size).toBe(0);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Hello through extension'); await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('log')).toContainText('Real Pi reply 1'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
