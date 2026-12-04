@@ -82,6 +82,28 @@ test('slow S3 does not block completion or another turn, and pending snapshots c
   expect(frozen?.messages.map(message => message.role)).toEqual(['user']);
 });
 
+test('journal discovery stays off the model path and a failed read can be explicitly retried', async () => {
+  const f = fixture(), store = new ChatStorage(f.bridge, f.storage), chat = new BrowserChat(store, f.inference, f.bridge);
+  await chat.send('First turn'); await persisted(chat);
+  const previous = chat.snapshot().reference;
+  let reject!: (error: Error) => void;
+  const gate = new Promise<never>((_resolve, fail) => { reject = fail; });
+  const list = vi.spyOn(store, 'list').mockImplementation(() => gate);
+  const save = vi.spyOn(store, 'save');
+  await chat.send('Continue while journal discovery is stalled');
+  await chat.send('Another turn while discovery is stalled');
+  expect(f.requests).toHaveLength(3);
+  expect(save).not.toHaveBeenCalled();
+  expect(chat.snapshot()).toMatchObject({ busy: false, saving: true, reference: previous });
+  reject(Error('Journal unavailable'));
+  await vi.waitFor(() => expect(chat.snapshot()).toMatchObject({ saving: false, dirty: true, saveError: 'Journal unavailable' }));
+  expect(chat.snapshot().error).toBeUndefined();
+  list.mockRestore();
+  await chat.retrySave(); await persisted(chat);
+  expect(f.requests).toHaveLength(3);
+  expect((await store.read(chat.snapshot().sessionId!, chat.snapshot().reference!)).messages).toHaveLength(6);
+});
+
 test('tools and model follow-up finish despite an in-flight failed save, and retry saves full history', async () => {
   const f = fixture(100, false, (_body, count) => ({ choices: [{ finish_reason: count === 1 ? 'tool_calls' : 'stop', message: count === 1 ? { content: null, tool_calls: [{ id: 'read-tool', type: 'function', function: { name: 'codemode', arguments: '{"code":"text(1)"}' } }] } : { content: 'Done' } }] }));
   const store = new ChatStorage(f.bridge, f.storage), chat = new BrowserChat(store, f.inference, f.bridge, undefined, { repository: 'owner/storage', workspace: 'workspace' });

@@ -21,7 +21,7 @@ for (const scenario of scenarios) test(`settings ${scenario.name}`, async ({ pag
   await expect(settings.getByText('6f5b32a-example-build')).toBeVisible();
   if (scenario.surface === 'phone') await page.getByText('Navigate', { exact: true }).click();
   const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(navigation.getByRole('link')).toHaveCount(7);
+  await expect(navigation.getByRole('link')).toHaveText(['Home', 'Documents', 'Reviews', 'Beads', 'Runs', 'Settings']);
   await expect(navigation.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
   for (const link of await navigation.getByRole('link').all()) await expect(link).not.toHaveAttribute('href', /request|must-not-leak/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

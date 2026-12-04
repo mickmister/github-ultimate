@@ -38,14 +38,22 @@ function fixture() {
     return result as never;
   };
   const store = new ChatStorage(bridge, storage);
-  let chat = new BrowserChat(store, inference, bridge, undefined, { repository: 'owner/storage', workspace: 'workspace' }, workflowBridge);
+  const workspace = { repository: 'owner/storage', workspace: 'workspace' };
+  const options = { workspace: () => workspace };
+  let chat = new BrowserChat(store, inference, bridge, undefined, workspace, workflowBridge, options);
+  async function settledSave() {
+    await new Promise<void>(resolve => {
+      if (!chat.snapshot().saving) { resolve(); return; }
+      const unsubscribe = chat.subscribe(() => { if (!chat.snapshot().saving) { unsubscribe(); resolve(); } });
+    });
+  }
   return {
-    async run(script: string) { code = script; await chat.send(chat.snapshot().phase === 'interrupted' ? undefined : `Execute workflow step ${turn + 1}`); return { snapshot: chat.snapshot(), journaled, checkpoint: await store.read(chat.snapshot().sessionId!, chat.snapshot().reference!) }; },
-    async restore() { const snapshot = chat.snapshot(); chat = new BrowserChat(store, inference, bridge, { checkpoint: await store.read(snapshot.sessionId!, snapshot.reference!), reference: snapshot.reference! }, undefined, workflowBridge); },
+    async run(script: string) { code = script; await chat.send(chat.snapshot().phase === 'interrupted' ? undefined : `Execute workflow step ${turn + 1}`); await settledSave(); return { snapshot: chat.snapshot(), journaled, checkpoint: await store.read(chat.snapshot().sessionId!, chat.snapshot().reference!) }; },
+    async restore() { await settledSave(); const snapshot = chat.snapshot(); chat = new BrowserChat(store, inference, bridge, { checkpoint: await store.read(snapshot.sessionId!, snapshot.reference!), reference: snapshot.reference! }, undefined, workflowBridge, options); },
     async restoreOldest() {
       const [reference] = [...objects].find(([, raw]) => JSON.parse(atob(raw)).profile === 'pi-web-chat-1')!;
       const checkpoint = await store.read(chat.snapshot().sessionId!, reference);
-      chat = new BrowserChat(store, inference, bridge, { checkpoint, reference }, undefined, workflowBridge);
+      chat = new BrowserChat(store, inference, bridge, { checkpoint, reference }, undefined, workflowBridge, options);
     },
     failReceiptSave() { failReceiptSave = true; },
     loseLaunchReply() { loseReply = true; },

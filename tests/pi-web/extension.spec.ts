@@ -56,6 +56,11 @@ test('packaged extension saves and restores real Pi chats through signed version
       catch { return route.fulfill({ status: 404 }); }
     });
     const settings = await context.newPage(); await settings.goto(`chrome-extension://${worker.url().split('/')[2]}/connections.html`);
+    // Page preferences have their own grant, independent of GitHub/inference/S3.
+    await settings.getByLabel('Page storage origin', { exact: true }).fill('https://agent.example');
+    await settings.getByLabel('Page storage subpath', { exact: true }).fill(base);
+    await settings.getByRole('button', { name: 'Grant page storage', exact: true }).click();
+    await expect(settings.getByRole('button', { name: `Revoke page storage https://agent.example${base}`, exact: true })).toBeVisible();
     await settings.getByLabel('Inference connection name').fill('Pi model'); await settings.getByLabel('Inference URL', { exact: true }).fill('https://inference.example/chat');
     await settings.getByLabel('Inference model', { exact: true }).fill('fixture-model'); await settings.getByLabel('Inference HTTP headers').fill('{"Authorization":"Bearer private-fixture-secret"}');
     await settings.getByRole('button', { name: 'Save inference connection', exact: true }).click();

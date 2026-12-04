@@ -81,6 +81,13 @@ Hosts need the read-only `commitCi` capability and authorized repository access.
   or the next model request. One in-flight write and one coalesced full snapshot
   preserve ordering without an unbounded save backlog. Transcript save failure is
   reported separately and leaves the agent interactive; retry never replays tools.
+- Before a continuation writes a transcript, background discovery merges newer
+  durable workflow intents, receipts and notices into its journal. This prevents
+  an older device from hiding retained effects behind its own new checkpoint.
+  Model work and ordinary tools do not await discovery; workflow admission does.
+  Failed discovery leaves the transcript dirty and can be retried explicitly.
+  Discovery merges effect metadata only, not another branch's messages, and does
+  not provide distributed writer locking.
 - Each workflow's parsed identity/digest is also saved as `workflow_intents` before
   the host is called. Receipts are separately saved as `workflow_executions`, with
   their originating storage repository, before codemode proceeds. These explicit

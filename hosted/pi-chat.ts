@@ -230,7 +230,8 @@ export class BrowserChat {
   private reference?: string;
   private state: ChatSnapshot;
   private saveQueue?: Promise<void>;
-  private pendingSave?: { checkpoint: ChatCheckpoint; telemetry?: PiTelemetry };
+  private pendingSave?: { checkpoint: ChatCheckpoint; telemetry?: PiTelemetry; journal?: Promise<void> };
+  private journalRefresh?: Promise<void>;
   private saveFailure?: string;
   private pauseReason?: string;
   private budget = new ChatBudget();
@@ -286,6 +287,7 @@ export class BrowserChat {
       workspace: this.turnWorkspace, executions: () => this.checkpoint.workflow_executions ?? [],
       intents: () => this.checkpoint.workflow_intents ?? [], legacyUncertainty: () => Boolean(this.checkpoint.legacy_tool_uncertainty),
       refresh: async () => {
+        await this.journalRefresh;
         const row = (await this.storage.list()).chats.find(chat => chat.sessionId === this.checkpoint.session_id);
         if (Boolean(row?.workspace) !== Boolean(workspace) || workspace && (row?.workspace?.repository.toLowerCase() !== workspace.repository.toLowerCase() || row.workspace.workspace !== workspace.workspace)) throw Error('Conversation workspace changed during this invocation. Refresh before continuing.');
         if (row && row.reference !== this.reference) this.mergeJournal(await this.storage.read(row.sessionId, row.reference));
@@ -321,6 +323,13 @@ export class BrowserChat {
     this.checkpoint.workflow_notices = mergeWorkflowNotices(this.checkpoint.workflow_notices ?? [], other.workflow_notices ?? []);
     this.checkpoint.legacy_tool_uncertainty ||= other.legacy_tool_uncertainty;
   }
+  private refreshJournal() {
+    this.journalRefresh = this.reference ? (async () => {
+      const row = (await this.storage.list()).chats.find(chat => chat.sessionId === this.checkpoint.session_id);
+      if (row && row.reference !== this.reference) this.mergeJournal(await this.storage.read(row.sessionId, row.reference));
+    })() : undefined;
+    void this.journalRefresh?.catch(() => {});
+  }
   private enforce(check: () => void) { try { check(); } catch (error) { const reason = error instanceof Error ? error.message : 'Agent budget reached.'; this.pause(reason); throw Error(reason); } }
   private guard() {
     if (this.stopped || this.pauseReason) throw Error(this.pauseReason ?? 'Stopped by user.');
@@ -348,7 +357,7 @@ export class BrowserChat {
   private save() {
     // Keep at most one in-flight upload and one latest immutable snapshot.
     // Coalescing full snapshots bounds memory when S3 is slower than the agent.
-    this.pendingSave = { checkpoint: chatSchema.parse(structuredClone({ ...this.checkpoint, messages: this.agent.state.messages.filter(message => message.role !== 'system') })), telemetry: this.telemetry };
+    this.pendingSave = { checkpoint: chatSchema.parse(structuredClone({ ...this.checkpoint, messages: this.agent.state.messages.filter(message => message.role !== 'system') })), telemetry: this.telemetry, journal: this.journalRefresh };
     this.state = { ...this.state, dirty: true }; this.publish();
     if (this.saveQueue) return this.saveQueue;
     if (this.saveFailure) return Promise.reject(Error(this.saveFailure));
@@ -357,6 +366,7 @@ export class BrowserChat {
       while (this.pendingSave) {
         const next = this.pendingSave; this.pendingSave = undefined;
         try {
+          await next.journal;
           if (next.telemetry) await next.telemetry.measure('phase', 'save', async () => this.writeCheckpoint(next.checkpoint));
           else await this.writeCheckpoint(next.checkpoint);
         } catch (error) {
@@ -414,7 +424,11 @@ export class BrowserChat {
   }
   private async writeCheckpoint(snapshot: ChatCheckpoint) {
     if (this.initialWorkspace) { await this.storage.assign(this.checkpoint.session_id, this.initialWorkspace); this.initialWorkspace = undefined; }
-    const candidate = chatSchema.parse({ ...snapshot, parent: this.reference ?? null, created_at: new Date().toISOString() });
+    // A stale continuation must not hide newer effect receipts behind its own
+    // background transcript. Journal refresh precedes writes, never model work.
+    const candidate = chatSchema.parse({ ...snapshot, workflow_intents: this.checkpoint.workflow_intents, workflow_executions: this.checkpoint.workflow_executions,
+      workflow_notices: this.checkpoint.workflow_notices, legacy_tool_uncertainty: this.checkpoint.legacy_tool_uncertainty,
+      parent: this.reference ?? null, created_at: new Date().toISOString() });
     this.reference = await this.storage.save(candidate);
     // A receipt must never replace newer in-memory messages, title or journal.
     const current = chatSchema.parse({ ...this.checkpoint, messages: this.agent.state.messages.filter(message => message.role !== 'system') });
@@ -424,6 +438,7 @@ export class BrowserChat {
   }
   async retrySave() {
     this.saveFailure = undefined;
+    this.refreshJournal();
     try { await this.save(); } catch { /* saveError is separate from agent errors. */ }
   }
   async send(text?: string) {
@@ -450,6 +465,7 @@ export class BrowserChat {
       const expected = this.options.workspace?.();
       if (this.options.workspace && (!expected || !actual || expected.repository.toLowerCase() !== actual.repository.toLowerCase() || expected.workspace !== actual.workspace)) throw Error('Conversation workspace changed or is not selected. Refresh and open its current workspace before continuing.');
       this.turnWorkspace = expected ?? actual;
+      this.refreshJournal();
       // The initial load warms on chat open. Later turns stage a refreshed snapshot
       // before inference; an executing turn still uses its own immutable pins.
       if (this.state.sources?.state !== 'loading') this.warmSources(this.turnWorkspace);

@@ -77,6 +77,11 @@ test('packaged settings connect ChatGPT, resume device login and retain custom e
       const api = window.piWebExtension, connections = await api.connections();
       const inference = connections.inference.find(c => c.provider === 'chatgpt')!, storage = connections.storage[0];
       const chat = api.create(inference, storage, { repository: 'owner/repo', workspace: 'oauth-test' }); await chat.send('Hello ChatGPT');
+      // send() settles the agent, not the independent S3 queue.
+      await new Promise<void>(resolve => {
+        if (!chat.snapshot().saving) { resolve(); return; }
+        const unsubscribe = chat.subscribe(() => { if (!chat.snapshot().saving) { unsubscribe(); resolve(); } });
+      });
       const snapshot = chat.snapshot();
       return JSON.stringify({ connections, snapshot });
     }));
@@ -87,7 +92,12 @@ test('packaged settings connect ChatGPT, resume device login and retain custom e
     const restored = JSON.parse(await page.evaluate(async ({ sessionId, reference }: { sessionId: string; reference: string }) => {
       const api = window.piWebExtension, connections = await api.connections();
       const chat = await api.restore(connections.inference.find(c => c.provider === 'chatgpt')!, connections.storage[0], sessionId!, reference!);
-      await chat.send('Continue after reload'); return JSON.stringify(chat.snapshot());
+      await chat.send('Continue after reload');
+      await new Promise<void>(resolve => {
+        if (!chat.snapshot().saving) { resolve(); return; }
+        const unsubscribe = chat.subscribe(() => { if (!chat.snapshot().saving) { unsubscribe(); resolve(); } });
+      });
+      return JSON.stringify(chat.snapshot());
     }, { sessionId: result.snapshot.sessionId, reference: result.snapshot.reference }));
     expect(restored.dirty).toBe(false); expect(restored.messages.at(-1)).toMatchObject({ stopReason: 'stop' });
     const objects = await worker.evaluate(() => JSON.stringify((globalThis as any).__objects));

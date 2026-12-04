@@ -70,8 +70,9 @@ for (const mode of ['normal', 'script-failure', 'checkpoint-failure', 'second-de
   }
   const first = await running;
   if (mode === 'checkpoint-failure') {
-    expect(first.snapshot).toMatchObject({ phase: 'interrupted', dirty: true });
-    expect(first.snapshot.error).toContain('Storage offline');
+    expect(first.snapshot).toMatchObject({ phase: 'idle', dirty: true });
+    expect(first.snapshot.saveError).toContain('Storage offline');
+    expect(first.snapshot.error).toBeUndefined();
     const retried = await page.evaluate(() => window.workflowExperiment.retrySave());
     expect(retried.workflow_executions).toHaveLength(1);
   } else if (mode === 'late-receipt') {
