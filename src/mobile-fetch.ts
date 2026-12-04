@@ -22,7 +22,10 @@ export function createMobileFetch(fetcher: typeof fetch, observe?: (value: Mobil
     try {
       const response = await fetcher(request.url, {
         ...options, method: request.method, headers: request.headers,
-        body: ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer(),
+        // Keep textual init bodies on Expo's string transport path. OAuth form
+        // posts must not be needlessly re-encoded through RN Blob/FileReader.
+        // Request inputs (including signed binary S3 uploads) still need reading.
+        body: ['GET', 'HEAD'].includes(request.method) ? undefined : typeof options.body === 'string' ? options.body : await request.arrayBuffer(),
         signal: request.signal,
       });
       status = response.status; return response;

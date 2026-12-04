@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import { createMobileFetch } from '../src/mobile-fetch';
 import { mobileS3Sign } from '../src/mobile-s3-sign';
 import { S3Connections, type S3ConnectionRecord } from '../src/s3-connections';
+import { Connections, type ConnectionRecord, type PublicConnection } from '../src/connections';
 
 const nativeRequire = createRequire(createRequire(resolve('mobile/package.json')).resolve('react-native/package.json'));
 const polyfillSource = readFileSync(nativeRequire.resolve('whatwg-fetch'), 'utf8');
@@ -93,7 +94,7 @@ test('the shared adapter preserves inference JSON and returns the original strea
   const transport = vi.fn<typeof fetch>(async (input, init) => {
     expect(String(input)).toBe('https://inference.example/v1/chat/completions');
     expect(init?.method).toBe('POST');
-    expect(new TextDecoder().decode(init?.body as ArrayBuffer)).toBe(body);
+    expect(init?.body).toBe(body);
     expect(new NativeHeaders(init?.headers).get('authorization')).toBe('Bearer private-token');
     expect(new NativeHeaders(init?.headers).get('content-type')).toBe('application/json');
     return response;
@@ -101,6 +102,50 @@ test('the shared adapter preserves inference JSON and returns the original strea
   const received = await createMobileFetch(transport)('https://inference.example/v1/chat/completions', { method: 'POST', body, headers: { Authorization: 'Bearer private-token', 'Content-Type': 'application/json' }, cache: 'no-store' });
   expect(received).toBe(response);
   expect(await received.text()).toContain('"content":"OK"');
+});
+
+test('native GitHub device sign-in and refresh retain form strings through the shared adapter', async () => {
+  nativeGlobals();
+  const records = new Map<string, ConnectionRecord>();
+  const store = {
+    all: async () => [...records.values()], get: async (id: string) => records.get(id),
+    put: async (record: ConnectionRecord) => { records.set(record.id, structuredClone(record)); },
+    remove: async (id: string) => { records.delete(id); },
+  };
+  let now = Date.now();
+  const forms: Record<string, string>[] = [];
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    if (String(input) === 'https://api.github.com/user') {
+      expect(new NativeHeaders(init?.headers).get('authorization')).toBe('Bearer access-initial');
+      return Response.json({ login: 'test-user', id: 1 });
+    }
+    expect(init?.method).toBe('POST');
+    expect(new NativeHeaders(init?.headers).get('content-type')).toBe('application/x-www-form-urlencoded');
+    // Exercise the Expo string-body contract, not Node's ability to decode bytes.
+    expect(typeof init?.body).toBe('string');
+    const form = Object.fromEntries(new URLSearchParams(init?.body as string));
+    forms.push(form);
+    if (String(input) === 'https://github.com/login/device/code') {
+      return Response.json({ device_code: 'device+code/=', user_code: 'ABCD-EFGH', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 });
+    }
+    expect(String(input)).toBe('https://github.com/login/oauth/access_token');
+    const refreshed = form.grant_type === 'refresh_token';
+    return Response.json({ access_token: refreshed ? 'access-rotated' : 'access-initial', refresh_token: refreshed ? 'refresh-rotated' : 'refresh+token/=', token_type: 'bearer', expires_in: 28800, refresh_token_expires_in: 15897600 });
+  });
+  const broker = new Connections(store, createMobileFetch(transport, undefined, 'github'), () => now);
+  const connection = await broker.handle({ operation: 'add', name: 'GitHub', appId: 123, clientId: 'test-client' }) as PublicConnection;
+  await broker.handle({ operation: 'start', id: connection.id });
+  now += 5000;
+  const signedIn = await broker.handle({ operation: 'poll', id: connection.id }) as PublicConnection;
+  expect(signedIn.connected).toBe(true);
+  expect(signedIn.pending).toBeUndefined();
+  await broker.handle({ operation: 'refresh', id: connection.id });
+  expect(forms).toEqual([
+    { client_id: 'test-client', scope: 'offline_access' },
+    { client_id: 'test-client', device_code: 'device+code/=', grant_type: 'urn:ietf:params:oauth:grant-type:device_code' },
+    { client_id: 'test-client', refresh_token: 'refresh+token/=', grant_type: 'refresh_token' },
+  ]);
+  expect(records.get(connection.id)?.tokens?.refreshToken).toBe('refresh-rotated');
 });
 
 test('native HTTP observations contain only categorical timing/status metadata and exclude telemetry uploads', async () => {
