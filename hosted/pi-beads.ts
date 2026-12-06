@@ -37,6 +37,7 @@ export class PiBeads {
     const publish = (next: PiBeadsSnapshot) => { state = next; for (const listener of listeners) listener(); };
     const load = async () => {
       const signal = controller.signal;
+      const finish = typeof window === 'undefined' ? undefined : window.piClientTelemetry?.start('client.beads.initialize');
       try {
         const connections = await this.send<HostedConnection[]>({ operation: 'connections' });
         const matches: HostedConnection[] = [];
@@ -58,9 +59,10 @@ export class PiBeads {
         publish({ phase: 'ready', results, error: '', workspace });
         return opened;
       } catch (error) {
+        finish?.(true);
         if (!stopped && !signal.aborted) { session?.dispose(); session = undefined; publish({ phase: 'error', results: [], error: error instanceof Error ? error.message : 'Beads could not be loaded.', workspace }); }
         throw error;
-      }
+      } finally { finish?.(); }
     };
     let pending = load(); void pending.catch(() => {});
     const handle: PiBeadsHandle = {

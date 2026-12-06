@@ -98,14 +98,15 @@ export class S3Connections {
       const record = approved.find(item => item.id === request.id);
       if (!record) throw new ConnectionError('S3 connection is not approved for the original document path.');
       if (record.revision !== request.revision) throw new ConnectionError('S3 configuration changed. Reconnect storage before reading or uploading; no fallback was used.');
-      const upload = request.operation === 's3Upload' || request.operation === 's3Checkpoint' || request.operation === 's3PiTelemetry';
+      const upload = request.operation === 's3Upload' || request.operation === 's3Checkpoint' || request.operation === 's3PiTelemetry' || request.operation === 's3ClientTelemetry';
       if (upload ? !record.allowUpload : !record.allowRead) throw new ConnectionError('This S3 operation is not enabled for the connection.');
       const url = s3BucketURL(record);
       if (!await this.hasHostAccess(url.origin)) throw new ConnectionError('Browser host access to the S3 endpoint was revoked.');
-      if (request.operation === 's3PiTelemetry') {
+      if (request.operation === 's3PiTelemetry' || request.operation === 's3ClientTelemetry') {
         const bytes = Uint8Array.from(atob(request.base64), char => char.charCodeAt(0));
         if (base64(bytes) !== request.base64) throw new ConnectionError('Invalid Pi telemetry bytes or exceeds 128 KiB.');
-        return this.writeTelemetry(record, request.sessionId, bytes, current);
+        if (request.operation === 's3ClientTelemetry' && !record.allowRead) throw new ConnectionError('Client diagnostics require readable storage for later handoff.');
+        return this.writeTelemetry(record, request.operation === 's3ClientTelemetry' ? request.pageId : request.sessionId, bytes, current, request.operation === 's3ClientTelemetry' ? 'client' : 'agent');
       }
       if (request.operation === 's3Checkpoint') {
         if (record.allowOverwrite || !record.allowRead) throw new ConnectionError('Checkpoints require reads/uploads enabled and overwrites disabled.');
@@ -215,24 +216,28 @@ export class S3Connections {
       if (!record) throw new ConnectionError('Mobile diagnostics storage is unavailable.');
       const parsed = piTelemetrySchema.parse(data);
       if (parsed.resourceSpans[0].scopeSpans[0].scope.name !== 'mobile-app-performance') throw new ConnectionError('Expected native mobile diagnostics.');
-      return this.writeTelemetry(record, z.string().uuid().parse(batchId), utf8Encode(JSON.stringify(parsed)), () => epoch === this.epoch, true);
+      return this.writeTelemetry(record, z.string().uuid().parse(batchId), utf8Encode(JSON.stringify(parsed)), () => epoch === this.epoch, 'mobile');
     });
   }
-  private async writeTelemetry(record: S3ConnectionRecord, identity: string, bytes: Uint8Array, current: () => boolean, native = false) {
+  private async writeTelemetry(record: S3ConnectionRecord, identity: string, bytes: Uint8Array, current: () => boolean, source: 'agent' | 'mobile' | 'client' = 'agent') {
     if (!record.allowUpload || record.allowOverwrite) throw new ConnectionError('Telemetry requires uploads enabled and overwrites disabled.');
     if (bytes.length > maxPiTelemetryBytes) throw new ConnectionError('Invalid Pi telemetry bytes or exceeds 128 KiB.');
     const data = piTelemetrySchema.parse(JSON.parse(utf8Text(bytes)));
     const scope = data.resourceSpans[0].scopeSpans[0], spans = scope.spans, root = spans[0];
-    const mobile = scope.scope.name === 'mobile-app-performance';
-    if (mobile !== native) throw new ConnectionError('Telemetry source does not match its host entry point.');
-    if (root.name !== (mobile ? 'mobile.app.batch' : 'pi.agent.invocation') || root.parentSpanId || !root.attributes.some(item => item.key === (mobile ? 'mobile.batch.id' : 'pi.conversation.id') && 'stringValue' in item.value && item.value.stringValue === identity) || spans.some(span => span.traceId !== root.traceId || BigInt(span.endTimeUnixNano) < BigInt(span.startTimeUnixNano))) throw new ConnectionError('Invalid Pi telemetry trace identity.');
+    const expected = source === 'mobile' ? ['mobile-app-performance', 'mobile.app.batch', 'mobile.batch.id'] : source === 'client' ? ['pi-client-performance', 'client.page.batch', 'client.page.id'] : ['pi-agent-performance', 'pi.agent.invocation', 'pi.conversation.id'];
+    if (scope.scope.name !== expected[0]) throw new ConnectionError('Telemetry source does not match its host entry point.');
+    if (root.name !== expected[1] || root.parentSpanId || !root.attributes.some(item => item.key === expected[2] && 'stringValue' in item.value && item.value.stringValue === identity) || spans.some(span => span.traceId !== root.traceId || BigInt(span.endTimeUnixNano) < BigInt(span.startTimeUnixNano)) || source === 'client' && spans.some(span => !span.name.startsWith('client.'))) throw new ConnectionError('Invalid Pi telemetry trace identity.');
     const parquet = await (await import('./telemetry-parquet')).telemetryParquet(data);
-    const key = s3Key(`${record.prefix}telemetry/${mobile ? 'mobile' : 'pi-agent'}/${new Date().toISOString().slice(0, 10)}/${identity}/${root.traceId}-${this.newId()}.parquet`);
+    const key = s3Key(`${record.prefix}telemetry/${source === 'agent' ? 'pi-agent' : source === 'client' ? 'pi-client' : 'mobile'}/${new Date().toISOString().slice(0, 10)}/${identity}/${root.traceId}-${this.newId()}.parquet`);
     const url = s3BucketURL(record); url.pathname += key.split('/').map(encodeURIComponent).join('/');
     if (!await this.hasHostAccess(url.origin)) throw new ConnectionError('S3 endpoint access was revoked.');
     const response = await this.send(record, url, { method: 'PUT', body: parquet.buffer, headers: { 'Content-Type': 'application/vnd.apache.parquet', ...(!backblaze(record.endpoint) ? { 'If-None-Match': '*' } : {}) } }, false, current);
     await response.body?.cancel();
-    return { key, size: parquet.length, inputSize: bytes.length, format: 'parquet' as const };
+    const rawVersion = cloudflareR2(record.endpoint) ? null : response.headers.get('x-amz-version-id');
+    const versionId = rawVersion && rawVersion !== 'null' ? rawVersion : undefined;
+    if (source === 'client' && backblaze(record.endpoint) && !versionId) throw new ConnectionError('S3 did not return an exact diagnostics version. Upload was not verified.');
+    if (versionId) url.searchParams.set('versionId', versionId);
+    return { key, size: parquet.length, inputSize: bytes.length, format: 'parquet' as const, ...(source === 'client' ? { url: url.href, ...(versionId ? { versionId } : {}) } : {}) };
   }
   private async send(record: S3ConnectionRecord, url: URL, init: RequestInit = {}, allowMissing = false, current = () => true) {
     // Hermes uses the injected portable signer; it must not evaluate aws4fetch's

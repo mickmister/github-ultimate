@@ -34,6 +34,7 @@ function ChatStory({ mode = 'conversation', device = 'desktop' }: { mode?: Mode;
   const storage = { id: 'storage', revision: '1', name: 'Private conversations', endpoint: 'https://storage.example/', bucket: 'conversations', prefix: 'private/', region: 'us-east-1', addressing: 'path' as const, allowRead: true, allowUpload: true, allowOverwrite: false, hostedGrants: [] };
   const chats = [{ sessionId: 'conversation', reference: 'checkpoint', label: 'Browser conversation architecture', updatedAt: '2026-11-24T10:00:00Z', messageCount: 2 }];
   const model: ChatModel = {
+    diagnostics: { stats: { buffered: 0, active: 0, dropped: 0 }, uploading: false, url: '', message: '', canUpload: false, upload: async () => {}, copy: async () => {}, clear: () => {} },
     runs, section, chooseSection, reviewChanges: item => { choosePanel('runs'); void runs.openExecution(item); }, reviewWorkflow: url => { choosePanel('runs'); void runs.openReview(url); },
     workspaceCi: { enabled: false, value: undefined, error: undefined },
     workflows: { workflows, now: Date.parse('2026-12-03T12:00:00Z'), offline: false, error: false },

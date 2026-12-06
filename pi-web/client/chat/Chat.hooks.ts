@@ -15,6 +15,8 @@ import { withBeadContext, type BeadReference } from '../../../src/bead-context';
 import { useWorkflowStatus } from './WorkflowStatus.hooks';
 import { useWorkspaceCi } from './WorkspaceCi.hooks';
 import { useRuns } from './Runs.hooks';
+import { useDiagnostics } from './Diagnostics.hooks';
+import { clientTelemetry } from '../../../src/client-telemetry';
 export { workspaceKey } from './chat-route';
 
 const empty: ChatSnapshot = { title: 'Alohak', messages: [], busy: false, dirty: false, phase: 'idle' };
@@ -67,6 +69,7 @@ export function useChat() {
   const working = useRef(false);
   const loadingNavigation = useRef(false);
   const selectedStorage = storage.find(item => item.id === storageId), selectedInference = inference.find(item => item.id === inferenceId);
+  const diagnostics = useDiagnostics(selectedStorage);
   function retain(handle = active.current) {
     const session = handle?.snapshot().sessionId;
     if (!handle || !session || !selectedStorage || !handle.snapshot().dirty) return;
@@ -86,6 +89,15 @@ export function useChat() {
   for (const item of [...(previews.catalog?.workspaces ?? []), ...chats.flatMap(chat => chat.workspace ? [chat.workspace] : []), ...(workspace ? [workspace] : [])]) workspaceOptions.set(workspaceKey(item), item);
   const workspaces = [...workspaceOptions.values()];
   const canCreate = Boolean(workspace) && !movedConversation && !previews.busy && Boolean(previews.catalog?.workspaces?.some(item => workspaceKey(item) === workspaceKey(workspace)));
+  const readiness = useRef<{ scope: string; finish: (failed?: boolean) => void } | undefined>(undefined);
+  useEffect(() => {
+    const scope = workspaceKey(workspace);
+    if (readiness.current?.scope !== scope) {
+      readiness.current?.finish(true);
+      readiness.current = workspace ? { scope, finish: clientTelemetry().start('client.new_conversation.ready') } : undefined;
+    }
+    if (canCreate && selectedInference && selectedStorage && !busy) readiness.current?.finish();
+  }, [workspace, canCreate, selectedInference, selectedStorage, busy]);
   function requireWorkspace(target = workspace) {
     if (!target || !previews.catalog?.workspaces?.some(item => workspaceKey(item) === workspaceKey(target))) throw Error('Load and select an authorized nugs workspace before creating or moving conversations.');
   }
@@ -109,6 +121,7 @@ export function useChat() {
   }
   async function connect() {
     if (working.current || active.current?.snapshot().busy) return;
+    const finishNavigation = clientTelemetry().start('client.navigation');
     const current = ++generation.current;
     let expectedURL = location.href;
     const params = new URL(expectedURL).searchParams;
@@ -157,8 +170,8 @@ export function useChat() {
         if (!reference) throw Error('This conversation is not available in the selected storage.');
         const restored = await api.restore(model, target, session, reference); if (current !== generation.current || location.href !== expectedURL) return; setChat(restored); setShowList(presentation !== 'phone');
       }
-    } catch (error) { if (current === generation.current) setError(error instanceof Error ? error.message : 'Connection failed.'); }
-    finally { if (current === generation.current) { loadingNavigation.current = false; setBusy(false); } }
+    } catch (error) { finishNavigation(true); if (current === generation.current) setError(error instanceof Error ? error.message : 'Connection failed.'); }
+    finally { finishNavigation(); if (current === generation.current) { loadingNavigation.current = false; setBusy(false); } }
   }
   const bootstrap = useEffectEvent(() => { void connect(); });
   const popstate = useEffectEvent(() => {
@@ -332,7 +345,7 @@ export function useChat() {
     });
   }
   const workspaceChats = [...canonical.values()].filter(item => inChatScope(route, item.workspace));
-  return { runs, section, chooseSection, reviewWorkflow, reviewChanges, workspaceCi, workflows, beads, panel, choosePanel, attachment, attach, sendAttachment, destinationSearch, setDestinationSearch, closeAttachment: () => setAttachment(undefined), changeAttachment: (patch: Partial<NonNullable<typeof attachment>>) => setAttachment(value => value ? { ...value, ...patch } : value),
+  return { diagnostics, runs, section, chooseSection, reviewWorkflow, reviewChanges, workspaceCi, workflows, beads, panel, choosePanel, attachment, attach, sendAttachment, destinationSearch, setDestinationSearch, closeAttachment: () => setAttachment(undefined), changeAttachment: (patch: Partial<NonNullable<typeof attachment>>) => setAttachment(value => value ? { ...value, ...patch } : value),
     draftBeads, removeDraftBead: (id: string) => setDraftBeads(value => value.filter(bead => bead.id !== id)), pickerOpen, pickerSearch, setPickerSearch, openPicker: () => setPickerOpen(true), closePicker: () => setPickerOpen(false), addPickedBeads: () => { setDraftBeads(value => [...new Map([...value, ...beads.selected].map(bead => [bead.id, bead])).values()]); setPickerOpen(false); }, workspaceChats,
     theme, previews: scopedPreviews, route, movedConversation, followConversation, workspace, workspaces, canCreate, chooseWorkspace, moveWorkspace, snapshot, presentation, inference, storage, inferenceId, storageId, selectedStorage, selectedInference, chats: workspaceChats.filter(item => item.label.toLowerCase().includes(search.trim().toLowerCase())), search, draftMode, busy: busy || snapshot.busy, error: error || snapshot.error, draft, showList,
     copiedCount: copied.reduce((count, item) => count + item.conversations, 0), importCopied,

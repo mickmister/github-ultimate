@@ -15,6 +15,7 @@ import { beadContext } from '../../../src/bead-context';
 import { WorkflowStatus } from './WorkflowStatus.view';
 import { WorkspaceCiStatus } from './WorkspaceCi.view';
 import { RunsView, RunsSettings } from './Runs.view';
+import { Diagnostics } from './Diagnostics.view';
 
 function Connections({ model: m }: { model: ChatModel }) {
   return <section className="chat-connections" aria-label="Connections"><h3>Connections</h3><div className="chat-controls">
@@ -24,6 +25,7 @@ function Connections({ model: m }: { model: ChatModel }) {
     <button disabled={m.busy || !m.selectedStorage} onClick={() => void m.list()}>Load conversations</button>
     <p>Agent performance traces are uploaded to telemetry/pi-agent/ in the selected S3 storage after each turn.</p>
     {m.snapshot.telemetry && <p role="status" title={m.snapshot.telemetry.key}>Agent telemetry: {m.snapshot.telemetry.state === 'saved' ? 'Saved to S3' : m.snapshot.telemetry.state === 'uploading' ? 'Uploading…' : 'Not uploaded. Update the extension/native host and check S3 upload access.'} · Trace {m.snapshot.telemetry.traceId}</p>}
+    <Diagnostics model={m.diagnostics} />
     {m.snapshot.reference && <label>Move conversation<select aria-label="Move conversation to workspace" value="" disabled={m.busy || m.snapshot.dirty || m.previews.busy} onChange={event => void m.moveWorkspace(event.target.value)}><option value="" disabled>Choose destination</option><option value="unassigned">Unassigned</option>{m.previews.catalog?.workspaces?.map(workspace => <option key={workspaceKey(workspace)} value={workspaceKey(workspace)}>{workspace.workspace} · {workspace.repository}</option>)}</select></label>}
   </div></section>;
 }

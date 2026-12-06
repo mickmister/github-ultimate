@@ -34,6 +34,7 @@ export interface PiWebRuntime {
   beads(workspace?: ChatWorkspace, connectionId?: string): import('./pi-beads').PiBeadsHandle | undefined;
   preferences(): Promise<import('../src/page-storage').HydratedPageStorage>;
   runs?(): Promise<import('./pi-runs-contract').PiRuns>;
+  uploadClientDiagnostics?(storage: PublicS3Connection, pageId: string, data: import('../src/pi-telemetry-protocol').PiTelemetryData): Promise<{ url: string; key: string; size: number; versionId?: string }>;
   connections(): Promise<{ inference: PublicInferenceConnection[]; storage: PublicS3Connection[] }>;
   storageId(storage: PublicS3Connection): string;
   list(storage: PublicS3Connection): Promise<ChatCatalog>;

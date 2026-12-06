@@ -41,6 +41,49 @@ tab-memory-only adapter have been superseded. The production source is
    URLs without this explicit mode follow the latest conversation, using their
    checkpoint reference only as a fallback if no catalog entry exists.
 
+## Client startup diagnostics
+
+Pi Web automatically starts a bounded, page-memory OpenTelemetry recorder before
+React hydration. No conversation or **Start collecting** action is needed.
+**Settings → Connections → Client diagnostics** shows buffered, active and dropped
+span counts, **Upload diagnostics to S3**, and **Clear diagnostics**. Clearing
+does not stop collection; reloading discards the page buffer and any retry snapshot.
+
+Capture includes browser navigation and available paint entries, hydration,
+runtime loading, inference/S3 connection discovery, preference restore, preview
+loading, conversation listing/restore, Beads initialization, workspace CI,
+workspace navigation and new-conversation readiness. Queue/request and overlapping
+source-preparation, agent/model and background-save spans distinguish waiting
+from agent work. Operation names are allowlisted; no prompts, script/tool payloads,
+credentials, raw URLs, workspace names or exception text enter these spans.
+
+Upload snapshots existing data while collection continues; there is no automatic
+client upload. A failed immutable snapshot is retained for explicit retry even if
+the rolling buffer advances. Uploads and background writes share one S3 transfer
+lane, preserving a native transfer slot for inference. Capture itself performs no
+network or storage work. The recorder holds at most 128 completed and 128 active
+spans, exports at most 128 children plus a page root, and reports omitted spans
+using `pi.dropped_spans`. Active spans are marked `pi.outcome=in_progress` in the
+snapshot, not represented as completed work. Input/output limits are 128/512 KiB.
+
+Update the extension/native host for the separate `s3ClientTelemetry` operation.
+Choose readable, upload-enabled storage with overwrites disabled. The host writes
+SNAPPY Parquet under
+`<prefix>telemetry/pi-client/<date>/<page-UUID>/<trace-ID>-<upload-UUID>.parquet`,
+with scope `pi-client-performance` and service `github-ultimate-pi-web-client`.
+After successful upload, the UI displays a copyable **S3 diagnostics URL**: a full
+HTTPS S3 endpoint/bucket/object URL, including `versionId` when the provider
+returns one. Backblaze requires a returned version; R2 uses the unique immutable
+key without a version parameter. No success URL is shown after failure.
+
+This is a private object locator, not a public or presigned download. It has no
+embedded credential or expiring signature. A later agent needs an authorized S3
+client and read permission for that endpoint, bucket, key and version; existing
+host reads still enforce original-document grants, revision and allowed prefix.
+The object remains available only while bucket lifecycle/version retention and
+access permit it. In-app Pi does not yet have a general diagnostics-URL reader;
+copying the URL does not grant it arbitrary S3 access.
+
 ## Pi tool performance telemetry
 
 Each explicit Send or Continue collects one OpenTelemetry trace and exports it as

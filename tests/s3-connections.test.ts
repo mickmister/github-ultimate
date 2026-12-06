@@ -7,6 +7,7 @@ import { CacheSettingsService } from '../src/cache-settings';
 import { WorkspaceCache } from '../src/workspace-cache';
 import { PiTelemetry } from '../hosted/pi-telemetry';
 import { parquetReadObjects } from 'hyparquet';
+import { ClientTelemetry } from '../src/client-telemetry';
 
 class MemoryStore implements S3ConnectionStore {
   records = new Map<string, S3ConnectionRecord>();
@@ -46,6 +47,24 @@ async function connect() {
   await broker.handle({ operation: 'grantOrigin', id: record.id, origin, subpath: '/storage/' });
   return record;
 }
+test('client diagnostics use a separate page scope and return a private exact-version S3 URL with readable Parquet', async () => {
+  const record = await connect(), telemetry = new ClientTelemetry('startup-build');
+  telemetry.start('client.runtime.load')();
+  const request = { operation: 's3ClientTelemetry', ...scope(record), pageId: telemetry.pageId, base64: btoa(JSON.stringify(telemetry.data())) };
+  const receipt = await broker.handleHosted(documentURL, request) as { url: string; key: string; versionId: string };
+  const expected = s3BucketURL(record); expected.pathname += receipt.key.split('/').map(encodeURIComponent).join('/'); expected.searchParams.set('versionId', 'v2');
+  expect(receipt.url).toBe(expected.href); expect(receipt.versionId).toBe('v2');
+  expect(receipt.key).toContain('/telemetry/pi-client/');
+  const read = await broker.handleHosted(documentURL, { operation: 's3Read', ...scope(record), key: receipt.key }) as S3Object;
+  const rows = await parquetReadObjects({ file: Uint8Array.from(atob(read.base64), c => c.charCodeAt(0)).buffer });
+  expect(rows.map(row => row.name)).toEqual(['client.page.batch', 'client.runtime.load']);
+  expect(rows[0].scope_name).toBe('pi-client-performance');
+  await expect(broker.handleHosted(documentURL, { ...request, pageId: crypto.randomUUID() })).rejects.toThrow('identity');
+  await expect(broker.handleHosted(documentURL, { operation: 's3PiTelemetry', ...scope(record), sessionId: telemetry.pageId, base64: request.base64 })).rejects.toThrow('host entry point');
+  await expect(broker.handleHosted(origin + '/sibling/', request)).rejects.toThrow('not approved');
+  hostAllowed = false; await expect(broker.handleHosted(documentURL, request)).rejects.toThrow('revoked');
+});
+
 test('Pi telemetry is bounded, append-only, session-bound and reauthorizes the original document', async () => {
   const record = await connect(), sessionId = crypto.randomUUID();
   const data = new PiTelemetry(sessionId, crypto.randomUUID()).data('success');

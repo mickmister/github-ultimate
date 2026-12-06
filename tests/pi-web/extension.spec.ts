@@ -81,6 +81,16 @@ test('packaged extension saves and restores real Pi chats through signed version
     expect(remote.requests[1].messages).toContainEqual({ role: 'assistant', content: 'Real Pi reply 1: Café 🌴' });
     expect(await page.content()).not.toMatch(/private-fixture-secret|private-s3-secret/);
     expect(new URL(page.url()).searchParams.get('checkpoint')).toContain('#versionId=');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Upload diagnostics to S3', exact: true }).click();
+    const diagnostics = page.getByRole('textbox', { name: 'S3 diagnostics URL', exact: true });
+    await expect(diagnostics).toBeVisible();
+    const locator = new URL(await diagnostics.inputValue());
+    expect(locator.hostname).toBe('s3.us-west-004.backblazeb2.com');
+    const key = decodeURIComponent(locator.pathname.slice('/chats/'.length));
+    expect(key).toContain('/telemetry/pi-client/');
+    expect(locator.searchParams.get('versionId')).toBe(remote.objects.get(key)!.version);
+    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
     await settings.getByRole('button', { name: `Revoke S3 grant https://agent.example${base}`, exact: true }).click();
     const before = remote.requests.length;
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Must not call inference'); await page.getByRole('button', { name: 'Send', exact: true }).click();

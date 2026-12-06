@@ -8,6 +8,7 @@ import { previewDirectory } from '../../src/preview-directory';
 import { beadsRuntime } from './beads-runtime';
 import { workflowFixture } from './workflow-fixture';
 import {genericWorkflowFixture} from './generic-workflow-fixture';
+import { parquetReadObjects } from 'hyparquet';
 const root = resolve('hosted-dist/pi-web');
 let server: Server, origin: string, base: string;
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
@@ -32,6 +33,60 @@ test.beforeAll(async () => {
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done)); origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 test.afterAll(async () => { if (server) await new Promise<void>(done => server.close(() => done())); });
+
+for (const [width, height] of [[390, 844], [844, 390], [768, 1024], [1024, 768], [1440, 900], [900, 1440]]) test(`${width}x${height}: client startup diagnostics collect before interaction and export a private exact S3 URL without a conversation`, async ({ page }) => {
+  const remote = remoteFixture(), fixture = await nativeFixture(page, `${origin}${base}`, remote);
+  try {
+    await page.setViewportSize({ width, height }); await page.goto(`${origin}${base}`);
+    await expect.poll(() => page.evaluate(() => window.piClientTelemetry?.data().resourceSpans[0].scopeSpans[0].spans.map(span => span.name))).toContain('client.connections.s3');
+    expect(remote.objects.size).toBe(0); expect(remote.requests).toHaveLength(0);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('button', { name: /Start collecting/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Upload diagnostics to S3', exact: true }).click();
+    const field = page.getByRole('textbox', { name: 'S3 diagnostics URL', exact: true }); await expect(field).toBeVisible();
+    const url = new URL(await field.inputValue()), key = decodeURIComponent(url.pathname.slice('/chats/'.length));
+    expect(url.hostname).toBe('s3.us-west-004.backblazeb2.com');
+    const object = remote.objects.get(key)!; expect(url.searchParams.get('versionId')).toBe(object.version);
+    const rows = await parquetReadObjects({ file: object.bytes!.buffer });
+    const names = rows.map(row => row.name);
+    expect(names).toEqual(expect.arrayContaining(['client.page.batch', 'client.page.initialize', 'client.runtime.load', 'client.connections.inference', 'client.connections.s3', 'client.preferences.restore']));
+    expect(JSON.stringify(rows, (_key, value) => typeof value === 'bigint' ? String(value) : value)).not.toMatch(/private-fixture-secret|private-s3-secret|private-key/);
+    expect(remote.requests).toHaveLength(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize({ width: height, height: width }); await expect(field).toHaveValue(url.href);
+    await page.getByRole('button', { name: 'Clear diagnostics', exact: true }).click(); await expect(field).toHaveCount(0);
+  } finally { fixture.dispose(); }
+});
+
+test('failed diagnostics retain startup data for retry, and a stalled upload leaves inference interactive', async ({ page }) => {
+  const remote = remoteFixture(), fixture = await nativeFixture(page, `${origin}${base}`, remote);
+  let release = () => {};
+  try {
+    await page.goto(fixture.url); await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click(); remote.setFailTelemetry(true);
+    await page.getByRole('button', { name: 'Upload diagnostics to S3', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Client diagnostics' })).toContainText('Diagnostics were not uploaded.');
+    await expect(page.getByRole('textbox', { name: 'S3 diagnostics URL' })).toHaveCount(0);
+    expect(await page.evaluate(() => window.piClientTelemetry!.snapshot().buffered)).toBeGreaterThan(0);
+    // A failed immutable snapshot must survive subsequent rolling-buffer eviction.
+    await page.evaluate(() => { for (let i = 0; i < 256; i++) window.piClientTelemetry!.start('client.transport.request')(); });
+    remote.setFailTelemetry(false);
+    const gate = new Promise<void>(resolve => { release = resolve; }); remote.setTelemetryPause(() => gate);
+    await page.getByRole('button', { name: 'Upload diagnostics to S3', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Uploading diagnostics…' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep the agent interactive');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 1');
+    expect(remote.requests).toHaveLength(1);
+    release(); await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'S3 diagnostics URL' })).toBeVisible();
+    const object = [...remote.objects].find(([key]) => key.includes('/telemetry/pi-client/'))![1];
+    const rows = await parquetReadObjects({ file: object.bytes!.buffer });
+    expect(rows.some(row => row.name === 'client.runtime.load')).toBe(true);
+    expect(JSON.stringify(rows, (_key, value) => typeof value === 'bigint' ? String(value) : value)).not.toContain('Keep the agent interactive');
+  } finally { release(); fixture.dispose(); }
+});
 
 test('generic workflow discovery, validation and durable review handle use real codemode/native brokers and survive reload without replay',async({page})=>{
   const host=genericWorkflowFixture(`${origin}${base}`),workspace=host.workspace;

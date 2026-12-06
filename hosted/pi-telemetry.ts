@@ -19,14 +19,16 @@ export class PiTelemetry {
   private dropped = 0;
   constructor(private sessionId: string, private branchId: string) {}
   async measure<T>(kind: 'tool' | 'capability' | 'phase', name: string, operation: (parent: string, failed: () => void) => Promise<T>, options: { parent?: string; callId?: string; signal?: AbortSignal } = {}): Promise<T> {
+    const clientPhase = kind === 'phase' ? ({ save: 'client.chat.save', sources: 'client.chat.sources', model: 'client.chat.model' } as const)[name as 'save' | 'sources' | 'model'] : undefined;
+    const finishClient = clientPhase && typeof window !== 'undefined' ? window.piClientTelemetry?.start(clientPhase) : undefined;
     const span: Span = { traceId: this.traceId, spanId: id(8), parentSpanId: options.parent ?? this.rootId, name: (kind === 'phase' ? `pi.chat.${name}` : `pi.agent.${kind}`) as Span['name'], kind: 1, startTimeUnixNano: nano(now()), endTimeUnixNano: '0', attributes: [attribute(kind === 'tool' ? 'gen_ai.tool.name' : kind === 'phase' ? 'pi.phase.name' : 'pi.capability.name', name), ...(options.callId ? [attribute('pi.tool.call_id', options.callId)] : [])], status: { code: 1 } };
     // Reserve on entry, so the parent survives truncation and parallel calls stay bounded.
     if (this.spans.length < maxPiTelemetrySpans) this.spans.push(span); else this.dropped++;
     let outcome = 'success';
-    const failed = () => { span.status.code = 2; outcome = options.signal?.aborted ? 'cancelled' : 'error'; };
+    const failed = () => { span.status.code = 2; finishClient?.(true); outcome = options.signal?.aborted ? 'cancelled' : 'error'; };
     try { return await operation(span.spanId, failed); }
     catch (error) { failed(); if (error instanceof Error && error.name === 'AbortError') outcome = 'cancelled'; throw error; }
-    finally { span.endTimeUnixNano = nano(now()); span.attributes.push(attribute('pi.outcome', outcome)); }
+    finally { finishClient?.(); span.endTimeUnixNano = nano(now()); span.attributes.push(attribute('pi.outcome', outcome)); }
   }
   data(outcome: 'success' | 'interrupted' | 'error'): PiTelemetryData {
     const end = nano(now());
