@@ -301,7 +301,7 @@ for (const destination of ['current', 'other', 'new']) test(`Beads context to ${
     const dialog = page.getByRole('dialog', { name: 'Attach Beads as context', exact: true });
     await expect(dialog.getByRole('combobox', { name: 'Conversation', exact: true })).toHaveValue('current');
     await expect(dialog.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
-    const objects = remote.objects.size; await dialog.getByRole('button', { name: 'Cancel', exact: true }).click(); expect(remote.objects.size).toBe(objects);
+    const checkpoints = remote.checkpoints().length; await dialog.getByRole('button', { name: 'Cancel', exact: true }).click(); expect(remote.checkpoints()).toHaveLength(checkpoints);
     await page.getByRole('button', { name: 'Attach as Context (2)', exact: true }).click();
     await dialog.getByRole('combobox', { name: 'Conversation', exact: true }).selectOption(destination === 'other' ? targetId : destination);
     await dialog.getByRole('textbox', { name: 'Context message', exact: true }).fill('Compare the selected tasks');
@@ -797,9 +797,9 @@ test('new is only a draft and the upstream-adapted sidebar shows one row per con
     await input.fill('Canonical first conversation'); await input.press('Enter'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
     const library = page.getByRole('navigation', { name: 'Saved conversations' });
     await expect(library.locator('li')).toHaveCount(1);
-    const firstTurnObjects = remote.objects.size;
+    const firstTurnObjects = remote.checkpoints().length;
     await input.fill('Second turn'); await input.press('Enter'); await expect(page.getByRole('log')).toContainText('Real Pi reply 2'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
-    await expect(library.locator('li')).toHaveCount(1); expect(remote.objects.size).toBeGreaterThan(firstTurnObjects);
+    await expect(library.locator('li')).toHaveCount(1); expect(remote.checkpoints().length).toBeGreaterThan(firstTurnObjects);
     const savedObjects = remote.checkpoints().length;
     await create.click(); await expect(library.locator('li')).toHaveCount(1); expect(remote.checkpoints()).toHaveLength(savedObjects);
     await library.getByRole('button', { name: /Canonical first conversation/ }).click();
@@ -811,6 +811,9 @@ test('new is only a draft and the upstream-adapted sidebar shows one row per con
 });
 test('two tabs reload and refresh the latest conversation while explicit checkpoint links stay pinned', async ({ browser }) => {
   const context = await browser.newContext(), remote = remoteFixture();
+  let release!: () => void;
+  const traces = new Promise<void>(resolve => { release = resolve; });
+  remote.setAgentTelemetryPause(() => traces);
   try {
     const left = await context.newPage(), right = await context.newPage();
     const a = await nativeFixture(left, `${origin}${base}`, remote), b = await nativeFixture(right, `${origin}${base}`, remote);
@@ -824,13 +827,17 @@ test('two tabs reload and refresh the latest conversation while explicit checkpo
     await right.goto(left.url()); await expect(right.getByRole('log')).toContainText('Real Pi reply 1');
     await right.getByRole('textbox', { name: 'Message', exact: true }).fill('Added in the other tab'); await right.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(right.getByRole('status')).toHaveText('Saved to S3');
-    const secondTurnObjects = remote.objects.size;
+    // Saved to S3 settles transcript persistence; the independent agent trace
+    // may still upload. Assert that navigation writes no conversation objects.
+    const secondTurnObjects = remote.checkpoints().length;
+    release();
+    await expect.poll(() => [...remote.objects.keys()].filter(key => key.includes('/telemetry/pi-agent/')).length).toBe(2);
     await left.reload(); await expect(left.getByRole('log')).toContainText('Added in the other tab'); await expect(left.getByRole('log')).toContainText('Real Pi reply 2');
-    expect(remote.requests).toHaveLength(2); expect(remote.objects.size).toBe(secondTurnObjects);
+    expect(remote.requests).toHaveLength(2); expect(remote.checkpoints()).toHaveLength(secondTurnObjects);
     const draft = left.getByRole('textbox', { name: 'Message', exact: true }); await draft.fill('Keep my unsent draft');
     await right.getByRole('textbox', { name: 'Message', exact: true }).fill('Third turn in other tab'); await right.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(right.getByRole('status')).toHaveText('Saved to S3');
-    const thirdTurnObjects = remote.objects.size;
+    const thirdTurnObjects = remote.checkpoints().length;
     await left.getByRole('button', { name: 'Refresh conversations', exact: true }).click();
     await expect(left.getByRole('log')).toContainText('Real Pi reply 3'); await expect(draft).toHaveValue('Keep my unsent draft');
     await left.goto(original.href); await expect(left.getByRole('log')).toContainText('Real Pi reply 1');
@@ -838,9 +845,9 @@ test('two tabs reload and refresh the latest conversation while explicit checkpo
     await left.reload(); await expect(left.getByRole('log')).toContainText('Real Pi reply 1'); await expect(left.getByRole('log')).not.toContainText('Real Pi reply 3');
     await left.getByRole('navigation', { name: 'Saved conversations' }).getByRole('button', { name: /Shared conversation/ }).click();
     await expect(left.getByRole('log')).toContainText('Real Pi reply 3'); expect(new URL(left.url()).searchParams.has('view')).toBe(false);
-    expect(remote.requests).toHaveLength(3); expect(remote.objects.size).toBe(thirdTurnObjects);
+    expect(remote.requests).toHaveLength(3); expect(remote.checkpoints()).toHaveLength(thirdTurnObjects);
     a.dispose(); b.dispose();
-  } finally { await context.close(); }
+  } finally { release(); await context.close(); }
 });
 test('build-pinned runtime bypasses stale unversioned code and the UI deduplicates repeated session rows', async ({ page }) => {
   const remote = remoteFixture(), fixture = await nativeFixture(page, `${origin}${base}`, remote);

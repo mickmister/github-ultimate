@@ -20,6 +20,7 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
   let failSaves = false, failTelemetry = false;
   let savePause: (() => Promise<void>) | undefined;
   let telemetryPause: (() => Promise<void>) | undefined;
+  let agentTelemetryPause: (() => Promise<void>) | undefined;
   const fetcher: typeof fetch = async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
     if (url.hostname === 'inference.example') {
@@ -49,6 +50,7 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
     if (request.method === 'PUT') {
       if (key.includes('/pi-sessions/')) await savePause?.();
       if (key.includes('/telemetry/pi-client/')) await telemetryPause?.();
+      if (key.includes('/telemetry/pi-agent/')) await agentTelemetryPause?.();
       if (failTelemetry && key.includes('/telemetry/')) return new Response('', { status: 503 });
       if (failSaves) return new Response('', { status: 503 });
       if (request.headers.has('If-None-Match') && !r2) return new Response('', { status: 501 });
@@ -74,7 +76,7 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
       if (!object?.bytes) throw Error('No Parquet trace was exported.');
       const rows = await parquetReadObjects({ file: object.bytes.buffer });
       return rows.map(row => ({ name: row.name, traceId: row.trace_id, spanId: row.span_id, parentSpanId: row.parent_span_id, startTimeUnixNano: String(row.start_time_ns), endTimeUnixNano: String(row.end_time_ns), status: { code: Number(row.status_code) }, attributes: JSON.parse(String(row.attributes_json)) }));
-    }, setTelemetryPause(value?: () => Promise<void>) { telemetryPause = value; }, setSavePause(value?: () => Promise<void>) { savePause = value; }, setFailSaves(value: boolean) { failSaves = value; }, setFailTelemetry(value: boolean) { failTelemetry = value; } };
+    }, setAgentTelemetryPause(value?: () => Promise<void>) { agentTelemetryPause = value; }, setTelemetryPause(value?: () => Promise<void>) { telemetryPause = value; }, setSavePause(value?: () => Promise<void>) { savePause = value; }, setFailSaves(value: boolean) { failSaves = value; }, setFailTelemetry(value: boolean) { failTelemetry = value; } };
 }
 export async function nativeFixture(page: Page, source: string, remote: ReturnType<typeof remoteFixture>, github?: MobileGitHub, location?: { endpoint: string; region: string }) {
   const previews = previewFixture(source);
