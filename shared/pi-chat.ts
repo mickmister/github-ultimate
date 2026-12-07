@@ -464,7 +464,7 @@ export class PiChat {
       // Workflow admission separately refreshes the durable cross-device journal.
       const actual = this.initialWorkspace ?? this.turnWorkspace;
       const expected = this.options.workspace?.();
-      if (this.options.workspace && (!expected || !actual || expected.repository.toLowerCase() !== actual.repository.toLowerCase() || expected.workspace !== actual.workspace)) throw Error('Conversation workspace changed or is not selected. Refresh and open its current workspace before continuing.');
+      if (this.options.workspace && (Boolean(expected) !== Boolean(actual) || expected && actual && (expected.repository.toLowerCase() !== actual.repository.toLowerCase() || expected.workspace !== actual.workspace))) throw Error('Conversation workspace changed or is not selected. Refresh and open its current workspace before continuing.');
       this.turnWorkspace = expected ?? actual;
       this.refreshJournal();
       // The initial load warms on chat open. Later turns stage a refreshed snapshot

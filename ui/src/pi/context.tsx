@@ -4,7 +4,7 @@ import type { PublicInferenceConnection } from '../../../src/inference-protocol'
 import type { PublicS3Connection } from '../../../src/s3-protocol';
 import { runtime } from './runtime';
 const empty: ChatSnapshot = { title: 'New conversation', messages: [], busy: false, dirty: false, phase: 'idle' };
-function useSessionModel() {
+function useSessionModel(resolveRuntime: () => PiChatRuntime | Promise<PiChatRuntime>) {
   const [api, setApi] = useState<PiChatRuntime>();
   const [inference, setInference] = useState<PublicInferenceConnection[]>([]), [storage, setStorage] = useState<PublicS3Connection[]>([]);
   const [modelId, selectModel] = useState(''), [storageId, selectStorage] = useState('');
@@ -13,7 +13,7 @@ function useSessionModel() {
   const opening = useRef(false), catalogRequest = useRef(0);
   const snapshot = useSyncExternalStore(handle?.subscribe ?? (() => () => {}), handle?.snapshot ?? (() => empty), () => empty);
   async function refresh() {
-    try { const host = runtime(); setApi(host); const connections = await host.connections(); setInference(connections.inference); setStorage(connections.storage); setError(''); }
+    try { const host = await resolveRuntime(); setApi(host); const connections = await host.connections(); setInference(connections.inference); setStorage(connections.storage); setError(''); }
     catch (cause) { setError(String(cause instanceof Error ? cause.message : cause)); }
   }
   useEffect(() => { void refresh(); }, []);
@@ -30,10 +30,14 @@ function useSessionModel() {
     return { api, i, s };
   }
   function leave() {
-    if (opening.current || handle?.snapshot().busy || handle?.snapshot().dirty || input) throw Error('Stop and save this conversation and clear its draft before switching. Retry save if needed.');
+    const current = handle?.snapshot();
+    // An unused Pi handle starts dirty because its initial checkpoint is new.
+    // It has no acknowledged turn/effect to protect and needs no storage write.
+    const unsavedWork = current?.dirty && (current.messages.length > 0 || !!current.reference || current.phase !== 'idle');
+    if (opening.current || current?.busy || unsavedWork || input) throw Error('Stop and save this conversation and clear its draft before switching. Retry save if needed.');
   }
   function select(kind: 'model' | 'storage', id: string) {
-    try { leave(); ++catalogRequest.current; setCatalog([]); setHandle(undefined); (kind === 'model' ? selectModel : selectStorage)(id); setError(''); } catch (cause) { setError(String(cause)); }
+    try { leave(); if (kind === 'storage' && id !== storageId) { ++catalogRequest.current; setCatalog([]); } setHandle(undefined); (kind === 'model' ? selectModel : selectStorage)(id); setError(''); } catch (cause) { setError(String(cause)); }
   }
   function fresh() { try { leave(); const { api, i, s } = pair(); setHandle(api.create(i, s)); setError(''); } catch (cause) { setError(String(cause)); } }
   async function open(row: SavedChat) {
@@ -59,5 +63,6 @@ function useSessionModel() {
   return { inference, storage, modelId, storageId, select, refresh, history, catalog, open, fresh, snapshot, handle, error, input, setInput, send };
 }
 const Context = createContext<ReturnType<typeof useSessionModel> | null>(null);
-export function SessionProvider({ children }: { children: React.ReactNode }) { return <Context value={useSessionModel()}>{children}</Context>; }
+/** Explicit injection is for controlled host tests, never a global fixture fallback. */
+export function SessionProvider({ children, resolveRuntime = runtime }: { children: React.ReactNode; resolveRuntime?: () => PiChatRuntime | Promise<PiChatRuntime> }) { return <Context value={useSessionModel(resolveRuntime)}>{children}</Context>; }
 export function useSession() { const value = use(Context); if (!value) throw Error('Missing SessionProvider'); return value; }

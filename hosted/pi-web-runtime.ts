@@ -48,7 +48,9 @@ const workspace = () => {
   const params = new URLSearchParams(location.search), repository = params.get('repository'), workspace = params.get('workspace');
   return repository && workspace ? { repository, workspace } : undefined;
 };
-export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRuntime {
+export function createPiWebRuntime(beads = new PiBeads(bridgeRequest), sessionBridge: PiBridge = bridge): PiWebRuntime {
+  // Explicit host injection keeps contract tests on the real browser adapter.
+  const bridge = sessionBridge;
   let sourceController: AbortController | undefined;
   const options = { workspace, beadsQuery: beads.query.bind(beads), prepareSources: async (selected: ChatWorkspace, signal: AbortSignal) => {
     sourceController?.abort();

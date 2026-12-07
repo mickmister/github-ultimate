@@ -25,28 +25,68 @@ directly, never a fabricated deployment URL or a second engine/backend.
    saved state and displays canonical tool calls/results. Use Pi Web for those
    capabilities. Do not interpret native tool rendering as execution support.
 
-On web, load through an existing approved Pi Web/extension host exposing protocol
-2 `piWebExtension`. A standalone Pages preview explicitly reports no host and
-retains rejected drafts; it never falls back to fixture networking. Browser
-credentials stay in the host. Other template capability/attachment demos remain
-marked as mocks; the real composer has no info icon.
+## Browser activation
+
+`pnpm --dir ui run web` and `pnpm --dir ui run export:web` first build the
+**existing full Pi Web browser adapter** and its workers into
+`ui/public/pi-runtime/`. The web platform module loads that local module before
+requesting connections. The extension relay does not inject `piWebExtension`.
+The generated runtime directory is ignored source output, copied by Expo into
+its static export. Root dependencies must also be frozen-installed because this
+build reuses root esbuild, the pinned Pi SDK and Pi Web worker builders. EAS
+binary builds remain isolated ui installs and do not run this web-only build.
+For direct `expo start`, first run `node ../scripts/build-ui-runtime.mjs` from ui.
+
+Open the served UI over HTTPS (localhost HTTP also works). In the existing
+extension connection settings, approve the actual UI origin/subpath for the
+selected inference and S3 connections, then reload saved connections in the UI.
+No new hosted deployment or native URL is required. Unapproved/disconnected hosts
+show empty connections or an actionable bridge error; drafts stay unsubmitted.
+Credentials stay in the host. Subpath exports use Expo's `EXPO_BASE_URL` for the
+runtime asset URL. Do not publish only the HTML without `pi-runtime/` assets.
+
+The real composer contains no mock attachment/model controls or info icon. Use
+Connections and models for the configured provider/model. Other template demos
+remain outside this composer. Untouched empty New conversations may be discarded
+without S3 writes; drafts, accepted turns and unsaved tool effects still prevent
+connection switching. History is storage-scoped and survives model-only selection.
 
 ## Qualification and remaining limitations
 
-Controlled tests exercise the real Pi engine with fixture inference/storage,
-including both adapter constructors, save failure/retry/restart and model/storage
-isolation. They are not live-provider/S3 or device evidence. Expo web/iOS/Android
-JS exports and a disconnected desktop/phone browser smoke passed. Native streaming
-uses existing Expo fetch plus a Response stream compatibility shim. Metro scopes
-the pinned Pi 1.5.2 SDK to its portable exports; `native/pi-model-helpers.js` is a
-small attributed upstream helper copy and must be revalidated on Pi upgrades.
+`pnpm --dir ui run test:session` uses the actual native runtime factory and
+`createPiWebRuntime` session adapter with controlled host services. Shared cases
+exercise `InferenceConnections.handleNative` / `handleHosted`, HTTP SSE through
+the pinned Pi machinery, 401 handling, cancel, failed checkpoint/retry/restart,
+connection isolation and no inference replay on save retry. A separate RN-style
+Response test exercises the stream shim and canonical unsupported-tool results
+through save/restore. Native intentionally has no executable workflow tools.
+Checkpoint parsing retains supported Pi response metadata and JSON tool details,
+usage and nested-call records, without deserializing executable capabilities.
+Old checkpoints remain readable with the same profile/version and S3 paths.
 
-No signed-device interaction, same-ID upgrade/keychain migration, native keyboard
-acceptance, live sign-in, provider/S3 or independent merged-candidate review was
-performed here. Full Pi Web build requires its separate `pi-web/client` install;
-the existing runtime browser bundle/portability check passed independently.
-Parallel keyboard/preview/gallery/EAS work must be qualified after integration.
-No paid build/release/OTA or credential provisioning was requested.
+Mounted React tests exercise SessionProvider plus the actual native textarea and
+submit components: rejected sends retain drafts; accepted sends clear once;
+empty New can switch model/storage/open history offline; model selection retains
+history; real unsaved work blocks switching. Native presentation primitives are
+explicit headless fixtures. `react-test-renderer` is pinned to React 19.2.3 and
+emits its upstream deprecation warning. This is not an installed-device test.
+
+The exported Chromium smoke loads the **built production browser runtime**, not
+a fabricated `piWebExtension` global, and uses explicit controlled extension-wire
+postMessage replies. It checks configured non-Opus selection, streamed response,
+save status, rejected draft retention and routes at desktop/phone widths. This
+qualifies the runtime loader and page-side extension transport, **not** a live
+installed extension's permission UI or live provider/S3. Existing root core and
+transport regressions remain separate tests, not mislabeled native UI tests.
+
+Native streaming uses existing Expo fetch plus a Response stream compatibility
+shim. Metro scopes pinned Pi 1.5.2 to portable exports; the attributed
+`native/pi-model-helpers.js` helper must be revalidated on Pi upgrades. No live
+sign-in/provider/S3 credentials, physical keyboard/OS Back/background interaction,
+signed same-ID upgrade/keychain migration, or independently integrated parallel
+candidate was tested. Tablet/landscape, split-screen and hardware keyboards still
+need device qualification. JS exports do not establish those capabilities.
+No paid build/release/OTA or credential provisioning was performed.
 
 ## Independent setup and required checks
 
@@ -60,8 +100,10 @@ was retained rather than introducing an unrelated Nix migration.
 From the repository root, run directly (failures must propagate):
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm --dir ui install --frozen-lockfile
 pnpm --dir ui run check
+pnpm --dir ui run test:session
 pnpm --dir ui run test:release
 CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:web
 CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:native
@@ -74,7 +116,7 @@ pnpm exec vitest run tests/mobile-eas.test.ts
 ```
 
 The browser script owns a foreground HTTP server with cleanup, serves the actual
-static export, exercises disconnected-host draft retention and all main routes at
+static export, exercises controlled connected-host chat, unselected draft retention and routes at
 1440×900 and 390×844. Every page error, console error, failed request and HTTP
 error fails the check; no React error filtering. Playwright's browser download is
 private HOME state, not a source artifact. Linux browser OS libraries may require
@@ -146,8 +188,8 @@ sidebar/Radix menus, shared Markdown, settings and capabilities. Deliberate edit
 - Isolated pnpm manifest/workspace/frozen lock replace Bun; pinned EAS/Playwright,
   explicit mdast/Node types and CSS declaration repair strict pnpm type resolution.
 - Same-identity dynamic app config, static web output and EAS release profiles.
-- Always use local fixture streaming, including a welcome fixture. Removed
-  provider hook/dependencies and the server API route, not replaced by a service.
+- Replaced initial fixture chat with the shared Pi session/host adapter API; no
+  provider credentials or server API route are introduced in the UI.
 - Removed fake personal Profile route, stack entry and links; neutral workspace
   label replaces Evan's account identity/email. Unrelated template controls stay.
 - Small disclosure component on mocked control groups, no repeated banners.

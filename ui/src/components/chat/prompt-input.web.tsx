@@ -1,5 +1,5 @@
-import { ArrowUp, Paperclip } from "lucide-react";
-import { Children, type ReactNode, isValidElement } from "react";
+import { ArrowUp } from "lucide-react";
+import { Children, type ReactNode, isValidElement, useRef } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -88,17 +88,7 @@ export function PromptInputBody({ children }: { children: ReactNode }) {
       {/* Textarea area */}
       {textarea}
       {/* Footer row: tools on left, submit on right */}
-      <View className="flex flex-row items-center justify-between px-3 pb-3">
-        <View className="flex flex-row items-center gap-1">
-          {/* Attachments button */}
-          <Pressable className="flex h-7 w-7 items-center justify-center rounded-lg border border-border/40 transition-colors hover:bg-accent">
-            <Paperclip size={14} className="text-muted-foreground" />
-          </Pressable>
-          {/* Model selector mock */}
-          <Pressable className="flex h-7 flex-row items-center gap-1.5 rounded-lg px-2 transition-colors hover:bg-accent">
-            <Text className="text-[12px] text-muted-foreground">Opus</Text>
-          </Pressable>
-        </View>
+      <View className="flex flex-row items-center justify-end px-3 pb-3">
         {submit}
       </View>
     </View>
@@ -117,9 +107,11 @@ export function PromptInputTextarea({
   maxLength?: number;
 }) {
   const { input, setInput, onSend } = useChatContext();
+  const inputRef = useRef<TextInput>(null);
 
   return (
     <TextInput
+      ref={inputRef}
       nativeID="composer"
       className="min-h-24 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground/35 outline-none"
       style={{ maxHeight: 200, resize: "none" } as any}
@@ -132,10 +124,12 @@ export function PromptInputTextarea({
       onKeyPress={(e) => {
         if (
           (e as any).nativeEvent.key === "Enter" &&
-          !(e as any).nativeEvent.shiftKey
+          !(e as any).nativeEvent.shiftKey &&
+          !(e as any).nativeEvent.isComposing &&
+          (e as any).nativeEvent.keyCode !== 229
         ) {
           e.preventDefault();
-          onSend();
+          if (onSend() === true) inputRef.current?.blur();
         }
       }}
     />

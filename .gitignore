@@ -13,3 +13,6 @@ pages-site/
 webapp/.tanstack/
 webapp/.output/
 webapp/.nitro/
+
+# Built browser host adapter, copied into Expo web exports.
+ui/public/pi-runtime/

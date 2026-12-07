@@ -43,7 +43,7 @@ function fixture(pageSize = 100, sameTimestamp = false, response?: (body: any, c
 async function persisted(chat: PiChat) { await vi.waitFor(() => expect(chat.snapshot()).toMatchObject({ dirty: false, saving: false })); }
 
 
-for (const [name, Chat] of [['native', PiChat], ['browser', BrowserChat]] as const) {
+for (const [name, Chat] of [['shared core', PiChat], ['browser core subclass', BrowserChat]] as const) {
  test(`${name}: same checkpoint survives failed save/retry/restart without resending`, async () => {
   const f = fixture(), objects = new ChatStorage(f.bridge, f.storage), chat = new Chat(objects, f.inference, f.bridge);
   f.setFailSave(true);

@@ -67,7 +67,8 @@ test('connected composer uses shared host API and fake Profile is absent', () =>
   const source = read('../src/app/index.tsx');
   assert.ok(source.includes('useSession()') && !source.includes('useMockChat'));
   const native = read('../src/pi/runtime.ts'), web = read('../src/pi/runtime.web.ts');
-  assert.ok(native.includes('shared/pi-chat') && native.includes('handleNative'));
+  assert.ok(native.includes('createNativeRuntime') && native.includes('handleNative'));
+  assert.ok(read('../src/pi/native-runtime.ts').includes('shared/pi-chat'));
   assert.ok(web.includes('piWebExtension') && !web.includes('mobile/pi'));
   assert.ok(!web.includes('useMockChat'));
   assert.ok(!source.includes('useAIChat') && !source.includes('@ai-sdk'));

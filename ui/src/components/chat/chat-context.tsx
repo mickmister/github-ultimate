@@ -7,7 +7,7 @@ export type ChatContextValue = {
   input: string;
   setInput: (value: string) => void;
   isGenerating: boolean;
-  onSend: () => void;
+  onSend: () => boolean | void;
   streamingStore: StreamingStore;
   error?: Error | null;
 };
