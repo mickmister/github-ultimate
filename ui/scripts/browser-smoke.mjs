@@ -29,8 +29,6 @@ try {
     page.on('response', response => { if (response.status() >= 400) errors.push(`HTTP ${response.status()}: ${response.url()}`); });
     const base = `http://127.0.0.1:${server.address().port}`;
     await page.goto(base, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Composer preview information' }).click();
-    await page.getByText('Messages stream local fixture responses.', { exact: false }).waitFor();
     const input = page.locator('textarea');
     await input.fill('Hello fixture');
     await input.press('Enter');

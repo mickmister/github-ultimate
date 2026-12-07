@@ -16,7 +16,6 @@ import {
 } from "@/components/chat";
 import { Icon } from "@/components/icon";
 import { MainHeader } from "@/components/main-header";
-import { MockInfo } from "@/components/mock-info";
 import * as Haptics from "expo-haptics";
 import { Link } from "expo-router";
 import { Plus } from "lucide-react-native";
@@ -176,7 +175,6 @@ export default function ChatScreen() {
               </PromptInputAction>
             </Link>
             <PromptInputBody>
-            <MockInfo group="Composer" detail="Messages stream local fixture responses. Attachments and model selection are presentation controls, not uploads or provider calls." />
               <PromptInputTextarea />
               <PromptInputSubmit />
             </PromptInputBody>
