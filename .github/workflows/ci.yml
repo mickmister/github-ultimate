@@ -59,6 +59,8 @@ jobs:
       - run: pnpm run pages:build
       - run: pnpm run playground:build
       - run: pnpm run storybook:build
+      - name: Stage root Storybook moving interactive preview
+        run: cp -R storybook-static hosted-dist/root-storybook
       - run: pnpm run pi-web:storybook:build
       - name: Package the existing Chrome build
         run: node scripts/package.mjs

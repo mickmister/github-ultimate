@@ -77,7 +77,7 @@ it('binds slots to manifest repositories and isolates invalid or ambiguous entri
 });
 it('reads config and branch context from the selected nugs workspace snapshot with verified Git blobs', async () => {
   const f = fixture(), result = await loadPreviewSlots(f.send, '');
-  expect(result).toMatchObject({ workspace, slots: [{ title: 'Pi Web Storybook', url: `https://mickmister.github.io/github-ultimate/pi-web-storybooks/${previewDirectory(branch)}/` }] });
+  expect(result).toMatchObject({ workspace, slots: [{ title: 'Pi Web Storybook', url: `https://mickmister.github.io/github-ultimate/pi-web-storybooks/${previewDirectory(branch)}/` }, { title: 'Screenshot summary' }] });
   expect(result.version).toBe(f.entries.get('documents/workspace-config.json')!.sha);
   expect(f.calls.filter(request => request.operation.startsWith('git')).every(request => 'repository' in request && request.repository === 'owner/storage')).toBe(true);
   const blob = f.blobs.get(result.version!)!; blob.content = Buffer.from('{}').toString('base64');
@@ -85,9 +85,9 @@ it('reads config and branch context from the selected nugs workspace snapshot wi
 });
 it('uses explicit workspace context without silent navigation fallback and handles missing config', async () => {
   const f = fixture(), query = new URLSearchParams({ connection: f.navigation.connectionId, repository: 'owner/storage', workspace });
-  expect((await loadPreviewSlots(f.send, query.toString())).slots).toHaveLength(1);
+  expect((await loadPreviewSlots(f.send, query.toString())).slots).toHaveLength(2);
   expect(f.calls.some(request => request.operation === 'loadNavigation')).toBe(false);
-  f.entries.delete('documents/workspace-config.json'); expect((await loadPreviewSlots(f.send, '')).slots).toHaveLength(0);
+  f.entries.delete('documents/workspace-config.json'); expect((await loadPreviewSlots(f.send, '')).slots).toHaveLength(1);
   await expect(loadPreviewSlots(f.send, '?workspace=other')).rejects.toThrow('Choose a nugs workspace');
 });
 it('resolves device-local authorization from the stable shared workspace URL', async () => {

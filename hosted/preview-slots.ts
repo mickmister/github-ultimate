@@ -31,7 +31,7 @@ export type WorkspaceConfig = z.infer<typeof workspaceConfigSchema>;
 export type PreviewContext = { repository: string; workspace: string; branch?: string };
 export type PreviewProvider = z.infer<typeof providerSchema>;
 export type PreviewSlot = { id: string; title: string; service: string; repository: string; url?: string; error?: string };
-export type PreviewCatalog = { workspace?: string; version?: string; slots: PreviewSlot[]; workspaces?: ChatWorkspace[]; navigation?: WorkspaceNavigation };
+export type PreviewCatalog = { workspace?: string; version?: string; slots: PreviewSlot[]; workspaces?: ChatWorkspace[]; navigation?: WorkspaceNavigation; screenshotRepository?: { repository: string; branch: string } };
 
 function webURL(value: string): URL {
   const url = new URL(value);
@@ -79,6 +79,23 @@ export function resolvePreviewSlots(config: WorkspaceConfig, manifest: Workspace
     });
   });
 }
+
+/** Repository-owned defaults inherited by every matching workspace. Explicit
+ * IDs (including disabled slots) win; other repository previews are untouched. */
+export function inheritRepositoryPreviews(config: WorkspaceConfig, manifest: WorkspaceManifest, store: string): WorkspaceConfig {
+  if (!(manifest.repositories ?? []).some(p => p.remotes?.some(r => githubRepository(r.url) === 'mickmister/github-ultimate'))) return config;
+  const repository = 'mickmister/github-ultimate';
+  const current = config.repositories.find(r => r.repository.toLowerCase() === repository);
+  if (current?.previewSlots.some(s => s.id === 'screenshot-summary')) return config;
+  const slot = { id: 'screenshot-summary', title: 'Screenshot summary', service: 'screenshot-summary', enabled: true, provider: { kind: 'url-template' as const, url: `https://mickmister.github.io/github-ultimate/previews/${previewDirectory('main')}/pi-web/screenshots/?repository=${encodeURIComponent(store)}&workspace={workspace}` } };
+  return { ...config, repositories: current ? config.repositories.map(r => r === current ? { ...r, previewSlots: [...r.previewSlots, slot] } : r) : [...config.repositories, { repository, previewSlots: [slot] }] };
+}
+export function screenshotRepository(manifest: WorkspaceManifest) {
+  const pointers = (manifest.repositories ?? []).filter(p => p.remotes?.some(r => githubRepository(r.url) === 'mickmister/github-ultimate'));
+  if (pointers.length !== 1 || !pointers[0].branch?.startsWith('refs/heads/')) return;
+  return { repository: 'mickmister/github-ultimate', branch: pointers[0].branch.slice('refs/heads/'.length) };
+}
+
 type Send = <T>(request: HostedRequest) => Promise<T>;
 export async function loadPreviewSlots(send: Send, search: string, defaultStore?: { connectionId: string; installationId: number; repository: string }): Promise<PreviewCatalog> {
   const params = new URLSearchParams(search), explicit = ['connection', 'repository', 'workspace'].some(key => params.has(key));
@@ -116,12 +133,15 @@ export async function loadPreviewSlots(send: Send, search: string, defaultStore?
   if (!workspace) throw Error('The selected nugs workspace is no longer available.');
   const { manifest, snapshot } = await reader.open(workspace);
   const entry = snapshot.tree.tree.find(item => item.path === 'documents/workspace-config.json');
-  if (!entry) return { workspace: navigation.workspace, slots: [], workspaces, navigation };
+  if (!entry) {
+    if (explicit) await send({ operation: 'saveNavigation', navigation });
+    return { workspace: navigation.workspace, slots: resolvePreviewSlots(inheritRepositoryPreviews({ schema_version: 1, repositories: [] }, manifest, navigation.repository), manifest), screenshotRepository: screenshotRepository(manifest), workspaces, navigation };
+  }
   if (entry.size === undefined || entry.size > 64 * 1024) throw Error('workspace-config.json exceeds 64 KiB.');
   const text = documentText(await reader.blob(entry));
   let config: WorkspaceConfig;
   try { config = workspaceConfigSchema.parse(JSON.parse(text)); }
   catch { throw Error('Invalid workspace-config.json. Check the schema and preview provider definitions.'); }
   if (explicit) await send({ operation: 'saveNavigation', navigation });
-  return { workspace: navigation.workspace, version: entry.sha, slots: resolvePreviewSlots(config, manifest), workspaces, navigation };
+  return { workspace: navigation.workspace, version: entry.sha, slots: resolvePreviewSlots(inheritRepositoryPreviews(config, manifest, navigation.repository), manifest), screenshotRepository: screenshotRepository(manifest), workspaces, navigation };
 }

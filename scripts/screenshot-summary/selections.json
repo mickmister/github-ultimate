@@ -1,0 +1,4 @@
+{
+  "root": { "directory": "storybook-static", "renderer": "@storybook/html-vite", "stories": ["corner-cases--minimal-form"] },
+  "pi-web": { "directory": "pi-web/client/storybook-static", "renderer": "@storybook/react-vite", "stories": ["pi-web-runs-browser--all-workspaces"] }
+}

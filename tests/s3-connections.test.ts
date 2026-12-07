@@ -100,7 +100,7 @@ test.each(['https://s3.us-west-004.backblazeb2.com', 'https://account.r2.cloudfl
   await expect(broker.handleHosted(documentURL, { operation: 's3PiTelemetry', ...scope(updated), sessionId, base64 })).rejects.toThrow('not enabled');
 });
 test('live polling returns typed missing only for opt-in 404 and rechecks publication without masking access failures', async () => {
-  expect(await broker.handleHosted(documentURL, { operation: 's3Capabilities' })).toEqual({ protocolVersion: 1, capabilities: ['s3AllowMissing'] });
+  expect(await broker.handleHosted(documentURL, { operation: 's3Capabilities' })).toEqual({ protocolVersion: 1, capabilities: ['s3AllowMissing', 's3ObjectBrowser'] });
   expect(await broker.handleHosted(documentURL, { operation: 's3Connections' })).toEqual([]);
   const record = await connect(), key = 'workspace-a/chunks/000001.json';
   const request = { operation: 's3Read', ...scope(record), key, allowMissing: true };

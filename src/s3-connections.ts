@@ -93,7 +93,7 @@ export class S3Connections {
       const approved = (await this.store.all()).filter(record => record.hostedGrants.some(grant => matchesGrant(grant, document)));
       // Public protocol information; data operations still require their own
       // original-document grant. S3-only readers need no GitHub connection.
-      if (request.operation === 's3Capabilities') return { protocolVersion: 1, capabilities: ['s3AllowMissing'] };
+      if (request.operation === 's3Capabilities') return { protocolVersion: 1, capabilities: ['s3AllowMissing', 's3ObjectBrowser'] };
       if (request.operation === 's3Connections') return approved.map(publicConnection);
       const record = approved.find(item => item.id === request.id);
       if (!record) throw new ConnectionError('S3 connection is not approved for the original document path.');

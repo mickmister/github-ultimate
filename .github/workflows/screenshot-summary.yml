@@ -1,0 +1,61 @@
+name: Private Storybook summaries
+on:
+  push:
+    branches: ['**', '!gh-pages']
+    paths: ['src/**', 'hosted/**', 'storybook/**', '.storybook/**', 'pi-web/**', 'scripts/**', 'package.json', 'pnpm-lock.yaml', '.github/workflows/screenshot-summary.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        storybook: [root, pi-web]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - if: matrix.storybook == 'pi-web'
+        run: pnpm run pi-web:install
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Build selected Storybook
+        env:
+          BOOK: ${{ matrix.storybook }}
+        run: |
+          if test "$BOOK" = root; then pnpm run storybook:build; else pnpm run pi-web:storybook:build; fi
+      - name: Prepare bounded capture identity and credential-free uploader bundle
+        env:
+          BOOK: ${{ matrix.storybook }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const e = process.env;
+          writeFileSync(`${e.RUNNER_TEMP}/identity.json`, JSON.stringify({repository:e.GITHUB_REPOSITORY,branch:e.GITHUB_REF_NAME,source:e.GITHUB_SHA,sourceTime:new Date(execFileSync('git',['show','-s','--format=%cI',e.GITHUB_SHA],{encoding:'utf8'}).trim()).toISOString(),runId:e.GITHUB_RUN_ID,runNumber:Number(e.GITHUB_RUN_NUMBER),attempt:Number(e.GITHUB_RUN_ATTEMPT),storybook:e.BOOK}));
+          NODE
+          pnpm exec esbuild scripts/screenshot-summary/publish.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/publish.mjs"
+      - name: Capture without storage credentials
+        id: capture
+        env:
+          BOOK: ${{ matrix.storybook }}
+        run: node scripts/screenshot-summary/capture.mjs "$BOOK" "$RUNNER_TEMP/captures" "$RUNNER_TEMP/identity.json"
+      - name: Verify private upload and readback, including partial/failed reports
+        if: always() && steps.capture.outcome != 'skipped'
+        env:
+          S3_CACHE_URL: ${{ secrets.S3_CACHE_URL }}
+          S3_CACHE_REGION: ${{ secrets.S3_CACHE_REGION }}
+          S3_CACHE_BUCKET: ${{ secrets.S3_CACHE_BUCKET }}
+          S3_CACHE_PREFIX: ${{ secrets.S3_CACHE_PREFIX }}
+          S3_CACHE_PATH_STYLE: ${{ secrets.S3_CACHE_PATH_STYLE }}
+          S3_CACHE_ACCESS_KEY_ID: ${{ secrets.S3_CACHE_ACCESS_KEY_ID }}
+          S3_CACHE_SECRET_ACCESS_KEY: ${{ secrets.S3_CACHE_SECRET_ACCESS_KEY }}
+          S3_CACHE_SESSION_TOKEN: ${{ secrets.S3_CACHE_SESSION_TOKEN }}
+        run: node "$RUNNER_TEMP/publish.mjs" "$RUNNER_TEMP/captures" "$RUNNER_TEMP/identity.json" 'https://mickmister.github.io/github-ultimate/previews/b-main-0d6e4079e36703eb/pi-web/screenshots/'
