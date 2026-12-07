@@ -9,7 +9,7 @@
 /* ─── Design Tokens ─── */
 
 :root {
-  
+
   @variant light {
     --app-background: oklch(0.985 0 0);
     --app-foreground: oklch(0.12 0 0);
