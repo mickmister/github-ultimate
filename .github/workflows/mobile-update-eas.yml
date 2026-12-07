@@ -13,7 +13,6 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.npmrc'
-      - 'scripts/eas-mobile.ts'
       - '.github/workflows/mobile-update-eas.yml'
   workflow_dispatch:
     inputs:
@@ -44,7 +43,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '22.23.0'
       - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint:ui
@@ -52,14 +51,19 @@ jobs:
       - run: pnpm exec vitest run tests/mobile-*.test.ts
       - name: Publish update to EAS
         env:
-          EAS_OPERATION: update
-          EAS_PLATFORM: ${{ inputs.platform || 'ios' }}
-          EAS_PROFILE: ${{ inputs.profile || 'preview' }}
-          EAS_MESSAGE: ${{ inputs.message }}
+          PLATFORM: ${{ inputs.platform || 'ios' }}
+          PROFILE: ${{ inputs.profile || 'preview' }}
+          MESSAGE: ${{ inputs.message }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
           EXPO_OWNER: ${{ secrets.EXPO_OWNER }}
           EXPO_PUBLIC_ALOHAK_URL: ${{ secrets.EXPO_PUBLIC_ALOHAK_URL }}
-          EAS_RESULT_PATH: ${{ runner.temp }}/eas-update.json
           EXPO_NO_TELEMETRY: '1'
-        run: node --experimental-strip-types scripts/eas-mobile.ts
+        shell: bash
+        run: |
+          source scripts/eas-release.sh
+          eas_output
+          eas_public_config mobile
+          status=0
+          pnpm --dir mobile exec eas update --platform "$PLATFORM" --channel "$PROFILE" --environment "$PROFILE" --message "${MESSAGE:-Alohak $GITHUB_SHA}" --non-interactive --json >"$eas_tmp/stdout" 2>"$eas_tmp/stderr" || status=$?
+          eas_result "$status" update

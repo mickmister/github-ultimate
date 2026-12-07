@@ -35,14 +35,18 @@ jobs:
       - run: pnpm --dir ui run check
       - name: Build on EAS and publish links
         env:
-          EAS_OPERATION: build
-          EAS_OUTPUT_LOGS: ${{ inputs.output_eas_build_to_logs }}
-          EAS_APP_TARGET: ui
-          EAS_PLATFORM: ${{ inputs.platform }}
-          EAS_PROFILE: ${{ inputs.profile }}
+          OUTPUT_EAS_BUILD_TO_LOGS: ${{ inputs.output_eas_build_to_logs }}
+          PLATFORM: ${{ inputs.platform }}
+          PROFILE: ${{ inputs.profile }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
           EXPO_OWNER: ${{ secrets.EXPO_OWNER }}
-          EAS_RESULT_PATH: ${{ runner.temp }}/ui-eas-build.json
           EXPO_NO_TELEMETRY: '1'
-        run: node --experimental-strip-types scripts/eas-mobile.ts
+        shell: bash
+        run: |
+          source scripts/eas-release.sh
+          eas_output
+          eas_public_config ui
+          status=0
+          pnpm --dir ui exec eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --wait --json --freeze-credentials >"$eas_tmp/stdout" 2>"$eas_tmp/stderr" || status=$?
+          eas_result "$status" build

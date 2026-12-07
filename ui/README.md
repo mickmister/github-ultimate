@@ -27,9 +27,9 @@ CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:web
 CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:native
 pnpm --dir ui exec playwright install chromium
 pnpm --dir ui run test:browser
-# Legacy helper and native fingerprint regressions use existing root setup:
+# Workflow command-path and native fingerprint regressions use root setup:
 pnpm install --frozen-lockfile
-pnpm exec vitest run tests/mobile-eas.test.ts
+pnpm exec vitest run tests/mobile-eas.test.ts tests/eas-workflows.test.ts
 ```
 
 The browser script owns a foreground HTTP server with cleanup, serves the actual
@@ -48,7 +48,8 @@ compilation, signing, installation, SwiftUI/device behavior or binary acceptance
 
 `.github/workflows/ui-build-eas.yml` is manual only, with ios/android/all and
 development/preview/production choices. It independently frozen-installs ui,
-typechecks, then calls the maintained helper with `EAS_APP_TARGET=ui`. This binary
+typechecks, then explicitly runs `pnpm --dir ui exec eas build` with the selected
+platform/profile and frozen credentials. This binary
 build workflow does not run tests, standalone JS exports or browser setup;
 the verification commands above are separate from requesting an EAS binary.
 No Actions artifacts or automatic submission are used.
@@ -56,7 +57,8 @@ The summary links source and Expo's build/install page, not a raw signed URL.
 Raw EAS stdout/stderr (including provisioned device details) is hidden on success
 and failure by default in both binary workflows. Only enable
 `output_eas_build_to_logs` when deliberately requesting raw diagnostic output.
-Existing-build inspection also omits raw errors/logs unless that input is enabled.
+The legacy mobile `inspect_build` input selects a separate read-only inspection
+job; use the Expo dashboard for detailed logs.
 Do not dispatch a paid build merely to verify source changes.
 
 Identity matches `mobile/`: iOS bundleIdentifier and Android package
@@ -65,7 +67,7 @@ Identity matches `mobile/`: iOS bundleIdentifier and Android package
 credentials. Existing repository secrets `EXPO_TOKEN`, `EXPO_PROJECT_ID`, and
 `EXPO_OWNER` are required for dispatch; never create a replacement Expo project
 or signing identity. Public EXPO_PROJECT_ID/EXPO_OWNER overrides reach both local
-Expo resolution and the uploaded eas.json base env via the helper; only public
+Expo resolution and the uploaded eas.json base env via the small shared shell utility; only public
 values are written and they are restored afterward. Local offline config can
 resolve the default project with no token; dispatch requires explicit secrets.
 No .env file is required. Never put EXPO_TOKEN in source or public Expo extras.
@@ -76,8 +78,7 @@ credentials; absent/incompatible existing credentials must fail rather than
 provision replacements. Existing credentials and matching team/account must be
 checked by an authorized release operator. Fingerprint runtime policy and the
 existing project update URL isolate the new native runtime; legacy automatic OTA
-continues targeting `mobile/`, not ui. The helper defaults to mobile, allowlists
-only mobile/ui, and forbids UI OTA releases. No store submission is configured.
+continues targeting `mobile/`, not ui. Each workflow names its app directory explicitly; there is no UI OTA command. No store submission is configured.
 
 A correctly signed same-ID upgrade **replaces** the installed app and cannot
 coexist with it. Identity alone does not establish compatibility of local data,

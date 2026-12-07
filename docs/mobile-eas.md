@@ -21,8 +21,9 @@ choices. GitHub App connections are always available in every build and update;
 there is no feature flag or dispatch option to disable them.
 
 The path filter covers `mobile/`, shared `src/` and `hosted/` services, native
-patches, root dependency manifests/lockfile, `.npmrc`, and the release helper and
-workflow. Shared services transitively import hosted workspace/review readers,
+patches, root dependency manifests/lockfile, `.npmrc`, and the update
+workflow (shared output-helper maintenance alone does not publish an OTA).
+Shared services transitively import hosted workspace/review readers,
 so the shared-directory filters are deliberately conservative: some browser-only
 edits also trigger an update rather than risk missing a shell dependency.
 Changes solely to `webapp/`, `pi-web/`, or documentation do not trigger an OTA.
@@ -35,27 +36,32 @@ an update does not rebuild the installed native runtime.
 
 The inherited EAS build profile sets `OPENLINT_SKIP_NATIVE_BUILD=1` only for the
 cloud build environment. OpenLint is a CI policy tool; its npm installer otherwise
-tries to compile a missing platform binary with Cargo on the EAS Mac. The GitHub
-release job still installs/runs OpenLint, native types and tests before uploading.
+tries to compile a missing platform binary with Cargo on the EAS Mac. The OTA
+job still runs OpenLint, native types and tests before publishing. Binary build
+jobs only frozen-install dependencies, typecheck and request EAS Build.
 This does not skip application dependency/native compilation. Profile edits remain
 part of the runtime fingerprint; check the actual build/update runtime after edits.
 
 To investigate an existing cloud build without starting another binary, dispatch
-`mobile-build-eas.yml` with `inspect_build=<build UUID>`. The authenticated helper
-prints compact build metadata and selected errors from Expo-owned logs in place;
-it does not publish raw diagnostic bundles or signed log URLs.
+`mobile-build-eas.yml` with `inspect_build=<build UUID>`. A separate inspection
+job runs `eas build:view --json` and prints only compact
+build status/install references. It neither builds nor downloads signed diagnostic
+logs. Use the authenticated Expo dashboard for detailed diagnostics.
 
 The workflow ref is the source being released. No automatic store submission
-is included. Build failure/publish failure fails the job; CLI diagnostics are
-not suppressed. Production builds are store-distribution artifacts, not store
+is included. Build failure/publish failure fails the job; raw CLI stdout and stderr are
+suppressed on success and failure by default, including provisioned devices.
+The false-default `output_eas_build_to_logs` binary workflow input explicitly
+opts into raw output; it may expose device details. OTA output remains private.
+Production builds are store-distribution artifacts, not store
 submissions. The existing push-triggered native compilation workflow remains
 credential-free and independent.
 
 ## One-time setup
 
 The app config defaults to Alohak project
-`c198f19d-590b-4362-85f8-9e48c34db45a`, slug `alohak`. The release helper
-requires explicit project/owner settings so dispatched builds and updates use
+`c198f19d-590b-4362-85f8-9e48c34db45a`, slug `alohak`. Release steps
+require explicit project/owner settings so dispatched builds and updates use
 the same project. Configure these repository settings:
 
 | Setting | Kind | Meaning |
@@ -71,7 +77,7 @@ choose an App, sign in, select an installation and grant each deployment access.
 Removing the old release metadata and fingerprint normalization changes the native
 runtime fingerprint; install a matching preview binary for this migration.
 
-The TypeScript release helper prints compact platform/update/group/runtime/source
+Workflow commands print compact platform/status/build/update/source
 references into the job summary and log. Raw EAS
 receipts remain ephemeral rather than being uploaded as Actions artifacts. Retain
 the compact references in the owning Bead/nugs release document; Expo owns the
@@ -105,12 +111,16 @@ public distribution. Development builds include
 `expo-dev-client`; preview produces an internally distributed app (Android APK),
 and production produces store builds. Expo usage/queue limits apply.
 
-The helper temporarily injects only public project/owner/entry/feature configuration
+The shared shell utility temporarily injects only public project/owner/entry configuration
 into `eas.json`'s inherited base profile before EAS uploads the worktree. This
 ensures EAS cloud workers receive the same values as the dispatch runner, even
 though GitHub secrets are not automatically present on EAS. It restores the
-file after command completion/failure. Do not configure contradictory project,
-owner, entry or feature values in EAS environments. The environment for each build and
+file on shell exit after command completion/failure. Raw stdout/stderr go to
+mode-private runner-temp files, removed on exit, never Actions artifacts.
+The EAS commands/options are explicit in each workflow; `scripts/eas-release.sh`
+only handles private output, public config and selected summary fields.
+Do not configure contradictory project,
+owner or entry values in EAS environments. The environment for each build and
 update is explicitly the selected profile name.
 
 ## Dispatch
@@ -177,7 +187,10 @@ and repository reads are enabled by the explicitly selected release flag.
 
 ## Verification scope
 
-Local checks cover dispatch-value validation, shell-free CLI argument handling,
+Local checks (`node --test tests/eas-workflows.test.mjs`, also run by root
+Vitest) exercise the actual workflow shell commands with a fake EAS process: both
+streams, success/failure/malformed JSON, verbose opt-in, exact exit status, literal
+message quoting, compact links and config restoration. They also cover
 required setup, credential-free uploaded config, profile/channel/environment
 alignment, Expo config/prebuild/export and fingerprint generation. CI compiles
 the resulting native sources. Actual EAS cloud build/publication, installation,
