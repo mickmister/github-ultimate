@@ -56,12 +56,12 @@ console.log(JSON.stringify({id:'${project}',group:'${project}',platform:'IOS',st
 `, { mode: 0o700 });
       const job = name === 'inspect' ? workflows['mobile-build'].jobs.inspect : workflows[name].jobs[name === 'mobile-update' ? 'update' : 'build'];
       const command = job.steps.at(-1).run;
-      for (const mode of ['success', 'fail', 'malformed']) for (const verbose of ['false', 'true']) for (const entry of ['', 'https://public.example/app']) {
+      for (const mode of ['success', 'fail', 'malformed']) for (const verbose of ['false', 'true']) for (const entry of ['', 'https://public.example/app']) for (const owner of ['example', 'release-owner_2']) {
         const summary = join(dir, 'summary');
         writeFileSync(summary, '');
         const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', command], { cwd: dir, encoding: 'utf8', env: {
           ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, RUNNER_TEMP: `${dir}/temp`, MODE: mode,
-          EXPO_TOKEN: 'not-a-real-token', EXPO_PROJECT_ID: project, EXPO_OWNER: 'example', EXPO_PUBLIC_ALOHAK_URL: entry,
+          EXPO_TOKEN: 'not-a-real-token', EXPO_PROJECT_ID: project, EXPO_OWNER: owner, EXPO_PUBLIC_ALOHAK_URL: entry,
           PLATFORM: 'ios', PROFILE: 'preview', MESSAGE: 'literal $(touch should-not-exist) "', BUILD_ID: project,
           OUTPUT_EAS_BUILD_TO_LOGS: verbose, GITHUB_SHA: 'abc123', GITHUB_STEP_SUMMARY: summary,
         }});
@@ -70,7 +70,12 @@ console.log(JSON.stringify({id:'${project}',group:'${project}',platform:'IOS',st
         assert.equal(output.includes('PRIVATE-DEVICE-UDID'), verbose === 'true');
         const publicSummary = readFileSync(summary, 'utf8');
         assert.doesNotMatch(publicSummary, /PRIVATE-DEVICE|signed.invalid|not-a-real-token/);
-        if (mode === 'success') assert.match(publicSummary, new RegExp(`/${name === 'mobile-update' ? 'updates' : 'builds'}/${project}`));
+        if (mode === 'success') {
+          const expected = name === 'mobile-update'
+            ? `https://expo.dev/accounts/${owner}/projects/alohak/updates/${project}`
+            : `https://expo.dev/builds/${project}`;
+          assert.deepEqual([...publicSummary.matchAll(/\]\((https:\/\/[^)]+)\)/g)].map(match => match[1]), [expected]);
+        }
         for (const app of ['mobile', 'ui']) assert.equal(readFileSync(join(dir, app, 'eas.json'), 'utf8'), read(`${app}/eas.json`));
         const args = JSON.parse(readFileSync(join(dir, 'args.json')));
         if (name === 'ui-build') assert.ok(args.includes('--freeze-credentials'));
@@ -78,7 +83,7 @@ console.log(JSON.stringify({id:'${project}',group:'${project}',platform:'IOS',st
         if (name !== 'inspect') {
           const config = JSON.parse(readFileSync(join(dir, 'uploaded.json')));
           assert.equal(config.build.base.env.EXPO_PROJECT_ID, project);
-          assert.equal(config.build.base.env.EXPO_OWNER, 'example');
+          assert.equal(config.build.base.env.EXPO_OWNER, owner);
           assert.equal(config.build.base.env.EXPO_PUBLIC_ALOHAK_URL ?? '', name === 'ui-build' ? '' : entry);
           assert.ok(!JSON.stringify(config).includes('not-a-real-token'));
         }

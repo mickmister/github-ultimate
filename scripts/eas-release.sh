@@ -45,9 +45,11 @@ const records = Array.isArray(receipt) ? receipt : [receipt];
 const kind = process.argv[3];
 // Never render arbitrary receipt text, signed URLs, device arrays or raw errors.
 const safe = value => typeof value === 'string' && /^[\w.-]{1,128}$/.test(value) ? value : 'unavailable';
+const owner = process.env.EXPO_OWNER ?? '';
+const project = /^[\w-]+$/.test(owner) ? `https://expo.dev/accounts/${owner}/projects/alohak` : 'https://expo.dev';
 const refs = records.filter(item => item && typeof item === 'object').map(item => {
   const id = safe(kind === 'update' ? item.group : item.id);
-  const link = id === 'unavailable' ? 'https://expo.dev' : `https://expo.dev/${kind === 'update' ? 'updates' : 'builds'}/${id}`;
+  const link = id === 'unavailable' ? 'https://expo.dev' : kind === 'update' ? `${project}/updates/${id}` : `https://expo.dev/builds/${id}`;
   return `- ${safe(item.platform)} · ${safe(item.status)} · [${kind === 'update' ? 'Update group' : 'Build / install'}](${link})`;
 });
 const summary = `## EAS ${kind}\n\nSource: ${safe(process.env.GITHUB_SHA)}\n\nPlatform: ${safe(process.env.PLATFORM)} · Profile/channel: ${safe(process.env.PROFILE)}\n\n${refs.join('\n')}\n`;
