@@ -3,6 +3,7 @@
     "name": "Alohak",
     "slug": "alohak",
     "version": "1.0.0",
+    "icon": "./assets/images/icon.png",
     "orientation": "portrait",
     "scheme": "alohak",
     "userInterfaceStyle": "automatic",
