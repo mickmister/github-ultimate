@@ -48,8 +48,10 @@ compilation, signing, installation, SwiftUI/device behavior or binary acceptance
 
 `.github/workflows/ui-build-eas.yml` is manual only, with ios/android/all and
 development/preview/production choices. It independently frozen-installs ui,
-runs config/type/export/browser checks, then calls the maintained helper with
-`EAS_APP_TARGET=ui`. No Actions artifacts or automatic submission are used.
+then calls the maintained helper with `EAS_APP_TARGET=ui`. This build-only
+workflow does not run tests, typechecks, standalone JS exports or browser setup;
+the verification commands above are separate from requesting an EAS binary.
+No Actions artifacts or automatic submission are used.
 The summary links source and Expo's build/install page, not a raw signed URL.
 Do not dispatch a paid build merely to verify source changes.
 

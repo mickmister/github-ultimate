@@ -47,12 +47,13 @@ test('offline public Expo config resolves default and overridden identity', () =
     assert.equal(config.web.output, 'static');
   }
 });
-test('manual UI workflow has isolated setup, fixed tools/checks, secrets and no publication extras', () => {
+test('manual UI workflow has isolated setup, fixed tools, secrets and build-only execution', () => {
   const workflow = read('../../.github/workflows/ui-build-eas.yml');
-  for (const value of ['workflow_dispatch:', 'options: [all, android, ios]', 'options: [development, preview, production]', "node-version: '22.23.0'", 'pnpm@12.18.0', 'pnpm --dir ui install --frozen-lockfile', 'EAS_APP_TARGET: ui', 'secrets.EXPO_TOKEN', 'secrets.EXPO_PROJECT_ID', 'secrets.EXPO_OWNER', 'run test:release', 'run check', 'run export:web', 'run export:native', 'run test:browser']) assert.ok(workflow.includes(value), value);
+  for (const value of ['workflow_dispatch:', 'options: [all, android, ios]', 'options: [development, preview, production]', "node-version: '22.23.0'", 'pnpm@12.18.0', 'pnpm --dir ui install --frozen-lockfile', 'EAS_APP_TARGET: ui', 'secrets.EXPO_TOKEN', 'secrets.EXPO_PROJECT_ID', 'secrets.EXPO_OWNER', 'node --experimental-strip-types scripts/eas-mobile.ts']) assert.ok(workflow.includes(value), value);
   assert.equal(JSON.parse(read('../package.json')).devDependencies['eas-cli'], '27.7.2');
   assert.equal(JSON.parse(read('../eas.json')).cli.version, '27.7.2');
   assert.ok(!/upload-artifact|auto-submit|project:init|credentials:|^  push:/m.test(workflow));
+  assert.ok(!/run (?:check|test:|export:)|playwright/.test(workflow));
   const ota = read('../../.github/workflows/mobile-update-eas.yml');
   assert.ok(ota.includes('  push:')); assert.ok(!ota.includes('EAS_APP_TARGET: ui'));
 });

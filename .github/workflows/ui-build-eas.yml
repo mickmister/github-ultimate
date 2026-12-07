@@ -28,13 +28,6 @@ jobs:
           node-version: '22.23.0'
       - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
       - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui exec eas --version
-      - run: pnpm --dir ui run check
-      - run: pnpm --dir ui run test:release
-      - run: pnpm --dir ui run export:web
-      - run: pnpm --dir ui run export:native
-      - run: pnpm --dir ui exec playwright install --with-deps chromium
-      - run: pnpm --dir ui run test:browser
       - name: Build on EAS and publish links
         env:
           EAS_OPERATION: build
