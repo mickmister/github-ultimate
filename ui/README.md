@@ -53,6 +53,10 @@ build workflow does not run tests, standalone JS exports or browser setup;
 the verification commands above are separate from requesting an EAS binary.
 No Actions artifacts or automatic submission are used.
 The summary links source and Expo's build/install page, not a raw signed URL.
+Raw EAS stdout/stderr (including provisioned device details) is hidden on success
+and failure by default in both binary workflows. Only enable
+`output_eas_build_to_logs` when deliberately requesting raw diagnostic output.
+Existing-build inspection also omits raw errors/logs unless that input is enabled.
 Do not dispatch a paid build merely to verify source changes.
 
 Identity matches `mobile/`: iOS bundleIdentifier and Android package

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { releasePlan, configuredBuildProfiles, appTarget, inspectBuildArgs } from '../../scripts/eas-mobile.ts';
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const env = { EAS_OPERATION: 'build', EAS_PLATFORM: 'ios', EAS_PROFILE: 'preview', EXPO_TOKEN: 'fixture-not-a-token', EXPO_PROJECT_ID: '11111111-2222-3333-4444-555555555555', EXPO_OWNER: 'example' };
@@ -66,4 +68,31 @@ test('fixture cannot call a provider and fake Profile is absent', () => {
   assert.ok(source.includes('const chat = useMockChat()'));
   assert.ok(!source.includes('useAIChat') && !source.includes('@ai-sdk'));
   for (const path of ['../src/components/sidebar.web.tsx', '../src/components/drawer-content.tsx', '../src/app/(settings)/settings.tsx']) assert.ok(!/Evan Bacon|developer@expo.dev|\bProfile\b/.test(read(path)));
+});
+
+test('EAS subprocess output is private on success, failure, malformed receipts and inspection unless explicitly enabled', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eas-output-'));
+  try {
+    for (const name of ['scripts', 'mobile', 'bin']) mkdirSync(join(dir, name));
+    writeFileSync(join(dir, 'scripts/eas-mobile.ts'), read('../../scripts/eas-mobile.ts'));
+    const original = JSON.stringify({ build: { base: { env: {} } } });
+    writeFileSync(join(dir, 'mobile/eas.json'), original);
+    writeFileSync(join(dir, 'bin/pnpm'), `#!${process.execPath}
+const id = '11111111-2222-3333-4444-555555555555';
+console.error('PRIVATE-DEVICE-UDID stderr');
+if (process.env.FAKE_MODE === 'fail') { console.log('PRIVATE-DEVICE-UDID stdout'); process.exit(1); }
+if (process.env.FAKE_MODE === 'malformed') { console.log('PRIVATE-DEVICE-UDID invalid json'); process.exit(0); }
+console.log(JSON.stringify({id, platform:'IOS', status:'FINISHED', devices:['PRIVATE-DEVICE-UDID'], error:'PRIVATE-DEVICE-UDID', logFiles:['https://must-not-fetch.invalid/']}));
+`, { mode: 0o700 });
+    for (const mode of ['success', 'fail', 'malformed', 'inspect', 'verbose']) {
+      const result = spawnSync(process.execPath, ['--experimental-strip-types', join(dir, 'scripts/eas-mobile.ts')], {
+        encoding: 'utf8', env: { ...process.env, ...env, EAS_APP_TARGET: 'mobile', EAS_OUTPUT_LOGS: mode === 'verbose' ? 'true' : 'false', EAS_INSPECT_BUILD: mode === 'inspect' ? env.EXPO_PROJECT_ID : '', FAKE_MODE: mode, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, EAS_RESULT_PATH: '', GITHUB_STEP_SUMMARY: '' },
+      });
+      const output = result.stdout + result.stderr;
+      assert.equal(result.status, ['fail', 'malformed'].includes(mode) ? 1 : 0, output);
+      assert.equal(output.includes('PRIVATE-DEVICE-UDID'), mode === 'verbose', mode);
+      if (mode === 'success') assert.ok(output.includes('/builds/11111111-2222-3333-4444-555555555555'));
+      assert.equal(readFileSync(join(dir, 'mobile/eas.json'), 'utf8'), original);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

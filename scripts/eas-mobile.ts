@@ -51,12 +51,27 @@ export function inspectBuildArgs(id: string) {
   return ['build:view', id, '--json'];
 }
 
+// EAS can print provisioning/device details on either stream, even on failure.
+// Keep raw output opt-in; only the allowlisted release summary is public by default.
+function showRawOutput(result: { stdout?: string | null; stderr?: string | null }) {
+  if (process.env.EAS_OUTPUT_LOGS !== 'true') return;
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+}
+
+function parseReceipt(text: string) {
+  try { return JSON.parse(text); }
+  catch { throw new Error('Could not parse the EAS result. Check the Expo dashboard for details.'); }
+}
+
 async function inspectBuild(id: string) {
-  const result = spawnSync('pnpm', ['--dir', appTarget(process.env), 'exec', 'eas', ...inspectBuildArgs(id)], { cwd: new URL('..', import.meta.url), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
-  if (result.error) throw result.error;
+  const result = spawnSync('pnpm', ['--dir', appTarget(process.env), 'exec', 'eas', ...inspectBuildArgs(id)], { cwd: new URL('..', import.meta.url), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  showRawOutput(result);
+  if (result.error) throw new Error('Could not run the EAS CLI. Check the Expo dashboard for details.');
   if (result.status !== 0) throw new Error('Could not inspect the existing EAS build.');
-  const build = JSON.parse(result.stdout);
-  console.log(JSON.stringify({ id: build.id, status: build.status, error: build.error, runtimeVersion: build.runtime?.version ?? build.runtimeVersion, fingerprint: build.fingerprint?.hash, source: build.gitCommitHash, app: build.app?.slug, owner: build.app?.ownerAccount?.name, buildNumber: build.appBuildVersion, installPage: `https://expo.dev/builds/${build.id}` }));
+  const build = parseReceipt(result.stdout);
+  console.log(JSON.stringify({ id: build.id, status: build.status, runtimeVersion: build.runtime?.version ?? build.runtimeVersion, fingerprint: build.fingerprint?.hash, source: build.gitCommitHash, app: build.app?.slug, owner: build.app?.ownerAccount?.name, buildNumber: build.appBuildVersion, installPage: `https://expo.dev/builds/${build.id}` }));
+  if (process.env.EAS_OUTPUT_LOGS !== 'true') return;
   // Inspect Expo-owned logs in place; never publish raw bundles or signed log URLs.
   for (const url of build.logFiles ?? []) {
     const parsed = new URL(url);
@@ -83,12 +98,13 @@ async function main() {
   try {
     const result = spawnSync('pnpm', ['--dir', plan.target, 'exec', 'eas', ...plan.args], {
       cwd: new URL('..', import.meta.url), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, ...plan.publicEnv }, stdio: ['ignore', 'pipe', 'inherit'],
+      env: { ...process.env, ...plan.publicEnv }, stdio: ['ignore', 'pipe', 'pipe'],
     });
-    if (process.env.EAS_RESULT_PATH && result.stdout) writeFileSync(process.env.EAS_RESULT_PATH, result.stdout);
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`EAS ${plan.operation} failed (exit ${result.status ?? 'unknown'}). See CLI diagnostics above.`);
-    const receipt = JSON.parse(result.stdout);
+    showRawOutput(result);
+    if (process.env.EAS_RESULT_PATH && result.stdout) writeFileSync(process.env.EAS_RESULT_PATH, result.stdout, { mode: 0o600 });
+    if (result.error) throw new Error('Could not run the EAS CLI. Check the Expo dashboard for details.');
+    if (result.status !== 0) throw new Error(`EAS ${plan.operation} failed (exit ${result.status ?? 'unknown'}). Check the Expo dashboard for details; raw EAS output is hidden by default.`);
+    const receipt = parseReceipt(result.stdout);
     const project = `https://expo.dev/accounts/${plan.publicEnv.EXPO_OWNER}/projects/alohak`;
     const records: { id?: string; platform?: string; group?: string; runtimeVersion?: string; runtime?: { version?: string }; gitCommitHash?: string }[] = Array.isArray(receipt) ? receipt : [receipt];
     const links = plan.operation === 'build'
