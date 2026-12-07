@@ -56,3 +56,20 @@ test('legacy publication retains its Actions deployer without imposing the UI mi
   expect(deploy.run).toContain('node scripts/deploy-pages-branch.mjs');
   expect(deploy.run).toContain('exit 1');
 });
+
+
+test('UI prerequisite fails before dependency setup and reports blocked delivery without preview links', async () => {
+  const workflow = parse(await readFile('.github/workflows/ui-preview.yml', 'utf8'));
+  const steps = workflow.jobs.preview.steps;
+  const preflight = steps.find((step: { id?: string }) => step.id === 'preflight');
+  expect(preflight.run).toBe('node scripts/deploy-pages-branch.mjs --check');
+  expect(steps.indexOf(preflight)).toBeLessThan(steps.findIndex((step: { run?: string }) => step.run === 'pnpm --dir ui install --frozen-lockfile'));
+  const blocked = steps.find((step: { name?: string }) => step.name === 'Explain blocked preview delivery');
+  expect(blocked.if).toBe("failure() && steps.preflight.outcome == 'failure'");
+  expect(blocked.env.SOURCE_URL).toContain('/commit/${{ github.sha }}');
+  expect(blocked.env.BUILD_URL).toContain('/attempts/${{ github.run_attempt }}');
+  expect(blocked.run).toContain('NOT deployed');
+  expect(blocked.run).toContain('No shared gh-pages write');
+  expect(blocked.run).not.toContain('previews/');
+  expect(blocked.run).toContain('GITHUB_STEP_SUMMARY');
+});

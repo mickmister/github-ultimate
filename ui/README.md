@@ -254,3 +254,36 @@ lock change was needed. Both EAS binary workflows and `cli/eas-mobile.ts` remain
 unchanged; no release, workflow dispatch, settings mutation or publication occurred.
 These are local implementation observations, not independent qualification or
 live acceptance. The full legacy browser matrix was not run.
+
+### Cycle-4 prerequisite diagnostics and verification
+
+The Expo lane now performs the existing read-only Pages prerequisite check after
+pinned Node setup but **before** dependency installation, export or publication.
+A failed check leaves the job failed and writes an explicit **NOT deployed**
+summary with exact source and run/attempt links, not a fabricated browser URL.
+The diagnostic directs an authorized operator to inspect the actual API error,
+branch source, token permissions and environment access. It does not switch Pages
+settings, bypass preflight, or alter the legacy delivery path. A regression parses
+the workflow and checks ordering, failure-only reporting and source/build links.
+
+In this cycle `gh api repos/mickmister/github-ultimate/pages` again could not
+authenticate because GH_TOKEN was unavailable. Pinned workspace-nuggets listing
+also returned a host execution error. No settings change, slot registration,
+publication or workflow dispatch was attempted. Therefore live UI and legacy
+publication/readback, authoritative slot registration and physical iOS/Android
+keyboard checks remain pending external qualification. Source diagnostics do not
+resolve that delivery prerequisite. The tester's prior required-check recording
+failure is a host-tool follow-up; this implementer cannot grant tester approval
+or substitute exploratory evidence for the tester's required protocol.
+
+Actually passed with supplied Node 22.23.4/pnpm 12.18.0: isolated frozen UI install,
+UI typecheck, 8 release tests, real hashed nested-base static web export, private-HOME
+Chromium install and strict browser smoke at 1440×900 and 390×844 (accepted
+Enter/Send blur with content/streaming, rejected draft/focus retention,
+newline/simulated IME, all 10 exported routes and refresh), iOS/Android JS exports,
+root frozen install with scripts disabled, 29 focused ui-preview,
+ui-preview-delivery, pages-deploy and mobile-eas tests, and `git diff --check`.
+No native binary or device acceptance is inferred. The full legacy browser matrix
+and remote Pages capacity were not exercised. No Nix files or locks exist in this
+repository; existing pinned Node/pnpm workflow conventions and independent frozen
+locks remain unchanged. Both binary EAS workflows and EAS helpers remain untouched.

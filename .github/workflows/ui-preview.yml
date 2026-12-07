@@ -26,6 +26,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.23.0'
+      - name: Require artifact-free Pages branch source before building or publishing
+        id: preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deploy-pages-branch.mjs --check
+      - name: Explain blocked preview delivery
+        if: failure() && steps.preflight.outcome == 'failure'
+        env:
+          SOURCE_URL: https://github.com/${{ github.repository }}/commit/${{ github.sha }}
+          BUILD_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          {
+            echo '### Expo UI preview — NOT deployed'
+            echo 'Pages preflight failed. No shared gh-pages write or UI deployment was attempted.'
+            echo 'An authorized operator must verify Pages is set to Deploy from a branch: gh-pages / (root), token Pages permissions, and github-pages environment access. See the preflight log for the actual API/configuration error.'
+            printf '[Exact source](%s) · [Failed build attempt](%s)\n' "$SOURCE_URL" "$BUILD_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui run check
@@ -33,10 +50,6 @@ jobs:
       - run: node scripts/build-ui-preview.mjs
       - run: pnpm --dir ui exec playwright install --with-deps chromium
       - run: pnpm --dir ui run test:browser
-      - name: Require artifact-free Pages branch source before publication
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/deploy-pages-branch.mjs --check
       - name: Reconcile only the UI slot into shared gh-pages
         id: publish
         env:
