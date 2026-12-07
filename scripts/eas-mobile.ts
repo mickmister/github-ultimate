@@ -2,8 +2,15 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+export function appTarget(env: Record<string, string | undefined>) {
+  const target = env.EAS_APP_TARGET ?? 'mobile';
+  if (target !== 'mobile' && target !== 'ui') throw new Error('Choose mobile or ui app target.');
+  return target;
+}
+
 /** Explicit, allowlisted dispatch values; user text is never shell source. */
 export function releasePlan(env: Record<string, string | undefined>) {
+  const target = appTarget(env);
   const operation = env.EAS_OPERATION;
   const platform = env.EAS_PLATFORM;
   const profile = env.EAS_PROFILE;
@@ -20,14 +27,15 @@ export function releasePlan(env: Record<string, string | undefined>) {
   }
   const message = env.EAS_MESSAGE || `Alohak ${env.GITHUB_SHA || 'manual release'}`;
   if (message.length > 1000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(message)) throw new Error('Update message must be at most 1000 characters without control codes.');
+  if (target === 'ui' && operation !== 'build') throw new Error('UI releases are binary builds only; legacy OTA remains mobile.');
   const args = operation === 'build'
     ? ['build', '--platform', platform, '--profile', profile, '--non-interactive', '--wait', '--json']
     : ['update', '--platform', platform, '--channel', profile, '--environment', profile, '--message', message, '--non-interactive', '--json'];
   return {
-    operation, platform, profile, args,
+    target, operation, platform, profile, args: target === 'ui' ? [...args, '--freeze-credentials'] : args,
     // These are PUBLIC configuration, also uploaded in eas.json so the remote
     // build resolves the SAME project/entry as the dispatch runner. No tokens.
-    publicEnv: { EXPO_PROJECT_ID: env.EXPO_PROJECT_ID!, EXPO_OWNER: env.EXPO_OWNER!, EXPO_PUBLIC_ALOHAK_URL: entry },
+    publicEnv: { EXPO_PROJECT_ID: env.EXPO_PROJECT_ID!, EXPO_OWNER: env.EXPO_OWNER!, ...(target === 'mobile' ? { EXPO_PUBLIC_ALOHAK_URL: entry } : {}) },
   };
 }
 
@@ -44,7 +52,7 @@ export function inspectBuildArgs(id: string) {
 }
 
 async function inspectBuild(id: string) {
-  const result = spawnSync('pnpm', ['--dir', 'mobile', 'exec', 'eas', ...inspectBuildArgs(id)], { cwd: new URL('..', import.meta.url), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
+  const result = spawnSync('pnpm', ['--dir', appTarget(process.env), 'exec', 'eas', ...inspectBuildArgs(id)], { cwd: new URL('..', import.meta.url), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('Could not inspect the existing EAS build.');
   const build = JSON.parse(result.stdout);
@@ -67,13 +75,13 @@ async function main() {
   if (process.env.EAS_INSPECT_BUILD) { await inspectBuild(process.env.EAS_INSPECT_BUILD); return; }
   const plan = releasePlan(process.env);
   if (process.argv.includes('--check')) { console.log(`EAS ${plan.operation}: ${plan.platform}, ${plan.profile}; required settings present.`); return; }
-  const path = new URL('../mobile/eas.json', import.meta.url);
+  const path = new URL(`../${plan.target}/eas.json`, import.meta.url);
   const original = readFileSync(path, 'utf8');
   // EAS uploads the worktree, including this public config diff. Restore it on
   // success/failure so local invocations cannot leave release config changes.
   writeFileSync(path, JSON.stringify(configuredBuildProfiles(JSON.parse(original), plan), null, 2) + '\n');
   try {
-    const result = spawnSync('pnpm', ['--dir', 'mobile', 'exec', 'eas', ...plan.args], {
+    const result = spawnSync('pnpm', ['--dir', plan.target, 'exec', 'eas', ...plan.args], {
       cwd: new URL('..', import.meta.url), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, ...plan.publicEnv }, stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -84,12 +92,13 @@ async function main() {
     const project = `https://expo.dev/accounts/${plan.publicEnv.EXPO_OWNER}/projects/alohak`;
     const records: { id?: string; platform?: string; group?: string; runtimeVersion?: string; runtime?: { version?: string }; gitCommitHash?: string }[] = Array.isArray(receipt) ? receipt : [receipt];
     const links = plan.operation === 'build'
-      ? records.filter(item => typeof item.id === 'string' && /^[\w-]+$/.test(item.id)).map(item => `[${item.platform ?? 'Build'}](${project}/builds/${item.id})`)
+      ? records.filter(item => typeof item.id === 'string' && /^[\w-]+$/.test(item.id)).map(item => `[${item.platform ?? 'Build'} build / install](${project}/builds/${item.id})`)
       : records.filter(item => typeof item.group === 'string' && /^[\w-]+$/.test(item.group)).map(item => `[Update group](${project}/updates/${item.group})`);
     const references = records.map(item => ({ platform: item.platform, id: item.id, group: item.group, runtimeVersion: item.runtimeVersion ?? item.runtime?.version, source: item.gitCommitHash ?? process.env.GITHUB_SHA }));
     // Compact public release references are enough to verify the Expo publication.
     // Raw receipts stay ephemeral; agent workflows do not upload Actions artifacts.
-    const summary = `## EAS ${plan.operation}\n\nSource: \`${process.env.GITHUB_SHA ?? 'local'}\`\n\nPlatform: ${plan.platform} · Profile/channel: ${plan.profile}\n\n${[...new Set(links)].join(' · ') || `[Expo project](${project})`}\n\nRelease references: ${JSON.stringify(references)}\n`;
+    const source = process.env.GITHUB_REPOSITORY && process.env.GITHUB_SHA ? `[${process.env.GITHUB_SHA}](https://github.com/${process.env.GITHUB_REPOSITORY}/commit/${process.env.GITHUB_SHA})` : `\`${process.env.GITHUB_SHA ?? 'local'}\``;
+    const summary = `## EAS ${plan.operation}\n\nSource: ${source}\n\nPlatform: ${plan.platform} · Profile/channel: ${plan.profile}\n\n${[...new Set(links)].join(' · ') || `[Expo project](${project})`}\n\nRelease references: ${JSON.stringify(references)}\n`;
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
     console.log(summary);
   } finally { writeFileSync(path, original); }
