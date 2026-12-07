@@ -287,3 +287,33 @@ No native binary or device acceptance is inferred. The full legacy browser matri
 and remote Pages capacity were not exercised. No Nix files or locks exist in this
 repository; existing pinned Node/pnpm workflow conventions and independent frozen
 locks remain unchanged. Both binary EAS workflows and EAS helpers remain untouched.
+
+### Cycle-5 requalification / delivery handoff
+
+No application or publication behavior was changed in this revision: the remaining
+review finding is an external delivery prerequisite, not a locally reproduced
+composer defect. This implementer has neither publication authority nor a GitHub
+token. Read-only `gh api repos/mickmister/github-ultimate/pages` exited 4 because
+`GH_TOKEN` is absent; this does **not** establish the repository's actual Pages
+mode. Pinned workspace-nuggets inspection again returned a host execution error,
+so authoritative preview-slot configuration remains uninspected and unmodified.
+Do not infer delivery from a passing export or from the proposed slot JSON above.
+
+An authorized operator must inspect the actual Pages source and access, arrange
+compatible gh-pages/root branch delivery if necessary, and observe the UI job's
+successful public `build.json` readback for the exact source SHA and run/attempt.
+After any source-mode change, qualify legacy delivery too. This role did not
+change settings, dispatch workflows, publish, register a slot, or resolve the
+separate tester verification-tool failure. Those effects cannot be replaced by
+another source-only diagnostic change or by implementer approval.
+
+Actually rerun successfully with Node 22.23.4/pnpm 12.18.0 and the independent
+frozen locks: isolated UI install, typecheck, 8 release checks, real hashed
+nested-base static export, strict Chromium smoke at desktop/phone sizes including
+submission/focus/streaming and all 10 direct/refresh documents, iOS/Android JS
+exports, root install with scripts disabled, 29 preview/delivery/Pages/EAS tests,
+and 3 scoped publisher/path/staging tests. The hosted-build test was deliberately
+excluded from that last scoped run; the full legacy browser matrix was not run.
+Chromium was downloaded into private HOME; no setup declaration changed. Both EAS
+binary workflows and helpers remain identical to the task base. Physical-device
+keyboard behavior and live Pages publication remain unverified.
