@@ -53,7 +53,11 @@ test('manual UI workflow has isolated setup, fixed tools, secrets and build-only
   assert.equal(JSON.parse(read('../package.json')).devDependencies['eas-cli'], '27.7.2');
   assert.equal(JSON.parse(read('../eas.json')).cli.version, '27.7.2');
   assert.ok(!/upload-artifact|auto-submit|project:init|credentials:|^  push:/m.test(workflow));
-  assert.ok(!/run (?:check|test:|export:)|playwright/.test(workflow));
+  assert.ok(workflow.includes('pnpm --dir ui run check'));
+  assert.ok(!/run (?:test:|export:)|playwright/.test(workflow));
+  const mobileBuild = read('../../.github/workflows/mobile-build-eas.yml');
+  assert.ok(mobileBuild.includes('pnpm --dir mobile run check'));
+  assert.ok(!/vitest|playwright|run test/.test(mobileBuild));
   const ota = read('../../.github/workflows/mobile-update-eas.yml');
   assert.ok(ota.includes('  push:')); assert.ok(!ota.includes('EAS_APP_TARGET: ui'));
 });
