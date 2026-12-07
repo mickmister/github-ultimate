@@ -33,7 +33,12 @@ Verification performed during implementation: Node 22.23.4, pnpm 12.18.0,
 unit/integration tests and production root Storybook build. The real smoke check
 captured `corner-cases--minimal-form` in phone/tablet portrait × light/dark (four
 PNGs), checked dimensions, links and that only direct canvas pages loaded. It
-cleans disposable payloads from private HOME. These are web viewport results,
+cleans disposable payloads from private HOME. Revision verification also passed
+all five test groups, including parser-based manager/canvas/private-image URL
+regressions for unmatched parentheses/apostrophes and a missing-browser child
+process that exits nonzero promptly without leaving its fixture server listening.
+Fixture cleanup is registered before browser launch; temporary test payloads use
+private HOME as well. These are web viewport results,
 not native SwiftUI, mobile keyboard, physical rotation or gesture evidence.
 Root stories may have their own theme args: `globals=theme` and CSS color-scheme
 only affect stories whose decorators/renderers honor them; the tool records the

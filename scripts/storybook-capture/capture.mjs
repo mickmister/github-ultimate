@@ -50,7 +50,9 @@ export function filename(id, combo) {
   const slug = id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 65) || 'story';
   return `${slug}-${hash(JSON.stringify([id, combo]))}.png`;
 }
-const href = url => url.replace(/[<>()"'\s]/g, c => encodeURIComponent(c));
+// encodeURIComponent deliberately leaves parentheses/apostrophes unchanged.
+// Encode these explicitly so unmatched Markdown destination delimiters stay URLs.
+const href = url => url.replace(/[<>()"'\s]/g, c => encodeURIComponent(c).replace(/[()']/g, d => `%${d.charCodeAt(0).toString(16).toUpperCase()}`));
 export function markdown(manifest, references) {
   const lines = ['# Storybook capture catalog', '', `Status: **${escape(manifest.status)}**. Publication: **${references ? 'external references supplied; upload not verified by this tool' : 'local only; remote publication unverified'}**.`, '', 'Browser viewport emulation only; not native SwiftUI, keyboard or gesture proof.', '', ...Object.entries(manifest.metadata).map(([k, v]) => `- ${escape(k)}: ${escape(typeof v === 'object' ? JSON.stringify(v) : v)}`), ''];
   for (const c of manifest.captures) {

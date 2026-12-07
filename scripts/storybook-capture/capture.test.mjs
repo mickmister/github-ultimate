@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { marked } from 'marked';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { chromium } from '@playwright/test';
@@ -31,7 +33,7 @@ test('combinations, URLs, filename isolation and metadata escaping', () => {
   const md = markdown({ status: 'partial', metadata: { build: '<script>\n![bad](x)' }, captures: [{ story: entries.a, ...combos[0], ...urls, file: a, status: 'success' }, { story: entries.b, ...combos[0], ...urls, status: 'failed', error: '<error>' }] });
   assert(!md.includes('<script>')); assert(md.includes('&#60;')); assert(md.includes('Direct canvas')); assert(md.includes(a)); assert(md.includes('Failure:')); assert(md.includes('partial'));
 });
-test('capture isolates pages, waits for completion, records errors, refuses overwrite, validates remote handoff', async () => {
+test('capture isolates pages, waits for completion, records errors, refuses overwrite, validates remote handoff', async t => {
   const visited = [];
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost'); visited.push(url.pathname + url.search);
@@ -40,11 +42,15 @@ test('capture isolates pages, waits for completion, records errors, refuses over
     const id = url.searchParams.get('id');
     res.end(`<div id="storybook-root">Real fixture</div><script>window.__STORYBOOK_ADDONS_CHANNEL__={emit(){}}; setTimeout(()=>window.__STORYBOOK_ADDONS_CHANNEL__.emit('storyFinished',{storyId:${JSON.stringify(id)},status:${JSON.stringify(id === 'fail' ? 'error' : 'success')}}),50); ${id === 'wait' ? 'window.__captureFinished=null;window.__STORYBOOK_ADDONS_CHANNEL__.emit=()=>{};' : ''}</script>`);
   });
+  // Register cleanup before any acquisition that can reject (including launch).
+  t.after(() => new Promise(done => server.close(done)));
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const home = await mkdtemp(join(tmpdir(), 'storybook-capture-test-'));
+  const home = await mkdtemp(join(process.env.HOME, 'storybook-capture-test-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
   const browser = await chromium.launch({ executablePath: process.env.CAPTURE_BROWSER });
+  t.after(() => browser.close());
   const config = { baseUrl: `http://127.0.0.1:${server.address().port}`, outputDir: join(home, 'out'), sourceRevision: 'unit-test-source', buildIdentity: 'fixture', renderer: 'html', selection: { ids: ['a', 'fail', 'wait'] }, sizes: ['phone'], themes: ['light'], orientations: ['portrait'], timeoutMs: 700 };
-  try {
+  {
     const result = await run(config, { browser });
     assert.equal(result.status, 'partial');
     assert.equal(result.captures[0].status, 'success');
@@ -75,5 +81,37 @@ test('capture isolates pages, waits for completion, records errors, refuses over
     await publishReport(config.outputDir, receiptPath);
     assert((await readFile(join(config.outputDir, 'catalog.remote.md'), 'utf8')).includes(receipt.reference));
     await assert.rejects(publishReport(config.outputDir, receiptPath), /EEXIST/);
-  } finally { await browser.close(); await new Promise(done => server.close(done)); await rm(home, { recursive: true, force: true }); }
+  }
+});
+
+// Parse actual Markdown tokens: text containment alone misses truncated URLs.
+test('Markdown preserves complete manager, canvas and durable image destinations', () => {
+  const combo = combinations({})[0];
+  for (const path of ['deploy)/', 'deploy(/', "deploy'()/"]) {
+    const urls = links(baseURL('https://example.test/' + path), 'a', 'light');
+    for (const reference of ['https://private.example.test/image).png', 's3://private-bucket/image(.png', "https://private.example.test/image'().png"]) {
+      const md = markdown({ status: 'complete', metadata: {}, captures: [{ story: entries.a, ...combo, ...urls, file: 'image.png', status: 'success' }] }, { 'image.png': reference });
+      const destinations = [];
+      marked.walkTokens(marked.lexer(md), token => {
+        if (token.type === 'link' || token.type === 'image') destinations.push(token.href);
+      });
+      const encoded = value => value.replace(/[()']/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+      assert.deepEqual(destinations, [urls.manager, urls.canvas, reference].map(encoded));
+      assert.deepEqual(destinations.map(decodeURI), [urls.manager, urls.canvas, reference].map(decodeURI));
+    }
+  }
+});
+
+test('browser-launch failure exits promptly after cleaning up the fixture server', async () => {
+  // A fresh Node test runner must not inherit its parent's worker context.
+  const env = { ...process.env, CAPTURE_BROWSER: '/nonexistent-storybook-capture-browser' };
+  delete env.NODE_TEST_CONTEXT;
+  await assert.rejects(promisify(execFile)(process.execPath, [
+    '--test', '--test-name-pattern=^capture isolates pages', 'scripts/storybook-capture/capture.test.mjs',
+  ], { env, timeout: 15000 }), error => {
+    assert.equal(error.killed, false, 'test must exit itself, not hit the subprocess timeout');
+    assert.equal(error.code, 1);
+    assert.match(error.stdout + error.stderr, /executable doesn't exist/i);
+    return true;
+  });
 });
