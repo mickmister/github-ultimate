@@ -1,3 +1,4 @@
+import { useSession } from "@/pi/context";
 import { MockInfo } from "@/components/mock-info";
 import "@/global.css";
 
@@ -99,6 +100,7 @@ export function DrawerContent({
   onNavigate: (path: Href) => void;
   onOpenModal: (path: Href) => void;
 }) {
+  const session = useSession();
   return (
     <SafeAreaView
       // NOTE: Some issue with uniwind that prevents updates for this component.
@@ -113,6 +115,7 @@ export function DrawerContent({
         </Text>
       </View>
 
+      {session.error && <Text accessibilityRole="alert" className="text-red-500 px-4 py-2">{session.error}</Text>}
       {/* Nav + Chat history */}
       <ScrollView
         className="flex-1"
@@ -157,7 +160,8 @@ export function DrawerContent({
         </TouchableGlass>
         <View className="flex-1" />
         <TouchableGlass
-          onPress={() => onNavigate("/")}
+          onPress={() => { if (session.fresh()) onNavigate("/"); }}
+          accessibilityRole="button" accessibilityLabel="New chat"
           className="w-10 h-10 rounded-full bg-foreground active:bg-muted items-center justify-center"
         >
           <Icon

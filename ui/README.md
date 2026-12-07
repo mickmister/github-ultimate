@@ -203,3 +203,20 @@ Excluded upstream local `.agents/`, `.claude/`, `.vscode/`, skills lock and agen
 instructions; `.eas/workflows/` (upstream deployment automation); `.env.example`
 (no provider configuration used); Bun lock. No Git metadata, secrets, generated
 Expo/native/export output or dependencies belong in the source delivery.
+
+### Conversation navigation admission
+
+New chat in the native drawer, web footer/collapsed rail and conversation catalog
+creates a new shared-runtime handle before navigating. Active streaming, unsaved
+acknowledged work and nonempty drafts reject switching; the current handle/draft
+is retained and the action reports an error. Stop, retry save if needed, and clear
+the draft before switching. Opening a saved conversation also navigates only after
+successful restore; authentication/storage failures keep the catalog visible.
+
+`pnpm --dir ui test:session` includes a headless actual-native-drawer interaction
+with the native runtime and controlled host services. After `export:web`,
+`pnpm --dir ui test:browser` checks the real exported UI against controlled
+extension-wire replies at desktop/phone widths, including distinct saved session
+IDs, draft/busy/failed-save guards and explicit save retry. These fixtures do not
+establish live credentials/S3 access, installed-extension permissions, OS keyboard
+behavior or signed upgrade/keychain compatibility.

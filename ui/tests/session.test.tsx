@@ -47,7 +47,7 @@ async function saved(chat: ChatHandle) { await vi.waitFor(() => expect(chat.snap
 for (const platform of ['native', 'browser'] as const) {
   async function adapter(f: ReturnType<typeof fixture>): Promise<PiChatRuntime> {
     if (platform === 'native') return createNativeRuntime(f.bridge);
-    vi.stubGlobal('window', {}); vi.stubGlobal('location', new URL('https://chat.example/')); 
+    vi.stubGlobal('window', {}); vi.stubGlobal('location', new URL('https://chat.example/'));
     const { createPiWebRuntime } = await import('../../hosted/pi-web-runtime');
     return createPiWebRuntime(undefined, f.bridge);
   }
@@ -162,7 +162,7 @@ test('mounted SessionProvider rejects disconnected send and retains draft', asyn
 
 // These are actual native composer components with native presentation primitives
 // replaced explicitly for a headless renderer. No OS keyboard/device claim.
-vi.mock('react-native', () => ({ TextInput: 'TextInput', View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'ActivityIndicator' }));
+vi.mock('react-native', () => ({ TextInput: 'TextInput', View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'ActivityIndicator', ScrollView: 'ScrollView', StyleSheet: { hairlineWidth: 1 } }));
 vi.mock('react-native-reanimated', () => ({ default: { View: 'View', createAnimatedComponent: (component: unknown) => component }, FadeIn: { duration: () => ({}) }, FadeOut: {} }));
 vi.mock('expo-glass-effect', () => ({ GlassContainer: 'GlassContainer', GlassView: 'GlassView', isLiquidGlassAvailable: () => false }));
 vi.mock('expo-blur', () => ({ BlurView: 'BlurView' }));
@@ -193,5 +193,46 @@ test('native composer interaction uses mounted session admission: rejected draft
   expect(input().props.value).toBe(''); expect(dismissals).toBe(1);
   await act(async () => { await vi.waitFor(() => expect(session.snapshot.busy).toBe(false)); });
   expect(f.calls()).toBe(1); expect(JSON.stringify(session.snapshot.messages)).toContain('Streamed response 🌴');
+  await act(async () => tree.unmount());
+});
+
+vi.mock('../src/global.css', () => ({}));
+vi.mock('../src/components/tw', () => ({ SafeAreaView: 'SafeAreaView' }));
+vi.mock('../src/components/icon', () => ({ Icon: () => null }));
+vi.mock('../src/components/mock-info', () => ({ MockInfo: () => null }));
+vi.mock('lucide-react-native', () => ({ Plus: () => null }));
+test('native drawer New chat creates a distinct session only after admission; draft, busy and unsaved work never navigate', async () => {
+  const { DrawerContent } = await import('../src/components/drawer-content');
+  const f = fixture(), api = createNativeRuntime(f.bridge);
+  let session!: ReturnType<typeof useSession>;
+  const navigate = vi.fn();
+  function Screen() { session = useSession(); return <DrawerContent onNavigate={navigate} onOpenModal={() => {}} />; }
+  let tree!: ReactTestRenderer;
+  await act(async () => { tree = create(<SessionProvider resolveRuntime={() => api}><Screen /></SessionProvider>); });
+  const pressNew = async () => { await act(async () => tree.root.findByProps({ accessibilityLabel: 'New chat' }).props.onPress()); };
+  await pressNew(); expect(navigate).not.toHaveBeenCalled();
+  await act(async () => { session.select('storage', storage.id); session.select('model', record.id); });
+  await act(async () => session.setInput('First saved conversation'));
+  await act(async () => { expect(session.send()).toBe(true); });
+  await act(async () => { await saved(session.handle!); });
+  const first = session.handle!;
+  await act(async () => session.setInput('Protected draft'));
+  await pressNew(); expect(navigate).not.toHaveBeenCalled(); expect(session.handle).toBe(first); expect(session.input).toBe('Protected draft');
+  await act(async () => session.setInput(''));
+  await pressNew(); expect(navigate).toHaveBeenCalledExactlyOnceWith('/'); expect(session.snapshot.messages).toHaveLength(0); expect(session.handle).not.toBe(first);
+  navigate.mockClear();
+  f.hold();
+  await act(async () => session.setInput('Second session'));
+  await act(async () => { expect(session.send()).toBe(true); });
+  await act(async () => { await vi.waitFor(() => expect(JSON.stringify(session.snapshot.messages)).toContain('Streamed ')); });
+  const second = session.handle!;
+  await pressNew(); expect(navigate).not.toHaveBeenCalled(); expect(session.handle).toBe(second); expect(session.snapshot.busy).toBe(true);
+  f.offline(true);
+  await act(async () => second.stop());
+  await act(async () => { await vi.waitFor(() => expect(session.snapshot.saveError).toBe('Storage offline')); });
+  await pressNew(); expect(navigate).not.toHaveBeenCalled(); expect(session.handle).toBe(second);
+  f.offline(false); await act(async () => { await second.retrySave(); await saved(second); await session.history(); });
+  expect(new Set(session.catalog.map(row => row.sessionId)).size).toBe(2);
+  await pressNew(); expect(navigate).toHaveBeenCalledExactlyOnceWith('/'); expect(session.snapshot.messages).toHaveLength(0);
   await act(async () => tree.unmount());
 });

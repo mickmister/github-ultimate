@@ -39,10 +39,10 @@ function useSessionModel(resolveRuntime: () => PiChatRuntime | Promise<PiChatRun
   function select(kind: 'model' | 'storage', id: string) {
     try { leave(); if (kind === 'storage' && id !== storageId) { ++catalogRequest.current; setCatalog([]); } setHandle(undefined); (kind === 'model' ? selectModel : selectStorage)(id); setError(''); } catch (cause) { setError(String(cause)); }
   }
-  function fresh() { try { leave(); const { api, i, s } = pair(); setHandle(api.create(i, s)); setError(''); } catch (cause) { setError(String(cause)); } }
+  function fresh(): boolean { try { leave(); const { api, i, s } = pair(); setHandle(api.create(i, s)); setError(''); return true; } catch (cause) { setError(String(cause)); return false; } }
   async function open(row: SavedChat) {
-    if (opening.current) return;
-    try { leave(); const { api, i, s } = pair(); opening.current = true; setHandle(await api.restore(i, s, row.sessionId, row.reference)); setError(''); } catch (cause) { setError(String(cause)); } finally { opening.current = false; }
+    if (opening.current) return false;
+    try { leave(); const { api, i, s } = pair(); opening.current = true; setHandle(await api.restore(i, s, row.sessionId, row.reference)); setError(''); return true; } catch (cause) { setError(String(cause)); return false; } finally { opening.current = false; }
   }
   function send(): boolean {
     try {

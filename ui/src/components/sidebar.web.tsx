@@ -1,3 +1,4 @@
+import { useSession } from "@/pi/context";
 import { MockInfo } from "@/components/mock-info";
 
 import * as ContextMenu from "@radix-ui/react-context-menu";
@@ -84,6 +85,12 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const session = useSession();
+  function newChat() {
+    if (!session.fresh()) return;
+    router.navigate("/");
+    if (isOpen) onToggle();
+  }
 
   return (
     <>
@@ -115,6 +122,7 @@ export function Sidebar({
         }}
       >
 <MockInfo group="Navigation" detail="These template controls demonstrate layout and local state only. No accounts, history, uploads or external services are connected." />
+        {session.error && <Text accessibilityRole="alert" className="text-red-500 px-3 py-2">{session.error}</Text>}
         {/* Header */}
         {!isCollapsed && (
           <View className="flex flex-row items-center px-4 pt-5 pb-3">
@@ -203,11 +211,9 @@ export function Sidebar({
                 </Pressable>
               </SidebarTooltip>
               <SidebarTooltip label="New chat">
-                <Link href="/" asChild>
-                  <Pressable className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
-                    <SquarePen size={18} strokeWidth={1.5} />
-                  </Pressable>
-                </Link>
+                <Pressable onPress={newChat} accessibilityRole="button" accessibilityLabel="New chat" className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <SquarePen size={18} strokeWidth={1.5} />
+                </Pressable>
               </SidebarTooltip>
               <SidebarTooltip label="Delete chat">
                 <Pressable className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -259,13 +265,11 @@ export function Sidebar({
               </DropdownMenu.Root>
 
               <View className="flex-1" />
-              <Link href="/" asChild>
-                <Pressable className="w-10 h-10 rounded-full bg-foreground hover:bg-foreground/90 active:bg-foreground/80 items-center justify-center flex">
-                  <View className="text-background">
-                    <MessageSquarePlus size={18} strokeWidth={1.5} />
-                  </View>
-                </Pressable>
-              </Link>
+              <Pressable onPress={newChat} accessibilityRole="button" accessibilityLabel="New chat" className="w-10 h-10 rounded-full bg-foreground hover:bg-foreground/90 active:bg-foreground/80 items-center justify-center flex">
+                <View className="text-background">
+                  <MessageSquarePlus size={18} strokeWidth={1.5} />
+                </View>
+              </Pressable>
             </View>
           </View>
         )}
