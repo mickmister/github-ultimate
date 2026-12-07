@@ -5,21 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   compileInstanceDescriptor, INSTANCE_CONFIG_MAX_BYTES, instanceDescriptorUrl,
-  loadInstanceDescriptor, parseInstanceDescriptor, type InstanceDescriptor,
+  loadInstanceDescriptor, parseInstanceDescriptor,
 } from '../src/instance-config';
-
-const pin = (n = 'a') => `sha256:${n.repeat(64)}`;
-function descriptor(): InstanceDescriptor {
-  return {
-    schema: 'alohak-instance/v1', instanceId: 'private-team', configurationRevision: pin(),
-    application: { origin: 'https://app.example.test', basePath: '/team/pi-web/', release: pin(), composition: pin() },
-    authority: { issuer: 'https://identity.example.test', audience: 'private-team', profile: 'personal' },
-    forge: { kind: 'gitea', webOrigin: 'https://git.example.test', apiBase: 'https://git.example.test/api/v1' },
-    workspaceStore: { id: 'workspace-one', adapter: 'nugs-s3', endpoint: 'https://objects.example.test/', region: 'local', bucket: 'private', prefix: 'workspaces/one/', addressing: 'path' },
-    execution: { repository: 'team/workflows', entry: '.github/workflows/workflow-process.yml', runtimeRelease: pin(), catalog: pin() },
-    inference: { connectionProfile: 'chatgpt', requiredCapability: 'chatgpt-plan-responses' },
-  };
-}
+import { instanceDescriptor as descriptor, instancePin as pin } from './fixtures/instance-config';
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
@@ -42,6 +30,7 @@ test('rejects secrets, placeholders, mutable pins, unsafe paths and origin pairi
     ...['/team', '/team//', '/team/../', '/team/%2e%2e/', '//team/', '/team\\escape/']
       .map(basePath => ({ application: { ...descriptor().application, basePath } })),
     { forge: { ...descriptor().forge, apiBase: 'https://other.example.test/api/v1' } },
+    { forge: { ...descriptor().forge, apiBase: 'do-not-echo-this-secret' } },
     { workspaceStore: { ...descriptor().workspaceStore, prefix: 'workspaces/../other/' } },
     { execution: { ...descriptor().execution, entry: '../outside.yml' } },
     { execution: { ...descriptor().execution, runtimeRelease: 'latest' } },

@@ -12,6 +12,9 @@ import { z } from 'zod';
 import { CacheSettingsService } from './cache-settings';
 import { WorkspaceCache } from './workspace-cache';
 import { IndexedWorkspaceCacheStore } from './indexed-workspace-cache';
+import { InstanceApprovals } from './instance-approvals';
+import { IndexedInstanceApprovalStore } from './indexed-instance-approvals';
+import { validateInstanceDescriptor } from './instance-config';
 
 const api = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
 const store = new IndexedConnectionStore();
@@ -28,6 +31,7 @@ const connections = new Connections(store, undefined, undefined, undefined, unde
 const s3Store = new IndexedS3ConnectionStore();
 const s3Connections = new S3Connections(s3Store, (...args) => fetch(...args), origin => api.permissions.contains({ origins: [originPattern(origin)] }), workspaceCache);
 const pageKVStore = new IndexedPageKVStore();
+const instanceApprovals = new InstanceApprovals(new IndexedInstanceApprovalStore(), (...args) => fetch(...args));
 const pageKV = new PageKVService(pageKVStore, async documentURL => {
   const document = loadedDocument(documentURL);
   return await api.permissions.contains({ origins: [originPattern(document.origin)] }) && (await pageKVStore.grants()).some(grant => matchesGrant(grant, document));
@@ -36,7 +40,7 @@ let registrationTail: Promise<unknown> = Promise.resolve();
 function syncRegistrations() {
   const work = registrationTail.catch(() => {}).then(async () => {
     const records = [...await store.all(), ...await s3Store.all(), ...await vdStore.all(), ...await inferenceStore.all()];
-    const patterns = [...new Set([...records.flatMap(record => hostedGrants(record).map(grant => grant.origin)), ...(await pageKVStore.grants()).map(grant => grant.origin)].map(originPattern))];
+    const patterns = [...new Set([...records.flatMap(record => hostedGrants(record).map(grant => grant.origin)), ...(await pageKVStore.grants()).map(grant => grant.origin), ...(await instanceApprovals.all()).map(record => record.descriptor.application.origin)].map(originPattern))];
     const scripts: chrome.scripting.RegisteredContentScript[] = [];
     for (const pattern of patterns) {
       if (!await api.permissions.contains({ origins: [pattern] })) continue;
@@ -64,7 +68,8 @@ api.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   const kvSettings = channel === 'github-ultimate-page-storage-settings-v1';
   const vdSettings = channel === 'github-ultimate-vd-settings-v1';
   const inferenceSettings = channel === 'github-ultimate-inference-settings-v1';
-  const settings = (channel === 'github-ultimate-connections-v1' || s3Settings || kvSettings || vdSettings || inferenceSettings) && sender.url === api.runtime.getURL('connections.html') && (!sender.tab || sender.frameId === 0);
+  const instanceSettings = channel === 'github-ultimate-instance-settings-v1';
+  const settings = (channel === 'github-ultimate-connections-v1' || s3Settings || kvSettings || vdSettings || inferenceSettings || instanceSettings) && sender.url === api.runtime.getURL('connections.html') && (!sender.tab || sender.frameId === 0);
   const hosted = channel === 'github-ultimate-hosted-v1' && sender.tab && sender.frameId === 0 && sender.url;
   if (!settings && !hosted) return false;
   void Promise.resolve().then(async () => {
@@ -75,9 +80,26 @@ api.runtime.onMessage.addListener((message: unknown, sender, reply) => {
       if (original.origin !== origin || sender.origin && sender.origin !== origin) throw new ConnectionError('Sender origin mismatch.');
       if (!await api.permissions.contains({ origins: [originPattern(origin)] })) throw new ConnectionError('Browser host access has been revoked.');
       const operation = (request as { operation?: unknown })?.operation;
+      const instance = await instanceApprovals.authorizeRequest(original.href, operation).catch(() => {
+        throw new ConnectionError('Private installation verification failed or its connection bindings are unsupported. Check installation settings in the host.');
+      });
+      if (operation === 'instanceConfiguration') return instance;
       if (typeof operation === 'string' && operation.startsWith('inference')) return inference.handleHosted(original.href, request);
       if (typeof operation === 'string' && operation.startsWith('kv')) return pageKV.request(original.href, request);
       return typeof operation === 'string' && operation.startsWith('s3') ? s3Connections.handleHosted(original.href, request) : connections.handleHosted(original.href, request);
+    }
+    if (instanceSettings) {
+      const value = z.discriminatedUnion('operation', [
+        z.object({ operation: z.literal('list') }).strict(),
+        z.object({ operation: z.literal('approve'), descriptor: z.unknown(), expectedGeneration: z.number().int().positive().nullable() }).strict(),
+        z.object({ operation: z.literal('revoke'), descriptor: z.unknown(), expectedGeneration: z.number().int().positive() }).strict(),
+      ]).parse(request);
+      if (value.operation === 'list') return instanceApprovals.all();
+      const descriptor = validateInstanceDescriptor(value.descriptor);
+      if (value.operation === 'approve' && !await api.permissions.contains({ origins: [originPattern(descriptor.application.origin)] })) throw new ConnectionError('Browser host access was not granted.');
+      const result = value.operation === 'approve' ? await instanceApprovals.approve(descriptor, value.expectedGeneration) : await instanceApprovals.revoke(descriptor, value.expectedGeneration);
+      await syncRegistrations();
+      return result;
     }
     if (kvSettings) {
       const value = z.discriminatedUnion('operation', [

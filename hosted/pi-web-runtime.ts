@@ -1,4 +1,5 @@
-import { bridgeRequest } from './client';
+import { bridgeRequest as rawBridgeRequest } from './client';
+import { instanceConfigurationGate } from './instance-configuration';
 import { BrowserChat, ChatStorage, chatStorageId } from './pi-chat';
 import type { PublicInferenceConnection } from '../src/inference-protocol';
 import type { PublicS3Connection } from '../src/s3-protocol';
@@ -13,6 +14,15 @@ import { loadWorkspaceCi } from './ci-status';
 import { PiWorkspaceContext } from './pi-workspace-context';
 import { clientTelemetry } from '../src/client-telemetry';
 import { s3BucketURL } from '../src/s3-protocol';
+
+declare const PI_WEB_INSTANCE_CONFIG: string | undefined;
+const checkInstance = instanceConfigurationGate(typeof PI_WEB_INSTANCE_CONFIG === 'undefined' ? undefined : PI_WEB_INSTANCE_CONFIG, rawBridgeRequest);
+let instanceReady: Promise<void> | undefined;
+const readyInstance = () => instanceReady ??= checkInstance();
+const bridgeRequest: typeof rawBridgeRequest = async (...args) => {
+  await readyInstance();
+  return rawBridgeRequest(...args);
+};
 
 // Keep native Pi transfer assembly out of the independently budgeted legacy pages.
 let activePi = 0;
@@ -62,7 +72,10 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
     finally { signal.removeEventListener('abort', abort); }
   } };
   let settings: ReturnType<typeof openPageStorage> | undefined;
-  const preferences = async () => clientTelemetry().measure('client.preferences.restore', async () => (await (settings ??= openPageStorage())).storage);
+  const preferences = async () => {
+    await readyInstance();
+    return clientTelemetry().measure('client.preferences.restore', async () => (await (settings ??= openPageStorage())).storage);
+  };
   let runs: Promise<import('./pi-runs-contract').PiRuns> | undefined;
   return {
   protocolVersion: 2,

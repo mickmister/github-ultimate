@@ -15,6 +15,7 @@ import { commitCiRequestSchema } from './commit-ci';
 export { pageChannel, replyChannel } from './bridge-channels';
 
 export const hostedRequestSchema = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal('instanceConfiguration') }).strict(),
   z.object({ operation: z.literal('discover') }).strict(),
   z.object({ operation: z.literal('connections') }).strict(),
   z.object({ operation: z.literal('vdConnections') }).strict(),

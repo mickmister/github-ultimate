@@ -48,6 +48,7 @@ const instanceSchema = z.strictObject({
   }),
   inference: z.strictObject({ connectionProfile: name, requiredCapability: name }),
 }).superRefine((value, context) => {
+  if (!httpsUrl(value.forge.apiBase)) return; // URL refinement already reports this safely.
   const apiOrigin = new URL(value.forge.apiBase).origin;
   const publicGithub = value.forge.kind === 'github' && value.forge.webOrigin === 'https://github.com'
     && value.forge.apiBase === 'https://api.github.com/';
