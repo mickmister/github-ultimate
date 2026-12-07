@@ -152,17 +152,22 @@ for a device operator. Native multiline Return remains newline, not forced Send.
 
 ### Pages operator prerequisite / no fabricated live acceptance
 
-To avoid Actions artifacts entirely for this feature, **both** Pages publisher
-lanes now use the shared non-force `gh-pages` branch and GitHub's branch build API,
-not an uploaded Pages artifact. An authorized operator must configure repository
+To avoid Actions artifacts entirely for this feature, the **Expo UI lane** uses
+the shared non-force `gh-pages` branch and GitHub's branch build API, not an
+uploaded Pages artifact. The legacy lane detects the existing Pages configuration:
+with Actions (`build_type: workflow`) it retains the established uploaded Pages
+artifact and `cli/deploy-pages.ts`; with a compatible branch source it uses the
+branch build API. Detection never changes repository settings. An authorized operator must configure repository
 Settings → Pages → **Deploy from a branch**, `gh-pages`, `/ (root)` before delivery.
-The workflows check this via `GET /pages` **before writing gh-pages** and fail
-explicitly if still configured for Actions (`build_type: workflow`). This source
+The UI workflow checks this via `GET /pages` **before writing gh-pages** and fails
+explicitly if still configured for Actions (`build_type: workflow`); it does not
+fall back to uploading the generated Expo payload as an Actions artifact. This source
 change does not mutate repository configuration. Token Pages read/write, contents
 write and statuses write permissions and github-pages environment access are
 required. No workflow/native build/publication was dispatched during implementation;
 no live CI success or served readback has yet been observed. Legacy hosted
-publication also requires this source setting after this change; existing legacy
+publication does **not** require this migration: the existing Actions delivery
+path remains available until the operator switches settings. Existing legacy
 build/browser gates are not weakened or claimed passing by the new UI job.
 
 Both jobs use `github-ultimate-pages-publication`, cancel-in-progress false.
@@ -215,10 +220,37 @@ Actions run/attempt, source URL and nested base as well as SHA/kind; a cached
 same-SHA rerun cannot qualify a new attempt. Transient CDN/network/non-JSON
 responses retry within the bounded polling window, without success effects.
 
-Cycle-2 verification again could not authenticate `gh api
+Cycle-3 verification again could not authenticate `gh api
 repos/mickmister/github-ultimate/pages` (`GH_TOKEN` unavailable), and pinned
 workspace-config inspection failed. Therefore the branch-source setting,
 permissions, preview-slot registration and successful UI **and legacy** live
-publication/readback remain blocking operator delivery follow-ups, not completed
-effects. Do not treat local tests or this source revision as a deployed preview.
+publication/readback remain operator delivery follow-ups, not completed effects.
+The Expo deliverable remains pending that external prerequisite; the legacy
+Actions deployer is preserved rather than unconditionally replaced. Do not treat local tests or this source revision as a deployed preview.
 No repository configuration mutation, workflow dispatch or publication was attempted.
+
+
+### Cycle-3 revision evidence
+
+Legacy delivery now detects `workflow` versus compatible `legacy` Pages settings
+without mutating them. Only the former uses the pre-existing legacy Pages artifact;
+the independent Expo lane remains artifact-free and fails before publication when
+its branch-source prerequisite is absent. Regression tests cover mode detection,
+unsupported sources, no build side effects during detection, and the conditional
+legacy upload/deployer wiring under the same shared publication lock.
+
+Using supplied Node 22.23.4/pnpm 12.18.0, this revision passed isolated frozen UI
+install, typecheck, all 8 release checks, a real hashed nested-base web export,
+and strict browser smoke at 1440×900 and 390×844 (submission focus/content/streaming,
+rejection drafts, newline/simulated IME, all 10 exported documents and refresh).
+iOS/Android JS exports passed too, not device keyboard or signed binary acceptance.
+Root frozen install with scripts disabled plus `pnpm run pi-web:install` enabled
+all 32 focused tests in ui-preview, ui-preview-delivery, pages-deploy, pages and
+mobile-eas. The initial release run exposed a stale legacy-artifact assertion,
+which was corrected; the initial broad publisher run lacked Pi Web's Next install,
+then passed after the repository-owned locked install. `git diff --check` passed.
+Playwright Chromium was downloaded into private HOME; no toolchain declaration or
+lock change was needed. Both EAS binary workflows and `cli/eas-mobile.ts` remain
+unchanged; no release, workflow dispatch, settings mutation or publication occurred.
+These are local implementation observations, not independent qualification or
+live acceptance. The full legacy browser matrix was not run.

@@ -37,3 +37,22 @@ test('parsed UI/legacy jobs serialize shared publication without feature payload
   expect(ui.jobs.preview.steps.some((step: { uses?: string }) => /artifact/.test(step.uses || ''))).toBe(false);
   expect(ci.jobs.verify.needs).toEqual(['build', 'browser']);
 });
+
+
+test('legacy publication retains its Actions deployer without imposing the UI migration', async () => {
+  const ci = parse(await readFile('.github/workflows/ci.yml', 'utf8'));
+  const steps = ci.jobs.pages.steps;
+  const detect = steps.find((step: { id?: string }) => step.id === 'pages-mode');
+  expect(detect.run).toBe('node scripts/deploy-pages-branch.mjs --detect');
+  expect(steps.indexOf(detect)).toBeLessThan(steps.findIndex((step: { id?: string }) => step.id === 'publish'));
+  expect(steps.some((step: { run?: string }) => step.run === 'node scripts/deploy-pages-branch.mjs --check')).toBe(false);
+  const artifact = steps.find((step: { id?: string }) => step.id === 'pages-artifact');
+  expect(artifact.uses).toBe('actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa');
+  expect(artifact.if).toBe("steps.publish.outputs.skipped != 'true' && steps.pages-mode.outputs.mode == 'workflow'");
+  expect(artifact.with.path).toBe('pages-site');
+  const deploy = steps.find((step: { id?: string }) => step.id === 'deploy');
+  expect(deploy.env.PAGES_ARTIFACT_ID).toBe('${{ steps.pages-artifact.outputs.artifact_id }}');
+  expect(deploy.run).toContain('node --experimental-strip-types cli/deploy-pages.ts');
+  expect(deploy.run).toContain('node scripts/deploy-pages-branch.mjs');
+  expect(deploy.run).toContain('exit 1');
+});

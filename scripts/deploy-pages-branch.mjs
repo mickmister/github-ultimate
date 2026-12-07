@@ -3,10 +3,18 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export async function deployPagesBranch({ repository, api, remoteCommit, check = false,
+// Detect only; never migrate repository settings as a side effect of a push.
+export function pagesDeliveryMode(config) {
+  if (config.build_type === 'workflow') return 'workflow';
+  if (config.build_type === 'legacy' && config.source?.branch === 'gh-pages' && config.source?.path === '/') return 'branch';
+  throw Error('Unsupported Pages source; expected Actions or gh-pages / (root). No publication occurred.');
+}
+
+export async function deployPagesBranch({ repository, api, remoteCommit, check = false, detect = false,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 60 }) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '')) throw Error('Invalid repository');
   const config = await api('pages');
+  if (detect) return { mode: pagesDeliveryMode(config) };
   if (config.build_type !== 'legacy' || config.source?.branch !== 'gh-pages' || config.source?.path !== '/') throw Error('Pages must be configured to Deploy from a branch: gh-pages / (root). No UI deployment occurred. An authorized repository operator must set this before delivery.');
   if (check) return { checked: true };
   const commit = await remoteCommit();
@@ -30,8 +38,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     api: (path, method = 'GET') => JSON.parse(execFileSync('gh', ['api', '--method', method, `repos/${repository}/${path}`], { encoding: 'utf8' })),
     remoteCommit: () => execFileSync('git', ['ls-remote', 'origin', 'refs/heads/gh-pages'], { encoding: 'utf8' }).split(/\s+/)[0],
     check: process.argv.includes('--check'),
+    detect: process.argv.includes('--detect'),
   });
-  if (result.checked) console.log('Artifact-free Pages branch source configured');
+  if (result.mode) {
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mode=${result.mode}\n`);
+    console.log(`Existing Pages delivery mode: ${result.mode}`);
+  } else if (result.checked) console.log('Artifact-free Pages branch source configured');
   else {
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `page_url=${result.pageUrl}\n`);
     console.log(`Pages branch build served ${result.commit}`);

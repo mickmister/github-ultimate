@@ -116,7 +116,10 @@ test('UI preview lane is isolated, artifact-free, serialized with legacy Pages a
   const legacy = read('../../.github/workflows/ci.yml');
   for (const value of ['  push:', '  workflow_dispatch:', 'pnpm --dir ui install --frozen-lockfile', 'pnpm --dir ui run check', 'pnpm --dir ui run test:release', 'node scripts/build-ui-preview.mjs', 'pnpm --dir ui run test:browser', 'node scripts/report-ui-preview.mjs', 'group: github-ultimate-pages-publication', 'cancel-in-progress: false']) assert.ok(workflow.includes(value), value);
   assert.ok(!/needs:|upload-artifact|download-artifact|upload-pages-artifact|deploy-pages@/.test(workflow));
-  assert.ok(!legacy.includes('upload-pages-artifact'));
+  // Only the existing legacy lane may retain its Actions payload fallback.
+  assert.ok(legacy.includes('node scripts/deploy-pages-branch.mjs --detect'));
+  assert.ok(legacy.includes("steps.pages-mode.outputs.mode == 'workflow'"));
+  assert.ok(legacy.includes('node --experimental-strip-types cli/deploy-pages.ts'));
   assert.ok(legacy.includes("needs.verify.result == 'success'"));
   assert.ok(legacy.includes('group: github-ultimate-pages-publication'));
   assert.ok(!read('../../scripts/publish-hosted.mjs').includes('--force'));

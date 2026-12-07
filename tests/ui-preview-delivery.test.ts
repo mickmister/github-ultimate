@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest';
 // @ts-expect-error project operator scripts are JavaScript
-import { deployPagesBranch } from '../scripts/deploy-pages-branch.mjs';
+import { deployPagesBranch, pagesDeliveryMode } from '../scripts/deploy-pages-branch.mjs';
 // @ts-expect-error project operator scripts are JavaScript
 import { reportUiPreview } from '../scripts/report-ui-preview.mjs';
 
@@ -60,4 +60,18 @@ test('status API failure propagates without writing a success summary', async ()
   const append = vi.fn();
   await expect(reportUiPreview({ env, fetchIdentity: async () => response(identity), status: () => { throw Error('permission denied'); }, append })).rejects.toThrow('permission denied');
   expect(append).not.toHaveBeenCalled();
+});
+
+
+test('delivery detection preserves Actions and recognizes only the supported branch source', async () => {
+  expect(pagesDeliveryMode({ build_type: 'workflow' })).toBe('workflow');
+  expect(pagesDeliveryMode(config)).toBe('branch');
+  for (const invalid of [{ ...config, source: { branch: 'main', path: '/' } }, { ...config, source: { branch: 'gh-pages', path: '/docs' } }, {}]) {
+    expect(() => pagesDeliveryMode(invalid)).toThrow('Unsupported Pages source');
+  }
+  const options = deployment([]);
+  options.api.mockResolvedValue({ build_type: 'workflow' });
+  await expect(deployPagesBranch({ ...options, detect: true })).resolves.toEqual({ mode: 'workflow' });
+  expect(options.api.mock.calls).toEqual([['pages']]);
+  expect(options.remoteCommit).not.toHaveBeenCalled();
 });
