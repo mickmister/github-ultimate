@@ -203,3 +203,22 @@ Node 22.23.4/pnpm 12.18.0 and frozen project locks were used here, with Playwrig
 Chromium downloaded into private HOME. A missing optional search tool was used via
 `nix shell https://releases.nixos.org/nixpkgs/nixpkgs-27.05pre1135301.9166c1c574e3/nixexprs.tar.zst#ripgrep --command rg ...`;
 that task-local search shell is not a project runtime dependency or cache claim.
+
+### Deployment qualification checks
+
+`pnpm exec vitest run tests/ui-preview.test.ts tests/ui-preview-delivery.test.ts`
+exercises the same operator functions used by the CLI: branch-source preflight,
+exact gh-pages tree polling (stale builds cannot qualify), build error/timeout,
+and public identity propagation/rejection. These are deterministic API-boundary
+tests, **not** live GitHub deployment evidence. Readback now requires the exact
+Actions run/attempt, source URL and nested base as well as SHA/kind; a cached
+same-SHA rerun cannot qualify a new attempt. Transient CDN/network/non-JSON
+responses retry within the bounded polling window, without success effects.
+
+Cycle-2 verification again could not authenticate `gh api
+repos/mickmister/github-ultimate/pages` (`GH_TOKEN` unavailable), and pinned
+workspace-config inspection failed. Therefore the branch-source setting,
+permissions, preview-slot registration and successful UI **and legacy** live
+publication/readback remain blocking operator delivery follow-ups, not completed
+effects. Do not treat local tests or this source revision as a deployed preview.
+No repository configuration mutation, workflow dispatch or publication was attempted.
