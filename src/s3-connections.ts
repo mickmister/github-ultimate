@@ -85,12 +85,17 @@ export class S3Connections {
       await this.store.put(record); if (request.operation === 'revokeOrigin') await this.cache?.clearConnection(`s3:${record.id}`).catch(() => {}); return publicConnection(record);
     });
   }
+  /** Trusted native UI only; never expose this entry point to a WebView. */
+  handleNative(input: unknown) { return this.execute(undefined, input); }
   handleHosted(documentURL: string, input: unknown, current: () => boolean = () => true) {
-    const document = loadedDocument(documentURL), request = s3HostedSchema.parse(input);
+    return this.execute(documentURL, input, current);
+  }
+  private execute(documentURL: string | undefined, input: unknown, current: () => boolean = () => true) {
+    const document = documentURL === undefined ? new URL('alohak-native://chat') : loadedDocument(documentURL), request = s3HostedSchema.parse(input);
     const epoch = this.epoch;
     return this.serialize(async () => {
       if (!current() || epoch !== this.epoch) throw new ConnectionError('S3 document or access changed.');
-      const approved = (await this.store.all()).filter(record => record.hostedGrants.some(grant => matchesGrant(grant, document)));
+      const approved = (await this.store.all()).filter(record => (documentURL === undefined || record.hostedGrants.some(grant => matchesGrant(grant, document))));
       // Public protocol information; data operations still require their own
       // original-document grant. S3-only readers need no GitHub connection.
       if (request.operation === 's3Capabilities') return { protocolVersion: 1, capabilities: ['s3AllowMissing'] };

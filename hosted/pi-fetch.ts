@@ -40,7 +40,18 @@ export function inferenceFetch(bridge: PiBridge, connection: PublicInferenceConn
         },
         cancel,
       }, { highWaterMark: 0 });
-      return new Response(body, { status: response.status, headers: response.headers });
+      const result = new Response(body, { status: response.status, headers: response.headers });
+      // Hermes/RN whatwg-fetch stringifies a stream. Standard browser Responses
+      // must keep their native body internals (text/json/clone and cancellation).
+      if (result.body !== body && !result.body?.getReader) {
+        Object.defineProperty(result, 'body', { value: body });
+        Object.defineProperty(result, 'text', { value: async () => {
+          const reader = body.getReader(), decoder = new TextDecoder(); let text = '';
+          try { while (true) { const part = await reader.read(); if (part.done) break; text += decoder.decode(part.value, { stream: true }); } return text + decoder.decode(); }
+          finally { reader.releaseLock(); }
+        } });
+      }
+      return result;
     } catch (error) { await cancel(); throw error; }
   };
 }

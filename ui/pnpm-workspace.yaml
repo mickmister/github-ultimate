@@ -5,3 +5,4 @@ minimumReleaseAge: 0
 allowBuilds:
   dtrace-provider: false
   protobufjs: false
+  '@google/genai': false

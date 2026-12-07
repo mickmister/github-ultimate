@@ -1,3 +1,4 @@
+import { useSession } from '@/pi/context';
 import React, { createContext, use, useState } from "react";
 
 export type Model = {
@@ -17,13 +18,15 @@ const ModelContext = createContext<ModelContextValue | null>(null);
 
 export function ModelProvider({
   children,
-  models,
+  models: _models,
 }: {
   children: React.ReactNode;
   models: readonly Model[];
 }) {
-  const [extendedThinking, setExtendedThinking] = useState(true);
-  const selectedModel = "sonnet-4.6";
+  const [extendedThinking, setExtendedThinking] = useState(false);
+  const session = useSession();
+  const models = session.inference.map(item => ({ id: item.id, label: item.model, subtitle: item.name }));
+  const selectedModel = session.modelId;
 
   return (
     <ModelContext

@@ -1,1 +1,1 @@
-export { MainHeader } from "./main-header.swiftui";
+export { MainHeader } from "./main-header.fallback";

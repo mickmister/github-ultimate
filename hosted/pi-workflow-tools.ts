@@ -19,8 +19,8 @@ import { invokeWorkspaceSource, type WorkspaceSourceInvocation } from '../src/wo
 import { workspaceSourcePiTools } from './workspace-source-pi';
 
 const scopeSchema = z.object({ repository: z.string(), workspace: z.string() });
-export const workflowIntentSchema = workflowDeliverySchema.pick({ digest: true, workspace: true, thread: true, process: true, userId: true, installationId: true }).extend({ storageRepository: z.string().regex(/^[\w.-]+\/[\w.-]+$/) });
-export type WorkflowIntent = z.infer<typeof workflowIntentSchema>;
+export { workflowIntentSchema } from '../shared/pi-workflow-intent';
+import type { WorkflowIntent } from '../shared/pi-workflow-intent';
 export type WorkflowToolContext = {
   telemetry?: PiTelemetry;
   storageBridge?: PiBridge;

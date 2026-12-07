@@ -89,3 +89,16 @@ test('native Pi transfers bounded OTLP traces to the scoped S3 broker and retain
   expect(writes).toHaveLength(1);
   await expect(service.hosted(source, { operation: 's3Upload', id: record.id, revision: record.revision, key: 'anything', base64: '' }, () => true)).rejects.toThrow('checkpoint');
 });
+
+test('trusted native service discovers existing identities without adding or changing hosted grants', async () => {
+  const record: InferenceRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Existing native', model: 'configured', url: 'https://inference.example/chat/completions', headers: [{ name: 'Authorization', value: 'private' }], hostedGrants: [] };
+  const service = new InferenceConnections({ all: async () => [record], get: async () => record, put: async () => { throw Error('Must not mutate grants'); }, remove: async () => {} });
+  const publicRecords = await service.handleNative({ operation: 'inferenceConnections' });
+  expect(publicRecords).toMatchObject([{ id: record.id, revision: record.revision, hostedGrants: [] }]);
+  expect(JSON.stringify(publicRecords)).not.toContain('private');
+  expect(await service.handleHosted('https://unapproved.example/', { operation: 'inferenceConnections' })).toEqual([]);
+  await expect(service.handleNative({ operation: 'inferenceComplete', id: record.id, revision: crypto.randomUUID(), requestId: crypto.randomUUID(), body: '{}' })).rejects.toThrow('access changed');
+  const storage = new S3Connections({ all: async () => [{ ...s3, hostedGrants: [] }], get: async () => s3, put: async () => { throw Error('Must not mutate grants'); }, remove: async () => {} });
+  expect(await storage.handleNative({ operation: 's3Connections' })).toMatchObject([{ id: s3.id, revision: s3.revision, hostedGrants: [] }]);
+  expect(await storage.handleHosted('https://unapproved.example/', { operation: 's3Connections' })).toEqual([]);
+});

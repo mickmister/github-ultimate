@@ -7,6 +7,7 @@ const root = resolve('dist');
 const server = createServer(async (req, res) => {
   try {
     let path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (path === '/favicon.ico') { res.writeHead(204); res.end(); return; }
     if (path === '/') path = '/index.html';
     if (!extname(path)) path += '.html';
     const file = resolve(root, '.' + path);
@@ -17,7 +18,7 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end('Not found'); }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}) });
 try {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport });
@@ -30,10 +31,10 @@ try {
     const base = `http://127.0.0.1:${server.address().port}`;
     await page.goto(base, { waitUntil: 'networkidle' });
     const input = page.locator('textarea');
-    await input.fill('Hello fixture');
+    await input.fill('Retain my draft');
     await input.press('Enter');
-    await page.getByText('Hello fixture', { exact: true }).waitFor();
-    await page.getByText('Hope that helps!', { exact: false }).waitFor({ timeout: 20000 });
+    await page.getByText('Select an inference connection and S3 storage in Connections.', { exact: false }).waitFor();
+    assert.equal(await input.inputValue(), 'Retain my draft');
     if (viewport.width < 768) {
       await page.getByRole('button', { name: 'Open sidebar', exact: true }).click();
       await page.getByText('Preview workspace', { exact: true }).waitFor();

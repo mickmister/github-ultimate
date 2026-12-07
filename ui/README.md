@@ -1,12 +1,52 @@
 # Alohak universal UI baseline
 
-An explicit local-fixture preview of Evan Bacon's Expo chat template, not a
-connected chat service. No provider key, backend, access-control implementation,
-Bead migration, Pi/S3 adapter, or native deployment URL is needed or supplied.
-Messages stream local samples and disappear on reload. History, model, settings,
-launch and account controls are demonstrations; small accessible ⓘ disclosures
-explain this on demand. Attachment pickers retain the template's local picker
-behavior on iOS, but do not upload anything. No fake personal Profile exists.
+Connected chat uses the same `PiChatRuntime` / `ChatHandle` API and pinned Pi
+Agent core as Pi Web. `shared/pi-chat.ts` owns canonical messages, turn state,
+immutable `browser-pi-checkpoint` v2 checkpoints and the existing S3 catalog.
+`hosted/pi-chat.ts` only adds browser workflow tools. Native uses `mobile/pi.ts`
+directly, never a fabricated deployment URL or a second engine/backend.
+
+## Connect and resume
+
+1. Open **Connections and models**. Existing compatible native metadata and
+   SecureStore secrets are read through the original `MobilePiStore` namespaces.
+   Custom inference/S3 and ChatGPT/GitHub settings reuse the existing native
+   components/services. Missing secrets or changed revisions require explicit
+   reconnect; grants and connection IDs are not rewritten by chat discovery.
+2. Reload saved connections after editing/sign-in, then explicitly select an
+   inference connection/model and S3 bucket/prefix. No default account fallback.
+3. Send from chat, or open **saved conversations** for the real S3 catalog.
+   Save failures retain the session and show **Retry save**; retry does not resend
+   the user turn. Interrupted turns require explicit Continue. Stop cannot undo
+   previously completed effects. Save/clear a draft before changing connections.
+4. After restart, select the same storage and model and open its catalog entry.
+   Existing checkpoint messages, tool receipts and workspace association survive.
+   Native does not execute workflow/codemode/source tools; it preserves their
+   saved state and displays canonical tool calls/results. Use Pi Web for those
+   capabilities. Do not interpret native tool rendering as execution support.
+
+On web, load through an existing approved Pi Web/extension host exposing protocol
+2 `piWebExtension`. A standalone Pages preview explicitly reports no host and
+retains rejected drafts; it never falls back to fixture networking. Browser
+credentials stay in the host. Other template capability/attachment demos remain
+marked as mocks; the real composer has no info icon.
+
+## Qualification and remaining limitations
+
+Controlled tests exercise the real Pi engine with fixture inference/storage,
+including both adapter constructors, save failure/retry/restart and model/storage
+isolation. They are not live-provider/S3 or device evidence. Expo web/iOS/Android
+JS exports and a disconnected desktop/phone browser smoke passed. Native streaming
+uses existing Expo fetch plus a Response stream compatibility shim. Metro scopes
+the pinned Pi 1.5.2 SDK to its portable exports; `native/pi-model-helpers.js` is a
+small attributed upstream helper copy and must be revalidated on Pi upgrades.
+
+No signed-device interaction, same-ID upgrade/keychain migration, native keyboard
+acceptance, live sign-in, provider/S3 or independent merged-candidate review was
+performed here. Full Pi Web build requires its separate `pi-web/client` install;
+the existing runtime browser bundle/portability check passed independently.
+Parallel keyboard/preview/gallery/EAS work must be qualified after integration.
+No paid build/release/OTA or credential provisioning was requested.
 
 ## Independent setup and required checks
 
@@ -27,13 +67,14 @@ CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:web
 CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:native
 pnpm --dir ui exec playwright install chromium
 pnpm --dir ui run test:browser
+# Or use installed Chromium: PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 # Legacy helper and native fingerprint regressions use existing root setup:
 pnpm install --frozen-lockfile
 pnpm exec vitest run tests/mobile-eas.test.ts
 ```
 
 The browser script owns a foreground HTTP server with cleanup, serves the actual
-static export, exercises fixture submission/streaming and all main routes at
+static export, exercises disconnected-host draft retention and all main routes at
 1440×900 and 390×844. Every page error, console error, failed request and HTTP
 error fails the check; no React error filtering. Playwright's browser download is
 private HOME state, not a source artifact. Linux browser OS libraries may require

@@ -63,9 +63,13 @@ test('manual UI workflow has isolated setup, fixed tools, secrets and build-only
   const ota = read('../../.github/workflows/mobile-update-eas.yml');
   assert.ok(ota.includes('  push:')); assert.ok(!ota.includes('EAS_APP_TARGET: ui'));
 });
-test('fixture cannot call a provider and fake Profile is absent', () => {
+test('connected composer uses shared host API and fake Profile is absent', () => {
   const source = read('../src/app/index.tsx');
-  assert.ok(source.includes('const chat = useMockChat()'));
+  assert.ok(source.includes('useSession()') && !source.includes('useMockChat'));
+  const native = read('../src/pi/runtime.ts'), web = read('../src/pi/runtime.web.ts');
+  assert.ok(native.includes('shared/pi-chat') && native.includes('handleNative'));
+  assert.ok(web.includes('piWebExtension') && !web.includes('mobile/pi'));
+  assert.ok(!web.includes('useMockChat'));
   assert.ok(!source.includes('useAIChat') && !source.includes('@ai-sdk'));
   for (const path of ['../src/components/sidebar.web.tsx', '../src/components/drawer-content.tsx', '../src/app/(settings)/settings.tsx']) assert.ok(!/Evan Bacon|developer@expo.dev|\bProfile\b/.test(read(path)));
 });

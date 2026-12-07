@@ -1,3 +1,4 @@
+import { SessionProvider } from '@/pi/context';
 import {
   DrawerContent,
   DrawerProvider,
@@ -23,32 +24,6 @@ import { Uniwind, useCSSVariable } from "uniwind";
 
 const GLASS = isLiquidGlassAvailable();
 const IS_ANDROID = process.env.EXPO_OS === "android";
-const MODELS = [
-  {
-    id: "opus-4.6",
-    label: "Opus 4.6",
-    subtitle: "Most capable for ambitious work",
-  },
-  {
-    id: "sonnet-4.6",
-    label: "Sonnet 4.6",
-    subtitle: "Most efficient for everyday tasks",
-  },
-  {
-    id: "haiku-4.5",
-    label: "Haiku 4.5",
-    subtitle: "Fastest for quick answers",
-  },
-] as const;
-
-const MORE_MODELS = [
-  { id: "opus-4.5", label: "Opus 4.5" },
-  { id: "opus-3", label: "Opus 3" },
-  { id: "sonnet-4.5", label: "Sonnet 4.5" },
-] as const;
-
-const ALL_MODELS = [...MODELS, ...MORE_MODELS];
-
 function ThemeProvider(props: { children: React.ReactNode }) {
   const colorScheme = useColorScheme();
   return (
@@ -68,11 +43,11 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <KeyboardProvider>
-        <ModelProvider models={ALL_MODELS}>
+        <SessionProvider><ModelProvider models={[]}>
           <DrawerProvider>
             <RootDrawer />
           </DrawerProvider>
-        </ModelProvider>
+        </ModelProvider></SessionProvider>
         {process.env.EXPO_OS !== "ios" && <StatusBar style="auto" />}
       </KeyboardProvider>
     </ThemeProvider>

@@ -1,3 +1,4 @@
+import { SessionProvider } from '@/pi/context';
 import { MockInfo } from "@/components/mock-info";
 import { ModelProvider } from "@/components/model-context";
 import { DrawerProvider } from "@/components/drawer-content";
@@ -12,7 +13,7 @@ export default function RootLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   return (
-    <ModelProvider models={[{ id: "sonnet-4.6", label: "Sonnet 4.6" }]}><DrawerProvider><View className="flex h-dvh w-full flex-row bg-sidebar">
+    <SessionProvider><ModelProvider models={[]}><DrawerProvider><View className="flex h-dvh w-full flex-row bg-sidebar">
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen((v) => !v)}
@@ -45,6 +46,6 @@ export default function RootLayout() {
           <Stack screenOptions={{ headerShown: false }} />
         </View>
       </View>
-    </View></DrawerProvider></ModelProvider>
+    </View></DrawerProvider></ModelProvider></SessionProvider>
   );
 }

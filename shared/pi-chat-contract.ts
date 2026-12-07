@@ -1,0 +1,39 @@
+import type { PublicInferenceConnection } from '../src/inference-protocol';
+import type { PublicS3Connection } from '../src/s3-protocol';
+import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import type { WorkflowDelivery, WorkflowObservation } from '../src/workflow-interface';
+/** Canonical runtime messages come from the pinned published Pi SDK. */
+export type ChatMessage = Extract<AgentMessage, { role: 'user' | 'assistant' | 'toolResult' }>;
+export type ChatWorkspace = { repository: string; workspace: string };
+export type SavedChat = { sessionId: string; reference: string; label: string; updatedAt: string; messageCount: number; workspace?: ChatWorkspace };
+export type ChatCatalog = { chats: SavedChat[]; copied?: { storage: string; conversations: number }[] };
+export type ChatWorkflow = { execution: WorkflowDelivery & { storageRepository?: string }; observation?: WorkflowObservation; observedAt?: string; error?: string };
+export function workflowNeedsRefresh(workflow: ChatWorkflow) {
+  const observed = workflow.observation;
+  if (observed?.executionState !== 'completed') return true;
+  // Completion and review publication are separate. Do not stop observing a
+  // delivered run while its review/analysis projection is still arriving.
+  const analysis = observed.progress?.analysis ?? observed.result?.analysis;
+  if (analysis === 'pending' || analysis === 'running') return true;
+  if (observed.result?.delivery?.status !== 'delivered') return false;
+  // Failed CI can be rerun independently of the completed development execution.
+  return !observed.sourceCi || observed.sourceCi.partial || observed.sourceCi.state !== 'success';
+}
+export type ChatSnapshot = { sessionId?: string; reference?: string; title: string; messages: ChatMessage[]; busy: boolean; dirty: boolean; saving?: boolean; saveError?: string; working?: boolean; phase: 'idle' | 'pending' | 'interrupted'; error?: string; streaming?: boolean; telemetry?: import('../hosted/pi-telemetry').PiTelemetryStatus; workflows?: ChatWorkflow[]; workflowNotices?: import('../src/workflow-notifications').WorkflowNotice[]; sources?: { state: 'loading' | 'full' | 'directory' | 'error'; message: string } };
+export interface ChatHandle {
+  snapshot(): ChatSnapshot;
+  subscribe(listener: () => void): () => void;
+  retrySave(): Promise<void>;
+  send(text?: string): Promise<void>;
+  stop(): void;
+  refreshWorkflows?(signal?: AbortSignal): Promise<void>;
+}
+/** Public host-neutral session surface. Secrets never cross this boundary. */
+export interface PiChatRuntime {
+  protocolVersion: 2;
+  connections(): Promise<{ inference: PublicInferenceConnection[]; storage: PublicS3Connection[] }>;
+  storageId(storage: PublicS3Connection): string;
+  list(storage: PublicS3Connection): Promise<ChatCatalog>;
+  create(inference: PublicInferenceConnection, storage: PublicS3Connection, workspace?: ChatWorkspace): ChatHandle;
+  restore(inference: PublicInferenceConnection, storage: PublicS3Connection, sessionId: string, reference: string): Promise<ChatHandle>;
+}

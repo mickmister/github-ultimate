@@ -4,7 +4,7 @@ import "@/global.css";
 import { Icon } from "@/components/icon";
 import { TouchableGlass } from "@/components/touchable-glass";
 import { SafeAreaView } from "@/components/tw";
-import { MOCK_CHATS } from "@/utils/mock-chats";
+
 import { cn } from "@/utils/tailwind";
 import type { Href } from "expo-router";
 import { Plus } from "lucide-react-native";
@@ -133,14 +133,8 @@ export function DrawerContent({
         <Text className="text-[13px] font-semibold text-muted-foreground px-6 pt-5 pb-1.5">
           Recents
         </Text>
-        {MOCK_CHATS.map((chat) => (
-          <DrawerChatItem
-            key={chat.id}
-            title={chat.title}
-            active={chat.id === "1"}
-            onPress={() => onNavigate("/")}
-          />
-        ))}
+        <DrawerNavItem label="Saved conversations" onPress={() => onNavigate("/chats")} />
+        <DrawerNavItem label="Connections" onPress={() => onNavigate("/connections")} />
       </ScrollView>
 
       {/* Footer */}
