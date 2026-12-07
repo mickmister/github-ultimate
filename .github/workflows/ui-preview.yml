@@ -1,0 +1,59 @@
+name: Expo UI browser preview
+on:
+  push:
+    branches: ['**', '!gh-pages']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'mickmister/github-ultimate' && startsWith(github.ref, 'refs/heads/') && github.ref_name != 'gh-pages'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pages: write
+      statuses: write
+    # Same non-cancelling lock as the legacy publisher, including live readback.
+    concurrency:
+      group: github-ultimate-pages-publication
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.report.outputs.url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.0'
+      - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui run check
+      - run: pnpm --dir ui run test:release
+      - run: node scripts/build-ui-preview.mjs
+      - run: pnpm --dir ui exec playwright install --with-deps chromium
+      - run: pnpm --dir ui run test:browser
+      - name: Require artifact-free Pages branch source before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deploy-pages-branch.mjs --check
+      - name: Reconcile only the UI slot into shared gh-pages
+        id: publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAGES_APP: ui
+        run: node scripts/publish-hosted.mjs
+      - name: Deploy shared branch tree (no Actions payload artifacts)
+        id: deploy
+        if: steps.publish.outputs.skipped != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deploy-pages-branch.mjs
+      - name: Verify served identity and report canonical preview
+        id: report
+        if: steps.publish.outputs.skipped != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+          PREVIEW_PATH: ${{ steps.publish.outputs.preview_path }}
+        run: node scripts/report-ui-preview.mjs

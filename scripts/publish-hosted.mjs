@@ -30,14 +30,19 @@ export async function payloadSize(directory) {
 // One current tree per branch; no per-commit copies, source maps, dependencies,
 // test recordings or extension ZIPs. Git history is ordinary append-only history
 // (not force-squashed); its cumulative storage is intentionally not claimed bounded.
-export async function publishHosted({ remote, source, output, branch, sha, token, deleted = false, piWebStorybook }) {
+export async function publishHosted({ remote, source, output, branch, sha, token, deleted = false, piWebStorybook, ui }) {
   if (!branch || branch === 'gh-pages' || !/^[a-f0-9]{40,64}$/.test(sha)) throw new Error('Invalid source branch or SHA.');
-  if (!deleted && await payloadSize(source) > previewLimit) throw new Error('Hosted preview exceeds the 36 MiB payload limit.');
-  if (!deleted && (!await readFile(join(source, 'index.html'), 'utf8') || JSON.parse(await readFile(join(source, 'build.json'), 'utf8')).sha !== sha)) throw new Error('Built hosted page does not match the source SHA.');
+  if (!deleted && !ui && await payloadSize(source) > previewLimit) throw new Error('Hosted preview exceeds the 36 MiB payload limit.');
+  if (!deleted && !ui && (!await readFile(join(source, 'index.html'), 'utf8') || JSON.parse(await readFile(join(source, 'build.json'), 'utf8')).sha !== sha)) throw new Error('Built hosted page does not match the source SHA.');
   if (!deleted && piWebStorybook) {
     if (await payloadSize(piWebStorybook) > piWebStorybookLimit) throw new Error('Pi Web Storybook exceeds the 14 MiB payload limit.');
     const metadata = JSON.parse(await readFile(join(piWebStorybook, 'build.json'), 'utf8'));
     if (metadata.sha !== sha || metadata.kind !== 'pi-web-storybook' || metadata.storiesOnly !== true || !await readFile(join(piWebStorybook, 'index.html'), 'utf8')) throw new Error('Pi Web Storybook does not match the source SHA.');
+  }
+  if (!deleted && ui) {
+    if (await payloadSize(ui) > previewLimit) throw new Error('Expo UI exceeds 36 MiB.');
+    const metadata = JSON.parse(await readFile(join(ui, 'build.json'), 'utf8'));
+    if (metadata.sha !== sha || metadata.branch !== branch || metadata.kind !== 'expo-ui' || !await readFile(join(ui, 'index.html'), 'utf8')) throw new Error('Expo UI source identity mismatch.');
   }
   const directory = await mkdtemp(join(tmpdir(), 'github-ultimate-pages-'));
   const env = { ...process.env, GIT_AUTHOR_NAME: 'github-actions[bot]', GIT_AUTHOR_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com', GIT_COMMITTER_NAME: 'github-actions[bot]', GIT_COMMITTER_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com', GIT_TERMINAL_PROMPT: '0' };
@@ -72,9 +77,19 @@ export async function publishHosted({ remote, source, output, branch, sha, token
       await rm(target, { recursive: true, force: true }); delete manifest[branch];
       await rm(storyTarget, { recursive: true, force: true });
     } else {
-      await rm(target, { recursive: true, force: true });
-      await mkdir(target, { recursive: true }); await cp(source, target, { recursive: true });
-      manifest[branch] = { directory: previewDirectory(branch), sha };
+      if (ui) {
+        await rm(join(target, 'ui'), { recursive: true, force: true });
+        await mkdir(target, { recursive: true });
+        await cp(ui, join(target, 'ui'), { recursive: true });
+        manifest[branch] = { ...manifest[branch], directory: previewDirectory(branch), uiSha: sha };
+      } else {
+        // Legacy publication owns everything except the independently built UI.
+        await mkdir(target, { recursive: true });
+        for (const entry of await readdir(target)) if (entry !== 'ui') await rm(join(target, entry), { recursive: true, force: true });
+        if ((await readdir(source)).includes('ui')) throw new Error('Hosted payload cannot own the Expo UI slot.');
+        await cp(source, target, { recursive: true });
+        manifest[branch] = { ...manifest[branch], directory: previewDirectory(branch), sha };
+      }
       if (piWebStorybook) {
         await rm(storyTarget, { recursive: true, force: true });
         await mkdir(storyTarget, { recursive: true }); await cp(piWebStorybook, storyTarget, { recursive: true });
@@ -91,7 +106,11 @@ export async function publishHosted({ remote, source, output, branch, sha, token
         await access(join(directory, 'pi-web-storybooks', entry.directory, 'index.html'));
         storybook += ` · <a href="./pi-web-storybooks/${entry.directory}/">Pi Web Storybook</a>`;
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
-      return `<li><a href="./previews/${entry.directory}/">${escape(name)}</a> <code>${entry.sha.slice(0, 12)}</code>${storybook}</li>`;
+      try {
+        await access(join(directory, 'previews', entry.directory, 'ui', 'index.html'));
+        storybook += ` · <a href="./previews/${entry.directory}/ui/">Expo UI (moving/latest)</a> · <a href="./previews/${entry.directory}/ui/build.json">UI source ${escape(entry.uiSha?.slice(0, 12) || 'unknown')}</a>`;
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      return `<li><a href="./previews/${entry.directory}/">${escape(name)}</a> <code>${entry.sha?.slice(0, 12) || "UI only"}</code>${storybook}</li>`;
     }))).join('\n');
     await writeFile(join(directory, 'index.html'), `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GitHub Ultimate branch previews</title><body><h1>GitHub Ultimate branch previews</h1><p>One current hosted bridge demo per branch. All preview paths share one origin.</p><ul>${links}</ul></body></html>\n`);
     await writeFile(join(directory, '.nojekyll'), '');
@@ -118,7 +137,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const deleted = process.env.GITHUB_EVENT_NAME === 'delete';
     if (deleted && event.ref_type !== 'branch') throw new Error('Only branch deletion is supported.');
     const selectedBranch = deleted ? event.ref : branch;
-    const result = await publishHosted({ remote: `https://github.com/${repository}.git`, source: resolve('hosted-dist'), piWebStorybook: deleted ? undefined : resolve('pi-web/client/storybook-static'), output: resolve('pages-site'), branch: selectedBranch, sha, token, deleted });
+    const result = await publishHosted({ remote: `https://github.com/${repository}.git`, source: resolve('hosted-dist'), ui: process.env.PAGES_APP === 'ui' ? resolve('ui/dist') : undefined, piWebStorybook: deleted || process.env.PAGES_APP === 'ui' ? undefined : resolve('pi-web/client/storybook-static'), output: resolve('pages-site'), branch: selectedBranch, sha, token, deleted });
     if (process.env.GITHUB_OUTPUT) await writeFile(process.env.GITHUB_OUTPUT, `skipped=${result.skipped}\npreview_path=${result.directory ?? ''}\n`, { flag: 'a' });
     console.log(JSON.stringify(result));
   } catch (error) { console.error(error.message); process.exitCode = 1; }

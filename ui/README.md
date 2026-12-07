@@ -120,3 +120,86 @@ Excluded upstream local `.agents/`, `.claude/`, `.vscode/`, skills lock and agen
 instructions; `.eas/workflows/` (upstream deployment automation); `.env.example`
 (no provider configuration used); Bun lock. No Git metadata, secrets, generated
 Expo/native/export output or dependencies belong in the source delivery.
+
+## Automatic Expo browser previews
+
+`.github/workflows/ui-preview.yml` independently runs on branch pushes (except
+`gh-pages`) and manual dispatch. It frozen-installs **only ui**, typechecks, runs
+release checks, builds the real Expo static export, and strictly browser-tests it
+at desktop/phone sizes before publication. It is intentionally not gated by the
+legacy Pi Web browser matrix; that matrix and its verify gate remain unchanged.
+No fixture chat is represented as connected inference.
+
+`scripts/build-ui-preview.mjs` computes the existing hashed `previewDirectory`
+and configures Expo `experiments.baseUrl` for
+`/<repository>/previews/<previewDirectory>/ui`. Native builds leave that base empty.
+To reproduce the exact nested-base export/check locally:
+
+```sh
+node scripts/build-ui-preview.mjs
+pnpm --dir ui run test:browser
+```
+
+The browser server serves only that nested prefix, with no SPA fallback. Every
+exported HTML route (including settings group aliases, sitemap and not-found)
+is opened directly and refreshed; failed assets/requests and console/page errors
+fail. Interaction checks cover accepted Enter and Send, refocus, streaming content,
+empty/whitespace/generating rejection, Shift+Enter and simulated composition.
+Shared acceptance tests assert blur and dismissal ordering; real RN
+`Keyboard.dismiss()` is invoked by ChatProvider. These are **not** physical-device
+keyboard checks; iOS/Android touch and hardware keyboard/device acceptance remain
+for a device operator. Native multiline Return remains newline, not forced Send.
+
+### Pages operator prerequisite / no fabricated live acceptance
+
+To avoid Actions artifacts entirely for this feature, **both** Pages publisher
+lanes now use the shared non-force `gh-pages` branch and GitHub's branch build API,
+not an uploaded Pages artifact. An authorized operator must configure repository
+Settings → Pages → **Deploy from a branch**, `gh-pages`, `/ (root)` before delivery.
+The workflows check this via `GET /pages` **before writing gh-pages** and fail
+explicitly if still configured for Actions (`build_type: workflow`). This source
+change does not mutate repository configuration. Token Pages read/write, contents
+write and statuses write permissions and github-pages environment access are
+required. No workflow/native build/publication was dispatched during implementation;
+no live CI success or served readback has yet been observed. Legacy hosted
+publication also requires this source setting after this change; existing legacy
+build/browser gates are not weakened or claimed passing by the new UI job.
+
+Both jobs use `github-ultimate-pages-publication`, cancel-in-progress false.
+The existing publisher fetches the latest shared tree, checks current source heads,
+prunes deleted branches and pushes normally (no force); a racing external writer
+causes failure instead of clobbering it. UI publication owns only `ui/` within its
+branch preview. Legacy publication preserves that directory, all peers and separate
+UI provenance. Existing payload/site size limits still fail closed; adding a
+~10 MB UI to an already-full site may require an explicit storage-budget decision,
+not silent eviction of live branch previews. Git history is not a bounded cache.
+
+The Pages index links **Expo UI (moving/latest)** and the UI's served `build.json`.
+That identity document records exact source SHA, source commit URL, branch, base
+and exact Actions run/attempt URL. After a successful branch build, the UI lane
+polls the actual public identity document and emits the `github-pages/expo-ui`
+status and compact summary links only when its SHA matches. Moving URLs are not
+immutable per-commit deployments; identity is checked at publication time.
+
+### Workspace preview slot registration (operator follow-up)
+
+The supported authority is the selected workspace's nugs `workspace-config.json`,
+not a repository-local invented registry. Pinned sibling inspection was unavailable
+in this implementer invocation, and that repository is outside this role's write
+authority. No shared-root nugs publication or slot registration is claimed.
+An authorized workspace-config editor should **append** this slot to the existing
+`mickmister/github-ultimate` repository entry, preserving all slots/providers:
+
+```json
+{"id":"expo-ui","title":"Expo UI","service":"expo-ui","provider":{"kind":"github-pages","baseUrl":"https://mickmister.github.io/github-ultimate/","path":"previews/{previewDirectory}/ui/"}}
+```
+
+Use the workspace repository's applicable nugs skills for any snapshot publication;
+refresh Preview slots after the authoritative config is published. The Pages index
+and successful CI status provide discovery independently of that pending effect.
+
+Tooling note: no Git-owned Nix environment or lock was present. Existing native
+Node 22.23.4/pnpm 12.18.0 and frozen project locks were used here, with Playwright
+Chromium downloaded into private HOME. A missing optional search tool was used via
+`nix shell https://releases.nixos.org/nixpkgs/nixpkgs-27.05pre1135301.9166c1c574e3/nixexprs.tar.zst#ripgrep --command rg ...`;
+that task-local search shell is not a project runtime dependency or cache claim.

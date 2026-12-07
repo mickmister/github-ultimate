@@ -5,7 +5,7 @@ import {
   GlassView,
   isLiquidGlassAvailable,
 } from "expo-glass-effect";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 
@@ -141,14 +141,13 @@ export function PromptInputTextarea({
   placeholder?: string;
   maxLength?: number;
 }) {
-  const { input, setInput } = useChatContext();
-  const inputRef = useRef<TextInput>(null);
+  const { input, setInput, composerRef: inputRef } = useChatContext();
 
   useEffect(() => {
     if (input === "") {
-      inputRef.current?.clear();
+      inputRef?.current?.clear();
     }
-  }, [input]);
+  }, [input, inputRef]);
 
   return (
     <TextInput
@@ -188,6 +187,8 @@ export function PromptInputSubmit() {
         margin: 5,
       })}
       className={disabled ? "bg-secondary" : "bg-foreground"}
+      accessibilityRole="button"
+      accessibilityLabel="Send message"
       onPress={onSend}
       disabled={disabled}
     >

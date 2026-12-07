@@ -36,10 +36,22 @@ test('publisher replaces one preview per branch, preserves peers, prunes deletio
     expect(await readFile(join(output, 'index.html'), 'utf8')).toContain(`./pi-web-storybooks/${previewDirectory('feature/a')}/`);
     expect(await readFile(join(output, 'pi-web-storybooks', previewDirectory('main'), 'index.html'), 'utf8')).toContain('Pi Web components');
     expect(await readdir(join(output, 'previews', previewDirectory('main')))).not.toContain('pi-web-storybook');
+    // Independent UI publication must preserve hosted assets, peers and provenance;
+    // the next legacy publication must preserve the UI in turn.
+    const ui = join(root, 'expo-ui'); await mkdir(ui);
+    await writeFile(join(ui, 'index.html'), '<h1>Expo</h1>');
+    await writeFile(join(ui, 'build.json'), JSON.stringify({ kind: 'expo-ui', sha, branch: 'main' }));
+    const publishUi = () => publishHosted({ remote, ui, output, branch: 'main', sha });
+    await publishUi();
+    expect(await readFile(join(output, 'previews', previewDirectory('main'), 'obsolete.js'), 'utf8')).toBe('old bundle');
+    expect(await readFile(join(output, 'index.html'), 'utf8')).toContain(`./previews/${previewDirectory('main')}/ui/`);
+    expect(JSON.parse(await readFile(join(output, 'previews.json'), 'utf8')).main).toMatchObject({ sha, uiSha: sha });
+    expect(await readdir(join(output, 'previews', previewDirectory('feature/a')))).not.toContain('ui');
     await rm(join(source, 'obsolete.js')); await writeFile(join(source, 'new.js'), 'new bundle');
     await publish('main');
     expect(await readdir(join(output, 'previews', previewDirectory('main')))).not.toContain('obsolete.js');
     expect(await readdir(join(output, 'previews', previewDirectory('feature/a')))).toContain('obsolete.js');
+    expect(await readFile(join(output, 'previews', previewDirectory('main'), 'ui/index.html'), 'utf8')).toContain('Expo');
     const manifest = JSON.parse(await readFile(join(output, 'previews.json'), 'utf8'));
     expect(Object.keys(manifest)).toHaveLength(2);
     const priorPages = git(['ls-remote', 'origin', 'refs/heads/gh-pages']);

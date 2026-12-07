@@ -1,5 +1,5 @@
 import { ArrowUp, Paperclip } from "lucide-react";
-import { Children, type ReactNode, isValidElement } from "react";
+import { Children, type ReactNode, isValidElement, useRef, useEffect } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -116,10 +116,25 @@ export function PromptInputTextarea({
   placeholder?: string;
   maxLength?: number;
 }) {
-  const { input, setInput, onSend } = useChatContext();
+  const { input, setInput, onSend, composerRef } = useChatContext();
+  const composing = useRef(false);
+  // RN Web filters composition props. Listen on its DOM ref, only in this adapter.
+  useEffect(() => {
+    const node = composerRef?.current as unknown as HTMLTextAreaElement | null;
+    if (!node) return;
+    const start = () => { composing.current = true; };
+    const end = () => { composing.current = false; };
+    node.addEventListener('compositionstart', start);
+    node.addEventListener('compositionend', end);
+    return () => {
+      node.removeEventListener('compositionstart', start);
+      node.removeEventListener('compositionend', end);
+    };
+  }, [composerRef]);
 
   return (
     <TextInput
+      ref={composerRef}
       nativeID="composer"
       className="min-h-24 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground/35 outline-none"
       style={{ maxHeight: 200, resize: "none" } as any}
@@ -132,7 +147,10 @@ export function PromptInputTextarea({
       onKeyPress={(e) => {
         if (
           (e as any).nativeEvent.key === "Enter" &&
-          !(e as any).nativeEvent.shiftKey
+          !(e as any).nativeEvent.shiftKey &&
+          !(e as any).nativeEvent.isComposing &&
+          (e as any).nativeEvent.keyCode !== 229 &&
+          !composing.current
         ) {
           e.preventDefault();
           onSend();
@@ -151,6 +169,8 @@ export function PromptInputSubmit() {
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Send message"
       onPress={onSend}
       disabled={disabled}
       className={`flex h-7 w-7 items-center justify-center rounded-xl transition-all duration-200 ${

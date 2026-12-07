@@ -55,8 +55,10 @@ function useMockChat() {
   const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mockIndexRef = useRef(0);
 
-  const handleSend = useCallback(async () => {
-    if (!input.trim() || isGenerating) return;
+  const sendingRef = useRef(false);
+  const handleSend = useCallback(() => {
+    if (!input.trim() || sendingRef.current) return false;
+    sendingRef.current = true;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
@@ -80,45 +82,49 @@ function useMockChat() {
     streamingRef.current = "";
     streamingStore.set("");
 
-    try {
-      const mockText =
-        MOCK_RESPONSES[mockIndexRef.current % MOCK_RESPONSES.length];
-      mockIndexRef.current++;
+    void (async () => {
+      try {
+        const mockText =
+          MOCK_RESPONSES[mockIndexRef.current % MOCK_RESPONSES.length];
+        mockIndexRef.current++;
 
-      await mockStreamResponse(mockText, (token) => {
-        streamingRef.current += token;
-        if (!throttleRef.current) {
-          throttleRef.current = setTimeout(() => {
-            streamingStore.set(streamingRef.current);
-            throttleRef.current = null;
-          }, STREAMING_THROTTLE_MS);
+        await mockStreamResponse(mockText, (token) => {
+          streamingRef.current += token;
+          if (!throttleRef.current) {
+            throttleRef.current = setTimeout(() => {
+              streamingStore.set(streamingRef.current);
+              throttleRef.current = null;
+            }, STREAMING_THROTTLE_MS);
+          }
+        });
+      } catch (err) {
+        console.error("Generation error:", err);
+        streamingRef.current = "Error generating response";
+      } finally {
+        if (throttleRef.current) {
+          clearTimeout(throttleRef.current);
+          throttleRef.current = null;
         }
-      });
-    } catch (err) {
-      console.error("Generation error:", err);
-      streamingRef.current = "Error generating response";
-    } finally {
-      if (throttleRef.current) {
-        clearTimeout(throttleRef.current);
-        throttleRef.current = null;
-      }
-      const finalContent = streamingRef.current;
-      setMessages((prev) => {
-        const updated = [...prev];
-        const lastIdx = updated.length - 1;
-        updated[lastIdx] = {
-          ...updated[lastIdx],
-          content: finalContent,
-        };
-        return updated;
-      });
-      streamingRef.current = "";
-      streamingStore.set("");
-      setIsGenerating(false);
+        const finalContent = streamingRef.current;
+        setMessages((prev) => {
+          const updated = [...prev];
+          const lastIdx = updated.length - 1;
+          updated[lastIdx] = {
+            ...updated[lastIdx],
+            content: finalContent,
+          };
+          return updated;
+        });
+        streamingRef.current = "";
+        streamingStore.set("");
+        sendingRef.current = false;
+        setIsGenerating(false);
 
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
-  }, [input, isGenerating, messages, streamingStore]);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    })();
+    return true;
+  }, [input, messages, streamingStore]);
 
   return {
     messages,
