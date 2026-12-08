@@ -16,7 +16,6 @@ import {
   Share,
   SquarePen,
   Trash2,
-  User,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";

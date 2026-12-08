@@ -52,11 +52,14 @@ compilation, signing, installation, SwiftUI/device behavior or binary acceptance
 tsrs checker. `vite.config.ts` configures React/TypeScript linting. Formatting is
 skipped (`--no-fmt`); run `pnpm --dir ui exec vp fmt` explicitly if wanted.
 `check:tsc` keeps the original compiler command. `lint:expo` keeps Expo ESLint
-for comparison and rules not yet reconciled with Oxlint. Existing findings are
-visible warnings in Vite+; debugger statements, unreachable code and TypeScript
-errors fail checks. This is not a zero-warning baseline or exact ESLint parity.
-In particular, old Expo lint fails with 15 existing errors (React Compiler
-refs/immutability checks, largely around Reanimated) and 15 warnings.
+for comparison and rules not yet reconciled with Oxlint. Both Vite+ and Expo
+lint now have zero-warning baselines, and `check`/`lint` use `--deny-warnings`
+to block regressions. Compatibility rules are limited to shared-value
+immutability in the native conversation/drawer and deferred Gesture.Pan ref
+callbacks in the drawer. The actual render-time conversation ref update moved
+to a layout effect; callback dependencies and optional platform-effect promise
+handling were repaired. The Node test-call exception does not allow arbitrary
+floating promises; a negative probe verified that they still fail checks.
 
 The new `ui-checks.yml` runs checks and release tests on UI push/PR changes.
 The manual EAS workflow also picks up the new `check` script. Expo start/export,
@@ -65,9 +68,12 @@ Node release tests and Playwright browser tests keep their original commands;
 
 Latest tested Vite+ 1.9.0/Oxlint 1.96.0 crashed with SIGILL on this VM even for
 `--version`; 1.8.0/Oxlint 1.94.0 works. The VM exposes an older CPU without AVX2,
-but the exact cause is unconfirmed. Both dependency and lockfile are pinned.
+but the exact cause is unconfirmed. Direct native-binding loading narrowed the
+regression to Oxlint 1.95.0 onward, independently of CLI/project configuration.
+Both dependency and lockfile are pinned.
 
-Three sequential rounds, Linux x64, Node 22.23.5, six exposed CPUs (Intel
+Historical adoption measurements (before the zero-warning cleanup): three
+sequential rounds, Linux x64, Node 22.23.5, six exposed CPUs (Intel
 i7-3720QM model), dependencies installed, fresh processes, no task-result cache,
 first sample included, ordinary filesystem caches warm:
 
@@ -88,7 +94,13 @@ application probe failed as expected and was removed; both release tests passed.
 
 Reproduce with `node --experimental-strip-types ui/scripts/benchmark-checks.mts`
 from the repository root after installing UI dependencies. The script records
-every status and treats the known Expo lint baseline separately.
+every status; Expo lint now passes after the cleanup above.
+
+The follow-up web export and strict Chromium smoke passed at 1440px and 390px,
+including fixture streaming, sidebar interaction and all main routes. A default
+cold export exceeded the local 180-second bound; limiting Metro to two workers
+completed both bundles in about 66 seconds. On this constrained VM use
+`CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui exec expo export --platform web --max-workers 2`.
 
 Research: [local installation](https://viteplus.dev/guide/local-cli),
 [migration](https://viteplus.dev/guide/migrate),

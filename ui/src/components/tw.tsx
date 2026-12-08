@@ -37,7 +37,6 @@ const FallbackAppleGlassView = ({
   children,
   style,
   className,
-  ...rest
 }: FallbackAppleGlassViewProps) => {
   return (
     <BlurView

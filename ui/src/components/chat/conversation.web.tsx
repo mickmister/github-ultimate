@@ -1,4 +1,3 @@
-import { FlatList } from "react-native";
 import {
   createContext,
   use,
@@ -8,7 +7,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { LayoutChangeEvent, Pressable, Text, View } from "react-native";
+import { FlatList, LayoutChangeEvent, Pressable, Text, View } from "react-native";
 
 import { useChatContext } from "./chat-context";
 import type { ChatMessage } from "./types";

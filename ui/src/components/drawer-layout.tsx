@@ -149,7 +149,8 @@ export function DrawerLayout({
   const onGestureFinish = React.useCallback(
     (nextOpen: boolean) => {
       endInteraction();
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      // Haptics are optional on unsupported devices and must not break gestures.
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       if (nextOpen) {
         Keyboard.dismiss();
       }

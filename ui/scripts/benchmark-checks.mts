@@ -25,5 +25,5 @@ for (let run = 0; run < 3; run++) {
 console.log(JSON.stringify({ node: process.version, cpu: cpus()[0]?.model, runs: 3, results: results.map((entry) => ({
   ...entry, medianMs: [...entry.samples].sort((a, b) => a - b)[1],
 })) }, null, 2));
-// The old Expo lint baseline has existing errors. Record failures, do not hide them.
-if (results.filter((entry) => entry.name !== 'expo-lint-uncached').some((entry) => entry.statuses.some((status) => status !== 0))) process.exitCode = 1;
+// Every baseline is now clean; any failed sample makes the benchmark fail.
+if (results.some((entry) => entry.statuses.some((status) => status !== 0))) process.exitCode = 1;

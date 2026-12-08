@@ -6,7 +6,6 @@ import {
   Bell,
   ChevronRight,
   CircleDollarSign,
-  CircleUser,
   Globe,
   LayoutGrid,
   Link2,

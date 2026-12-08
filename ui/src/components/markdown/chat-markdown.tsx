@@ -78,11 +78,11 @@ export function ChatMarkdown({ children }: { children: string }) {
       styles={markdownStyles}
       onLinkPress={(url) => {
         if (process.env.EXPO_OS === "web") {
-          Linking.openURL(url);
+          void Linking.openURL(url).catch((error) => console.error("Unable to open link", error));
         } else {
-          WebBrowser.openBrowserAsync(url, {
+          void WebBrowser.openBrowserAsync(url, {
             presentationStyle: WebBrowser.WebBrowserPresentationStyle.AUTOMATIC,
-          });
+          }).catch((error) => console.error("Unable to open link", error));
         }
       }}
       renderRules={{

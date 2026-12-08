@@ -31,7 +31,7 @@ export default class ASTRenderer {
   }: ASTRendererOptions) {
     this._renderRules = {
       ...defaultRenderRules,
-      ...(renderRules || {}),
+      ...renderRules,
     };
     this._styles = getMergedStyles(styles, mergeStyle);
     this._listBulletStyle = listBulletStyle;

@@ -4,6 +4,7 @@ import {
   createContext,
   use,
   useCallback,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
@@ -31,7 +32,6 @@ const IS_GLASS = isLiquidGlassAvailable();
 
 const AnimatedLegendList = Animated.createAnimatedComponent(LegendList);
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Reanimated animated styles are opaque worklet objects
 type AnimatedStyle = any;
 
 type ConversationContextValue = {
@@ -155,13 +155,13 @@ export function Conversation({
 
   const onScrollViewLayout = useCallback((e: LayoutChangeEvent) => {
     scrollViewHeight.value = e.nativeEvent.layout.height;
-  }, []);
+  }, [scrollViewHeight]);
 
   const onScroll = useCallback(
     (event: { nativeEvent: { contentOffset: { y: number } } }) => {
       scrollY.value = event.nativeEvent.contentOffset.y;
     },
-    [],
+    [scrollY],
   );
 
   const onContentSizeChange = useCallback((_width: number, height: number) => {
@@ -183,15 +183,17 @@ export function Conversation({
         });
       });
     }
-  }, []);
+  }, [isAtBottom, lastContentHeight, totalContentHeight, messagesOnlyHeight, currentFooterHeight, bottomInset]);
 
   const scrollToBottom = useCallback(() => {
     listRef.current?.scrollToEnd({
       animated: true,
       viewOffset: -bottomInset.value,
     });
-  }, []);
-  scrollToBottomRef.current = scrollToBottom;
+  }, [bottomInset]);
+  useLayoutEffect(() => {
+    scrollToBottomRef.current = scrollToBottom;
+  }, [scrollToBottom]);
 
   // -- Animated styles -----------------------------------------------------
   const topPadding = IS_GLASS ? 128 : 16;
@@ -243,7 +245,7 @@ export function Conversation({
     const h = e.nativeEvent.layout.height;
     composerHeight.value = h;
     setComposerOffsetHeight(h);
-  }, []);
+  }, [composerHeight]);
 
   // -- Context value -------------------------------------------------------
 

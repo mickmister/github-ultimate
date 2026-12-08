@@ -19,7 +19,7 @@ import { MainHeader } from "@/components/main-header";
 import * as Haptics from "expo-haptics";
 import { Link } from "expo-router";
 import { Plus } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 
 
@@ -58,7 +58,8 @@ function useMockChat() {
   const handleSend = useCallback(async () => {
     if (!input.trim() || isGenerating) return;
 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    // Optional device feedback must not interrupt message submission.
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
@@ -116,7 +117,7 @@ function useMockChat() {
       streamingStore.set("");
       setIsGenerating(false);
 
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }
   }, [input, isGenerating, messages, streamingStore]);
 
@@ -132,7 +133,7 @@ function useMockChat() {
 
 export default function ChatScreen() {
   const chat = useMockChat();
-  const { messages, isGenerating, streamingStore } = chat;
+  const { isGenerating, streamingStore } = chat;
 
   const renderMessage = useCallback(
     ({ item }: { item: ChatMessage }) => {
