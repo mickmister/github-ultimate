@@ -7,8 +7,10 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "lint": "expo lint",
-    "check": "tsc --noEmit",
+    "lint": "vp check --no-fmt",
+    "lint:expo": "expo lint",
+    "check": "vp check --no-fmt",
+    "check:tsc": "tsc --noEmit",
     "export:web": "expo export --platform web",
     "export:native": "expo export --platform ios --platform android --output-dir dist-native",
     "test:release": "node --experimental-strip-types --test tests/release.test.mts",
@@ -72,7 +74,8 @@
     "eas-cli": "27.7.2",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~56.0.4",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vite-plus": "1.8.0"
   },
   "private": true,
   "packageManager": "pnpm@12.18.0"

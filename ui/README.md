@@ -12,7 +12,8 @@ behavior on iOS, but do not upload anything. No fake personal Profile exists.
 
 `ui/` is its own pnpm workspace, deliberately outside the root workspace. Do not
 change root manifests to install it. Use Node 22.23.0 (workflow pin), pnpm 12.18.0
-and the locked EAS CLI 27.7.2. No Bun/npm operations, Vite adapter or Storybook.
+and the locked EAS CLI 27.7.2. Vite+ is used for static checks only; Expo/Metro
+owns development and exports. No Bun/npm operations or Storybook are required.
 The implementation runner supplied Node 22.23.4 and pnpm 12.18.0 already; no Nix
 files/lock existed in this repository, so the existing Node/Corepack convention
 was retained rather than introducing an unrelated Nix migration.
@@ -38,11 +39,62 @@ static export, exercises fixture submission/streaming and all main routes at
 error fails the check; no React error filtering. Playwright's browser download is
 private HOME state, not a source artifact. Linux browser OS libraries may require
 `pnpm --dir ui exec playwright install --with-deps chromium` on a fresh runner.
-TypeScript checks application source; release tests run separately with Node's
-native type stripping. Optional dtrace-provider and protobufjs install scripts
+Vite+ checks application source and the explicit Node script/test projects;
+release tests run separately with Node's native type stripping. Optional
+dtrace-provider and protobufjs install scripts
 are explicitly denied in pnpm-workspace.yaml; EAS CLI help and config tests work
 without them. No native SDK is needed for JS exports. Exports do not prove native
 compilation, signing, installation, SwiftUI/device behavior or binary acceptance.
+
+### Vite+ checks and measured comparison
+
+`check` and `lint` use **Vite+ 1.8.0**, with type-aware Oxlint and the bundled
+tsrs checker. `vite.config.ts` configures React/TypeScript linting. Formatting is
+skipped (`--no-fmt`); run `pnpm --dir ui exec vp fmt` explicitly if wanted.
+`check:tsc` keeps the original compiler command. `lint:expo` keeps Expo ESLint
+for comparison and rules not yet reconciled with Oxlint. Existing findings are
+visible warnings in Vite+; debugger statements, unreachable code and TypeScript
+errors fail checks. This is not a zero-warning baseline or exact ESLint parity.
+In particular, old Expo lint fails with 15 existing errors (React Compiler
+refs/immutability checks, largely around Reanimated) and 15 warnings.
+
+The new `ui-checks.yml` runs checks and release tests on UI push/PR changes.
+The manual EAS workflow also picks up the new `check` script. Expo start/export,
+Node release tests and Playwright browser tests keep their original commands;
+`vp build`/`vp test` do not run Metro/Node test scripts.
+
+Latest tested Vite+ 1.9.0/Oxlint 1.96.0 crashed with SIGILL on this VM even for
+`--version`; 1.8.0/Oxlint 1.94.0 works. The VM exposes an older CPU without AVX2,
+but the exact cause is unconfirmed. Both dependency and lockfile are pinned.
+
+Three sequential rounds, Linux x64, Node 22.23.5, six exposed CPUs (Intel
+i7-3720QM model), dependencies installed, fresh processes, no task-result cache,
+first sample included, ordinary filesystem caches warm:
+
+| Check | Median | Status in all three runs |
+| --- | ---: | --- |
+| Original `tsc --noEmit` | 10.731 s | pass |
+| Vite+ type check only (`--no-fmt --no-lint`) | 1.667 s | pass |
+| Vite+ type-aware lint + type check | 1.662 s | pass, existing warnings |
+| Original Expo lint (`--no-cache`) | 15.758 s | fail, existing errors |
+
+Vite+ type checking was **6.4× faster** than tsc here. The full check is within
+measurement noise of type-only. Samples in milliseconds: tsc
+`[9690,10731,11656]`, vp type-only `[1667,1567,2089]`, vp full
+`[1662,1622,1851]`, Expo lint `[15758,14268,15829]`. The Expo comparison is
+not equal-rule coverage, and these are not Actions/job/install timings.
+Vite+ additionally checks the Node test/script projects. A temporary TS2322
+application probe failed as expected and was removed; both release tests passed.
+
+Reproduce with `node --experimental-strip-types ui/scripts/benchmark-checks.mts`
+from the repository root after installing UI dependencies. The script records
+every status and treats the known Expo lint baseline separately.
+
+Research: [local installation](https://viteplus.dev/guide/local-cli),
+[migration](https://viteplus.dev/guide/migrate),
+[checks](https://viteplus.dev/guide/check), and
+[linting](https://viteplus.dev/guide/lint). Static-check adoption avoids changing
+Expo's Metro pipeline or migrating the unrelated root Vite/Vitest workspace.
 
 ## Manual binary release — replaces the existing Alohak
 
