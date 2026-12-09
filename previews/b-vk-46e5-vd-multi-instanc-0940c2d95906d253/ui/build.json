@@ -1,0 +1,9 @@
+{
+  "kind": "expo-ui",
+  "repository": "mickmister/github-ultimate",
+  "branch": "vk/46e5-vd-multi-instanc",
+  "sha": "90351d7e2ccc237e347361ad0079b616db7665d6",
+  "basePath": "/github-ultimate/previews/b-vk-46e5-vd-multi-instanc-0940c2d95906d253/ui",
+  "source": "https://github.com/mickmister/github-ultimate/commit/90351d7e2ccc237e347361ad0079b616db7665d6",
+  "build": "https://github.com/mickmister/github-ultimate/actions/runs/48203086284/attempts/1"
+}
