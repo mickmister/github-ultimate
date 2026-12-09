@@ -1,19 +1,5 @@
 name: Mobile update with EAS
 on:
-  push:
-    branches: ['**']
-    # Shared services import hosted workspace/review readers too. Keep these
-    # directories together so changes to transitive shell dependencies publish.
-    paths:
-      - 'mobile/**'
-      - 'src/**'
-      - 'hosted/**'
-      - 'patches/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.npmrc'
-      - '.github/workflows/mobile-update-eas.yml'
   workflow_dispatch:
     inputs:
       platform:
@@ -24,8 +10,8 @@ on:
       profile:
         description: EAS channel and environment
         type: choice
-        default: preview
-        options: [development, preview, production]
+        default: development
+        options: [development, production]
       message:
         description: Update message (defaults to source SHA)
         type: string
@@ -33,10 +19,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eas-update-${{ inputs.profile || 'preview' }}
+  group: eas-manual-update-${{ inputs.profile }}
   cancel-in-progress: false
 jobs:
   update:
+    if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'development' || inputs.profile == 'production')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -49,21 +36,16 @@ jobs:
       - run: pnpm run lint:ui
       - run: pnpm --dir mobile run check
       - run: pnpm exec vitest run tests/mobile-*.test.ts
+      - run: node --experimental-strip-types --test ui/tests/update.test.mts
       - name: Publish update to EAS
         env:
           PLATFORM: ${{ inputs.platform || 'ios' }}
-          PROFILE: ${{ inputs.profile || 'preview' }}
+          PROFILE: ${{ inputs.profile }}
           MESSAGE: ${{ inputs.message }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
           EXPO_OWNER: ${{ secrets.EXPO_OWNER }}
           EXPO_PUBLIC_ALOHAK_URL: ${{ secrets.EXPO_PUBLIC_ALOHAK_URL }}
           EXPO_NO_TELEMETRY: '1'
-        shell: bash
-        run: |
-          source scripts/eas-release.sh
-          eas_output
-          eas_public_config mobile
-          status=0
-          pnpm --dir mobile exec eas update --platform "$PLATFORM" --channel "$PROFILE" --environment "$PROFILE" --message "${MESSAGE:-Alohak $GITHUB_SHA}" --non-interactive --json >"$eas_tmp/stdout" 2>"$eas_tmp/stderr" || status=$?
-          eas_result "$status" update
+          EAS_PREVIEW_BRANCH: ${{ vars.EAS_PREVIEW_BRANCH }}
+        run: node --experimental-strip-types scripts/mobile-eas-update.mts

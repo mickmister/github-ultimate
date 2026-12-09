@@ -10,6 +10,11 @@ permissions:
   actions: read
 jobs:
   smoke:
+    # Disabled: the pinned shared action's Thoth dependency uploads OTel signals
+    # and traceparent metadata as Actions artifacts. Keep the profile checks for
+    # a capture-safe replacement; retained firewall/OTel captures require
+    # separately configured private storage. Ordinary browser artifacts are allowed.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     strategy:
@@ -38,13 +43,5 @@ jobs:
           test "$OTEL_SHELL_CONFIG_OBSERVE_SIGNALS" = "$expected"
           curl --fail --silent --show-error https://api.github.com/zen
           test -s /tmp/cargowall.log
-      - name: Preserve network evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: cargowall-smoke-${{ matrix.profile }}-${{ github.run_attempt }}
-          path: |
-            /tmp/cargowall-audit.json
-            /tmp/cargowall.log
-          retention-days: 7
-          if-no-files-found: error
+      # No capture artifact upload: retained firewall/OTel captures require
+      # separately configured private storage; none is configured by this workflow.

@@ -116,10 +116,11 @@ export function PromptInputTextarea({
   placeholder?: string;
   maxLength?: number;
 }) {
-  const { input, setInput, onSend } = useChatContext();
+  const { input, setInput, onSend, composerRef } = useChatContext();
 
   return (
     <TextInput
+      ref={composerRef}
       nativeID="composer"
       className="min-h-24 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground/35 outline-none"
       style={{ maxHeight: 200, resize: "none" } as any}
@@ -130,9 +131,12 @@ export function PromptInputTextarea({
       multiline
       maxLength={maxLength}
       onKeyPress={(e) => {
+        const event = e.nativeEvent as unknown as KeyboardEvent;
         if (
-          (e as any).nativeEvent.key === "Enter" &&
-          !(e as any).nativeEvent.shiftKey
+          event.key === "Enter" &&
+          !event.shiftKey &&
+          !event.isComposing &&
+          event.keyCode !== 229
         ) {
           e.preventDefault();
           onSend();
@@ -152,6 +156,10 @@ export function PromptInputSubmit() {
   return (
     <Pressable
       onPress={onSend}
+      {...{ onMouseDown: (event: React.MouseEvent) => event.preventDefault() }}
+      accessibilityRole="button"
+      accessibilityLabel="Send message"
+      accessibilityState={{ disabled }}
       disabled={disabled}
       className={`flex h-7 w-7 items-center justify-center rounded-xl transition-all duration-200 ${
         disabled

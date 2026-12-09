@@ -15,6 +15,9 @@ on:
 permissions:
   contents: read
 
+# Ordinary build products use Actions artifacts; capture uploads stay disabled.
+# Handoffs require this run attempt. Re-run all jobs, not only consumers.
+
 jobs:
   build:
     if: github.event_name != 'delete'
@@ -66,7 +69,7 @@ jobs:
         run: tar -cf "$RUNNER_TEMP/browser-assets.tar" dist dist-safari hosted-dist playground-dist storybook-static pi-web/client/storybook-static
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-assets
+          name: browser-assets-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/browser-assets.tar
           retention-days: 1
           if-no-files-found: error
@@ -77,24 +80,24 @@ jobs:
         run: node -e "if ('v' + JSON.parse(require('fs').readFileSync('package.json')).version !== process.env.TAG) process.exit(1)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: hosted-page
+          name: hosted-page-${{ github.sha }}-${{ github.run_attempt }}
           path: hosted-dist/
           retention-days: 1
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pi-web-storybook
+          name: pi-web-storybook-${{ github.sha }}-${{ github.run_attempt }}
           path: pi-web/client/storybook-static/
           retention-days: 1
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: chrome-extension
+          name: chrome-extension-${{ github.sha }}-${{ github.run_attempt }}
           path: release/*
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: safari-webextension-resources
+          name: safari-webextension-resources-${{ github.sha }}-${{ github.run_attempt }}
           path: dist-safari/
           if-no-files-found: error
       # Disabled: do not publish network diagnostics as Actions artifacts.
@@ -157,7 +160,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --prefer-offline
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: browser-assets
+          name: browser-assets-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}
       - run: tar -xf "$RUNNER_TEMP/browser-assets.tar"
       - name: Cache Playwright browsers
@@ -191,7 +194,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: browser-evidence-${{ matrix.suite }}
+          name: browser-evidence-${{ matrix.suite }}-${{ github.sha }}-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: ignore
       # Disabled: do not publish network diagnostics as Actions artifacts.
@@ -229,7 +232,7 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: chrome-extension
+          name: chrome-extension-${{ github.sha }}-${{ github.run_attempt }}
           path: release
       - name: Generate release notes with direct asset links
         run: node --experimental-strip-types cli/release-notes.ts > "$RUNNER_TEMP/github-ultimate-release-notes.md"
@@ -257,19 +260,57 @@ jobs:
       - run: pnpm --filter github-ultimate install --prod --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: chrome-extension
+          name: chrome-extension-${{ github.sha }}-${{ github.run_attempt }}
           path: release
       - name: Publish tested branch build
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_EVENT_DELETED: ${{ github.event.deleted }}
         run: node --experimental-strip-types cli/prerelease.ts
+  ui-preview:
+    # Producer only: same run/attempt as the one complete site publisher.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref_name != 'gh-pages'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui run check
+      - run: pnpm --dir ui run test:release
+      - run: node --experimental-strip-types cli/build-ui-preview.ts
+        id: export
+      - name: Install Chromium for the actual exported-browser gate
+        working-directory: ui
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Require actual prefixed export hydration and navigation before handoff
+        working-directory: ui
+        timeout-minutes: 3
+        env:
+          EXPO_BASE_URL: ${{ steps.export.outputs.base_path }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: node --experimental-strip-types scripts/browser-smoke.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: expo-ui-${{ github.sha }}-${{ github.run_attempt }}
+          path: ui/dist/
+          retention-days: 1
+          if-no-files-found: error
   pages:
     if: >-
       always() && github.repository == 'mickmister/github-ultimate' &&
-      ((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref_name != 'gh-pages' && needs.verify.result == 'success') ||
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref_name != 'gh-pages' && needs.verify.result == 'success' && needs.ui-preview.result == 'success') ||
        (github.event_name == 'delete' && github.event.ref_type == 'branch' && github.event.ref != 'gh-pages'))
-    needs: verify
+    needs: [verify, ui-preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -301,14 +342,19 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: github.event_name != 'delete'
         with:
-          name: hosted-page
+          name: hosted-page-${{ github.sha }}-${{ github.run_attempt }}
           path: hosted-dist
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: github.event_name != 'delete'
         with:
-          name: pi-web-storybook
+          name: pi-web-storybook-${{ github.sha }}-${{ github.run_attempt }}
           path: pi-web/client/storybook-static
-      - name: Replace branch preview and prune deleted branches
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: github.event_name != 'delete'
+        with:
+          name: expo-ui-${{ github.sha }}-${{ github.run_attempt }}
+          path: ui/dist
+      - name: Replace complete branch preview and prune deleted branches
         id: publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -317,6 +363,7 @@ jobs:
         id: pages-artifact
         if: steps.publish.outputs.skipped != 'true'
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: pages-site
           retention-days: 1
       - name: Deploy the exact uploaded Pages artifact
@@ -326,6 +373,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PAGES_ARTIFACT_ID: ${{ steps.pages-artifact.outputs.artifact_id }}
         run: node --experimental-strip-types cli/deploy-pages.ts
+      - name: Verify served Expo identity before reporting success
+        if: github.event_name != 'delete' && steps.publish.outputs.skipped != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+          PREVIEW_PATH: ${{ steps.publish.outputs.preview_path }}
+        run: node --experimental-strip-types cli/report-ui-preview.ts
       - name: Report published Pages commit statuses
         if: steps.deploy.outcome == 'success'
         env:

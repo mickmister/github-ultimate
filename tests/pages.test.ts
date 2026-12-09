@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, symlink, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, symlink, stat, open, truncate, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error The publisher is deliberately dependency-free JavaScript for CI.
@@ -68,6 +68,72 @@ test('preview paths avoid branch slash/slug collisions and block oversized or li
     await expect(payloadSize(root)).rejects.toThrow('regular files');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+test('assembled site accepts exactly 64 MiB and rejects one byte more without changing gh-pages', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pages-budget-'));
+  const remote = join(root, 'remote.git'), repo = join(root, 'repo'), source = join(root, 'hosted');
+  const ui = join(root, 'ui'), piWebStorybook = join(root, 'storybook'), output = join(root, 'site');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
+  const git = (args: string[], cwd = repo) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const mib = 1024 * 1024;
+  const headroom = async () => {
+    const disk = await statfs(root);
+    expect(disk.bavail * disk.bsize).toBeGreaterThanOrEqual(500 * mib);
+  };
+  // Sparse zero-filled inputs keep memory/disk bounded; Git and publisher still
+  // copy, count, commit and push the real logical bytes. Run this fixture serially.
+  const padding = async (directory: string, bytes: number) => {
+    const file = await open(join(directory, 'padding.bin'), 'w');
+    try { await file.truncate(bytes); } finally { await file.close(); }
+  };
+  try {
+    const disk = await statfs(root);
+    // Peak: one 64 MiB publisher checkout plus the preserved 64 MiB output.
+    // Inputs are sparse; zero-filled Git objects compress to well under the
+    // extra 16 MiB reserved for Git metadata, filesystem blocks and scratch.
+    // Replacement deletes each owned payload before copying its successor.
+    const fixtureReserve = (2 * 64 + 16) * mib;
+    expect(disk.bavail * disk.bsize).toBeGreaterThanOrEqual(500 * mib + fixtureReserve);
+    for (const dir of [repo, source, ui, piWebStorybook]) await mkdir(dir);
+    git(['init', '--bare', remote], root); git(['init', '-b', 'main']);
+    git(['commit', '--allow-empty', '-m', 'source']); git(['remote', 'add', 'origin', remote]); git(['push', 'origin', 'main']);
+    const sha = git(['rev-parse', 'HEAD']);
+    const expectedBuild = 'https://github.com/owner/repo/actions/runs/1/attempts/1';
+    for (const dir of [source, ui, piWebStorybook]) await writeFile(join(dir, 'index.html'), 'fixture');
+    await writeFile(join(source, 'build.json'), JSON.stringify({ sha }));
+    await writeFile(join(piWebStorybook, 'build.json'), JSON.stringify({ sha, kind: 'pi-web-storybook', storiesOnly: true }));
+    await writeFile(join(ui, 'build.json'), JSON.stringify({ sha, kind: 'expo-ui', repository: 'owner/repo', branch: 'main', basePath: `/repo/previews/${previewDirectory('main')}/ui`, source: `https://github.com/owner/repo/commit/${sha}`, build: expectedBuild }));
+    const publish = () => publishHosted({ remote, source, ui, piWebStorybook, output, branch: 'main', sha, repository: 'owner/repo', expectedBuild });
+    const baseline = await publish();
+    const initialHead = git(['rev-parse', 'refs/heads/gh-pages'], remote);
+    // Individual budgets must still reject before the larger aggregate cap.
+    for (const [dir, limit, message] of [[source, 36, 'Hosted preview exceeds'], [ui, 36, 'Expo UI exceeds'], [piWebStorybook, 14, 'Pi Web Storybook exceeds']] as const) {
+      await padding(dir, limit * mib + 1);
+      await expect(publish()).rejects.toThrow(message);
+      expect(git(['rev-parse', 'refs/heads/gh-pages'], remote)).toBe(initialHead);
+      await rm(join(dir, 'padding.bin'));
+    }
+    await padding(source, 30 * mib);
+    await padding(piWebStorybook, 10 * mib);
+    await padding(ui, 24 * mib - baseline.siteBytes);
+    const accepted = await publish();
+    expect(accepted).toMatchObject({ skipped: false, changed: true, siteBytes: 64 * mib });
+    expect(await payloadSize(output)).toBe(64 * mib);
+    expect(accepted.siteBytes).toBeGreaterThan(50 * mib);
+    const acceptedHead = git(['rev-parse', 'refs/heads/gh-pages'], remote);
+    expect(acceptedHead).toBe(accepted.commit);
+    // Verify the actual remote tree, not only the returned measurement.
+    const remoteBytes = git(['ls-tree', '-r', '-l', 'refs/heads/gh-pages'], remote).split('\n')
+      .reduce((sum, line) => sum + Number(line.split(/\s+/)[3]), 0);
+    expect(remoteBytes).toBe(64 * mib);
+    await headroom();
+    await truncate(join(ui, 'padding.bin'), 24 * mib - baseline.siteBytes + 1);
+    await expect(publish()).rejects.toThrow('Pages site exceeds 64 MiB. Publication stopped without changing gh-pages.');
+    expect(git(['rev-parse', 'refs/heads/gh-pages'], remote)).toBe(acceptedHead);
+    expect(await payloadSize(output)).toBe(64 * mib);
+    await headroom();
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 30000);
+
 test('hosted build preserves legacy pages and adds a client-only Start shell under the preview base', async () => {
   execFileSync(process.execPath, ['scripts/build-hosted.mjs'], { cwd: resolve('.'), env: { ...process.env, GITHUB_REF_NAME: 'test/subpath' } });
   const html = await readFile('hosted-dist/index.html', 'utf8');

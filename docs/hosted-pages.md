@@ -163,7 +163,13 @@ origins for that stronger isolation.
 
 ## Build and publication
 
-Successful CI Pages deployments add a `github-pages` commit status linking directly
+This section describes the **prepared integrated candidate**, not a live deployment.
+Pages remains **workflow mode**, matching the parent's latest remote observation.
+The earlier private-S3/branch-mode proposal is superseded by the clarified capture
+policy. No new S3/App setup or Pages UI switch is needed; see
+[UI preview delivery](ui-preview-delivery.md).
+
+After activation, successful CI Pages deployments add a `github-pages` commit status linking directly
 to the published branch preview and a `github-pages/storybook` status linking to
 its mock-data Storybook. Branch-deletion cleanup deployments link `github-pages`
 to the updated preview index instead. Statuses are posted only after Pages
@@ -175,20 +181,35 @@ confirms deployment; the workflow summary also includes these links.
 alone. The Storybook uses relative assets and same-origin Monaco workers under
 its branch subdirectory. No runtime application backend is needed.
 
-After CI verification succeeds for a branch push, the `pages` job:
+The sole publisher is `ci.yml:pages`. For a branch push it requires both existing
+`verify` build/browser checks and the same-run `ui-preview` producer to succeed:
 
-1. Downloads the verified hosted app and Storybook artifact.
-2. Replaces `gh-pages/previews/b-<readable-branch>-<hash>/` for that branch.
-3. Prunes previews whose source branches no longer exist.
-4. Updates a root preview index and `previews.json`.
-5. Pushes an ordinary commit to `gh-pages`, uploads the assembled current site
-   using `actions/upload-pages-artifact`, and publishes via `actions/deploy-pages`.
-6. Adds the exact branch preview and Storybook URLs to the job summary.
+1. Uses the job's `GITHUB_TOKEN` with Contents/Pages/statuses write and OIDC
+   permission, as in the existing workflow-mode deployment.
+2. Retrieves `hosted-dist/`, `ui/dist/` and separate
+   `pi-web/client/storybook-static/` through pinned `download-artifact`. Lookups
+   default to this run, with SHA/attempt-bound names and no fallback. Uploaded
+   directory contents extract directly into those exact consumer directories.
+3. Validates source identities, including Expo's exact expected run/attempt,
+   then assembles all three payloads in one `scripts/publish-hosted.mjs` invocation.
+   Hosted owns the non-`ui` children of `previews/<branch-slot>/`; Expo owns its
+   `ui/` child; Pi Storybook owns `pi-web-storybooks/<branch-slot>/`.
+4. Preserves peer previews, prunes deleted source branches, regenerates the root
+   index and `previews.json`, and checks the complete-site budget. Branch-head
+   rechecks prevent stale builds or recreated-branch cleanup from rolling back
+   current previews. Both hosted `sha` and Expo `uiSha` advance together.
+5. Pushes one ordinary, non-forced commit to `gh-pages` using `GITHUB_TOKEN`.
+   Lost push responses require exact remote-commit reconciliation, not replay of
+   a stale tree. Pinned `upload-pages-artifact` uploads the assembled `pages-site`.
+   Its exact output `artifact_id` is passed as `PAGES_ARTIFACT_ID` to the existing
+   `cli/deploy-pages.ts`, which obtains OIDC and polls that deployment to success.
+6. Verifies served Expo `build.json` against the same run/attempt before reporting
+   its success; the job also reports hosted/Storybook URLs and summary links.
 
-Pages must use **GitHub Actions** as its build source. Explicit publication avoids
-relying on a `GITHUB_TOKEN` commit to trigger another workflow. No extra App/key
-secret is needed. The `github-pages` deployment environment must permit the source
-branches to publish; initial setup allows branch previews rather than only master.
+The candidate retains **GitHub Actions / workflow-mode Pages**. The gh-pages tree
+is maintained for publication state, but a push does not trigger the deployment:
+the exact uploaded artifact is deployed explicitly. No migration or live deployment
+acceptance is claimed here.
 
 PR verification builds/tests but never publishes a duplicate PR copy. Fork PRs
 do not get publication tokens. Branch-delete events also clean up once this
@@ -201,22 +222,40 @@ not publish.
 
 ### Storage policy
 
-- One current deployment directory per source branch, never per commit.
-- Replace the whole branch directory, removing superseded bundled assets.
-- Publish only `hosted-dist/`, including the mock-data React Storybook: no
-  node_modules, extension ZIPs, source maps, build-machine diagnostics, private
-  results, credentials or browser recordings.
+- One current set of payload slots per source branch, never per commit.
+- Replace each supplied payload's owned slot, removing its superseded assets.
+  Hosted replacement preserves the Expo child; hosted cannot supply a `ui` child.
+  The complete CI publisher supplies all three payloads together.
+- Publish only the three producer directories above, including hosted and Pi
+  Storybooks. Dependencies, extension ZIPs, private results, credentials and
+  browser recordings are not Pages inputs. Source-map/diagnostic handling belongs
+  to the producers, not a blanket publisher filter: Pi's compact application
+  source maps remain included; hosted Storybook staging omits its maps and
+  `project.json`.
 - Maximum 36 MiB per build (app + Storybook + Pi Web chat and their local assets)
-  and 50 MiB for the assembled site. Oversize publication
+  and a user-approved 64 MiB (67,108,864 bytes) for the assembled site.
+  The separate Expo payload remains limited to 36 MiB and Pi Web Storybook to
+  14 MiB. Oversize publication
   fails before pushing, preserving the existing site.
-- Hosted build and Pages deployment artifacts expire after one day.
+- Ordinary build/browser inputs and Expo/Pages artifacts use one-day retention;
+  extension products and browser evidence use the baseline repository default.
+  Expired artifacts require rebuilding. Use **Re-run all jobs** to regenerate
+  same-attempt inputs; consumer-only reruns fail closed on missing current-attempt
+  artifacts. Firewall/network-audit, OTel and trace-context captures are excluded;
+  main CI setup/uploads remain disabled. The separate observability smoke retains
+  its profile checks in source but is disabled because its shared action pin
+  transitively uploads OTel signals/traceparent; its explicit CargoWall upload was
+  removed. Ephemeral local captures are allowed, but retained captures need
+  separately configured private storage. Ordinary Playwright debug traces,
+  screenshots and reports are allowed browser-test artifacts and remain unchanged.
 - Git history remains append-only: no force pushes or automatic rewriting.
   Deleted files disappear from the served tree, but Git history still consumes
   cumulative storage. Any eventual history compaction needs a separate decision.
 
-The suggested Preview Pages action defaults to per-commit snapshots. This small
-dependency-free publisher plus official Pages actions makes branch replacement,
-cleanup, size limits and stale-build handling explicit and testable.
+The dependency-free publisher, attempt-bound artifacts and explicit workflow-mode
+Pages deployment/readback make slot ownership, cleanup, size limits and stale-build
+handling explicit and testable. Local fixtures are not evidence of real provider
+permissions, canonical CI handoffs or served Pages acceptance.
 
 ## Current domain setup
 

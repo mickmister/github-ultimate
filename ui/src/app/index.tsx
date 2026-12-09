@@ -46,7 +46,7 @@ async function mockStreamResponse(
   }
 }
 
-function useMockChat() {
+export function useMockChat() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([{ id: "fixture-welcome", role: "assistant", content: "Welcome to the **Alohak UI fixture**. Messages stay in this preview; no AI provider is connected." }]);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -55,8 +55,12 @@ function useMockChat() {
   const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mockIndexRef = useRef(0);
 
-  const handleSend = useCallback(async () => {
-    if (!input.trim() || isGenerating) return;
+  const sendingRef = useRef(false);
+
+  const handleSend = useCallback((): boolean => {
+    if (!input.trim() || sendingRef.current) return false;
+    // State updates render later; lock immediately against same-tick submissions.
+    sendingRef.current = true;
 
     // Optional device feedback must not interrupt message submission.
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -81,45 +85,50 @@ function useMockChat() {
     streamingRef.current = "";
     streamingStore.set("");
 
-    try {
-      const mockText =
-        MOCK_RESPONSES[mockIndexRef.current % MOCK_RESPONSES.length];
-      mockIndexRef.current++;
+    const generate = async () => {
+      try {
+        const mockText =
+          MOCK_RESPONSES[mockIndexRef.current % MOCK_RESPONSES.length];
+        mockIndexRef.current++;
 
-      await mockStreamResponse(mockText, (token) => {
-        streamingRef.current += token;
-        if (!throttleRef.current) {
-          throttleRef.current = setTimeout(() => {
-            streamingStore.set(streamingRef.current);
-            throttleRef.current = null;
-          }, STREAMING_THROTTLE_MS);
+        await mockStreamResponse(mockText, (token) => {
+          streamingRef.current += token;
+          if (!throttleRef.current) {
+            throttleRef.current = setTimeout(() => {
+              streamingStore.set(streamingRef.current);
+              throttleRef.current = null;
+            }, STREAMING_THROTTLE_MS);
+          }
+        });
+      } catch (err) {
+        console.error("Generation error:", err);
+        streamingRef.current = "Error generating response";
+      } finally {
+        if (throttleRef.current) {
+          clearTimeout(throttleRef.current);
+          throttleRef.current = null;
         }
-      });
-    } catch (err) {
-      console.error("Generation error:", err);
-      streamingRef.current = "Error generating response";
-    } finally {
-      if (throttleRef.current) {
-        clearTimeout(throttleRef.current);
-        throttleRef.current = null;
-      }
-      const finalContent = streamingRef.current;
-      setMessages((prev) => {
-        const updated = [...prev];
-        const lastIdx = updated.length - 1;
-        updated[lastIdx] = {
-          ...updated[lastIdx],
-          content: finalContent,
-        };
-        return updated;
-      });
-      streamingRef.current = "";
-      streamingStore.set("");
-      setIsGenerating(false);
+        const finalContent = streamingRef.current;
+        setMessages((prev) => {
+          const updated = [...prev];
+          const lastIdx = updated.length - 1;
+          updated[lastIdx] = {
+            ...updated[lastIdx],
+            content: finalContent,
+          };
+          return updated;
+        });
+        streamingRef.current = "";
+        streamingStore.set("");
+        sendingRef.current = false;
+        setIsGenerating(false);
 
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    }
-  }, [input, isGenerating, messages, streamingStore]);
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+    };
+    void generate();
+    return true;
+  }, [input, messages, streamingStore]);
 
   return {
     messages,

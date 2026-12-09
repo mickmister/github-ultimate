@@ -14,6 +14,7 @@
     "export:web": "expo export --platform web",
     "export:native": "expo export --platform ios --platform android --output-dir dist-native",
     "test:release": "node --experimental-strip-types --test tests/release.test.mts",
+    "test:keyboard": "node --experimental-strip-types --test tests/keyboard.test.mts",
     "test:browser": "node scripts/browser-smoke.mjs"
   },
   "dependencies": {
@@ -42,6 +43,7 @@
     "expo-status-bar": "~56.0.4",
     "expo-symbols": "~56.0.6",
     "expo-system-ui": "~56.0.5",
+    "expo-updates": "56.0.28",
     "expo-web-browser": "~56.0.5",
     "lucide-react": "^1.8.0",
     "lucide-react-native": "^1.8.0",

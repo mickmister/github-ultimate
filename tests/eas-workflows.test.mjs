@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const workflows = Object.fromEntries(['mobile-build', 'ui-build', 'mobile-update'].map(name => [name, parse(read(`.github/workflows/${name}-eas.yml`))]));
-const project = '11111111-2222-3333-4444-555555555555';
+const project = 'c198f19d-590b-4362-85f8-9e48c34db45a';
 test('workflow policy, defaults and identity remain explicit', () => {
   for (const name of ['mobile-build', 'ui-build']) {
     const workflow = workflows[name];
@@ -33,8 +33,9 @@ test('workflow policy, defaults and identity remain explicit', () => {
   }
   assert.equal(JSON.parse(read('ui/eas.json')).build.base.credentialsSource, 'remote');
   const ota = workflows['mobile-update'];
-  assert.ok(ota.on.push);
-  assert.ok(!ota.on.push.paths.some(path => path.includes('scripts/')));
+  assert.equal(ota.on.push, undefined);
+  assert.deepEqual(ota.on.workflow_dispatch.inputs.profile.options, ['development', 'production']);
+  assert.equal(ota.jobs.update.steps.at(-1).run, 'node --experimental-strip-types scripts/mobile-eas-update.mts');
   assert.match(JSON.stringify(ota.jobs.update.steps), /vitest/);
   assert.doesNotMatch(JSON.stringify(ota), /--dir ui/);
 });
@@ -43,7 +44,9 @@ for (const name of ['mobile-build', 'ui-build', 'mobile-update', 'inspect']) {
     const dir = mkdtempSync(join(process.env.HOME, 'eas-test-'));
     try {
       for (const sub of ['scripts', 'mobile', 'ui', 'bin', 'temp']) mkdirSync(join(dir, sub));
-      copyFileSync(new URL('../scripts/eas-release.sh', import.meta.url), join(dir, 'scripts/eas-release.sh'));
+      for (const file of ['eas-release.sh', 'mobile-eas-update.mts', 'eas-preview-policy.mts']) {
+        copyFileSync(new URL('../scripts/' + file, import.meta.url), join(dir, 'scripts', file));
+      }
       for (const app of ['mobile', 'ui']) writeFileSync(join(dir, app, 'eas.json'), read(`${app}/eas.json`));
       writeFileSync(join(dir, 'bin/pnpm'), `#!${process.execPath}
 const fs = require('node:fs');
@@ -62,12 +65,12 @@ console.log(JSON.stringify({id:'${project}',group:'${project}',platform:'IOS',st
         const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', command], { cwd: dir, encoding: 'utf8', env: {
           ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, RUNNER_TEMP: `${dir}/temp`, MODE: mode,
           EXPO_TOKEN: 'not-a-real-token', EXPO_PROJECT_ID: project, EXPO_OWNER: owner, EXPO_PUBLIC_ALOHAK_URL: entry,
-          PLATFORM: 'ios', PROFILE: 'preview', MESSAGE: 'literal $(touch should-not-exist) "', BUILD_ID: project,
+          PLATFORM: 'ios', PROFILE: name === 'mobile-update' ? 'development' : 'preview', GITHUB_EVENT_NAME: 'workflow_dispatch', MESSAGE: 'literal $(touch should-not-exist) "', BUILD_ID: project,
           OUTPUT_EAS_BUILD_TO_LOGS: verbose, GITHUB_SHA: 'abc123', GITHUB_STEP_SUMMARY: summary,
         }});
         const output = result.stdout + result.stderr;
         assert.equal(result.status, mode === 'fail' ? 42 : mode === 'malformed' ? 1 : 0, output);
-        assert.equal(output.includes('PRIVATE-DEVICE-UDID'), verbose === 'true');
+        assert.equal(output.includes('PRIVATE-DEVICE-UDID'), name !== 'mobile-update' && verbose === 'true');
         const publicSummary = readFileSync(summary, 'utf8');
         assert.doesNotMatch(publicSummary, /PRIVATE-DEVICE|signed.invalid|not-a-real-token/);
         if (mode === 'success') {

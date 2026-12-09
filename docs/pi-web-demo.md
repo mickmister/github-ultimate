@@ -402,7 +402,8 @@ come from the owning runtime through `MessageContentProvider`.
 CI builds and browser-tests this Storybook separately and publishes one current
 instance per branch at `/github-ultimate/pi-web-storybooks/<preview-directory>/`.
 Its 14 MiB workbench budget is separate from the unchanged 36 MiB application
-preview budget; both remain subject to the unchanged 50 MiB aggregate site cap.
+preview budget; both remain subject to the user-approved 64 MiB (67,108,864-byte)
+aggregate site cap, including the separately bounded 36 MiB Expo payload.
 Storybook metadata pins the source SHA, and branch cleanup prunes its workbench.
 
 ### Production checks
