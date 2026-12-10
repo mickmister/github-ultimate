@@ -1,0 +1,82 @@
+{
+  "description": "Private uncommitted candidate; source exact except pnpm manifest formatting and inherited root LICENSE",
+  "sha256": "4140d3758aeaea98c23540b29ed0bfe03ca4f74a9648c08266a3918a69b484b8",
+  "files": {
+    "package/LICENSE": {
+      "packed": "5675417cf3f434616ca2dffa90def9995e20ea686b1ac70bd259f35d8687a41a",
+      "source": "5675417cf3f434616ca2dffa90def9995e20ea686b1ac70bd259f35d8687a41a"
+    },
+    "package/package.json": {
+      "packed": "eec6ac88522b840cb7ee2d83c4ddedc38357902ae9fe1e8567ed11941923878a",
+      "source": "c5290a29a5f2b61547a4035ca58d2974aa427ead4c294e3d7250e3a72516e0a9"
+    },
+    "package/README.md": {
+      "packed": "1b4cc18957baa827108fa5e3aa19c88c314db4f2a88ff4ba08b924b0038fb238",
+      "source": "1b4cc18957baa827108fa5e3aa19c88c314db4f2a88ff4ba08b924b0038fb238"
+    },
+    "package/src/admission.ts": {
+      "packed": "d63c0e5b06876b5dd73e59bbde0cd7b1953f1327975f615461596434235655e6",
+      "source": "d63c0e5b06876b5dd73e59bbde0cd7b1953f1327975f615461596434235655e6"
+    },
+    "package/src/agent-invocation-contract.ts": {
+      "packed": "d805871aab5532452c50193082fc524353c9249f88513c5c4894c91923c566fd",
+      "source": "d805871aab5532452c50193082fc524353c9249f88513c5c4894c91923c566fd"
+    },
+    "package/src/agent-invocation.ts": {
+      "packed": "d6e95374c6682c6012f81607b6a8822c3a28aa2d1c2822f4362a0e0bba04c45b",
+      "source": "d6e95374c6682c6012f81607b6a8822c3a28aa2d1c2822f4362a0e0bba04c45b"
+    },
+    "package/src/agent-result.ts": {
+      "packed": "2cfcd5cf930514f3bd0ca3d7c5c8a1459aa71ad90d2cc090ecd27815ba952ee0",
+      "source": "2cfcd5cf930514f3bd0ca3d7c5c8a1459aa71ad90d2cc090ecd27815ba952ee0"
+    },
+    "package/src/cli.ts": {
+      "packed": "b3c350c2358e943a424936bc39f0efd0aa18a5cf58cff84a9d3e3f807e255bcc",
+      "source": "b3c350c2358e943a424936bc39f0efd0aa18a5cf58cff84a9d3e3f807e255bcc"
+    },
+    "package/src/contracts.ts": {
+      "packed": "430ab6e35228714a4827301f67d014244f2b088273061d08fe0bb1905aa01286",
+      "source": "430ab6e35228714a4827301f67d014244f2b088273061d08fe0bb1905aa01286"
+    },
+    "package/src/definitions.ts": {
+      "packed": "3eb27ca36f4efc7fecc7019ad03fc2ec162cc4b05cf28a70a3532bd8d68f576a",
+      "source": "3eb27ca36f4efc7fecc7019ad03fc2ec162cc4b05cf28a70a3532bd8d68f576a"
+    },
+    "package/src/deployment-git.ts": {
+      "packed": "1fea61f21c6ff356e47e8b9777b44f18a34075bceb70876c47176a1ccb278376",
+      "source": "1fea61f21c6ff356e47e8b9777b44f18a34075bceb70876c47176a1ccb278376"
+    },
+    "package/src/deployment.ts": {
+      "packed": "98b861f9557394e0e4c3ed70657e4338cfbc050a603d7921ec2f96a17a7d547e",
+      "source": "98b861f9557394e0e4c3ed70657e4338cfbc050a603d7921ec2f96a17a7d547e"
+    },
+    "package/src/mcp.ts": {
+      "packed": "37efb88576939562501663e8cd454a94136c9ca5fc73f5f4544466cfbddb0107",
+      "source": "37efb88576939562501663e8cd454a94136c9ca5fc73f5f4544466cfbddb0107"
+    },
+    "package/src/pi.ts": {
+      "packed": "e8e7f90d00c31dd0a13454dd349178621114b4bbe3db1f41baf5af94f2ae3c5e",
+      "source": "e8e7f90d00c31dd0a13454dd349178621114b4bbe3db1f41baf5af94f2ae3c5e"
+    },
+    "package/src/recovery.ts": {
+      "packed": "ae904f196517889b9fa5b87eba9b9b17e0f6d97fd9a17a9da5ba3a12a2879363",
+      "source": "ae904f196517889b9fa5b87eba9b9b17e0f6d97fd9a17a9da5ba3a12a2879363"
+    },
+    "package/src/source-git-process.ts": {
+      "packed": "5aa8a53af9ef13e2df7e7bbaa2e3a1ca427cab28a0287b222966e79d9df55a7a",
+      "source": "5aa8a53af9ef13e2df7e7bbaa2e3a1ca427cab28a0287b222966e79d9df55a7a"
+    },
+    "package/src/source-git.ts": {
+      "packed": "bb80ef99db94a769fb52948818eb4ec1ba5de835d0fc39eddf64510cf084e942",
+      "source": "bb80ef99db94a769fb52948818eb4ec1ba5de835d0fc39eddf64510cf084e942"
+    },
+    "package/src/stdio.ts": {
+      "packed": "73155e809dcf84b6eb577d5d3bcc047fa141b2383fc8a4bbb42c85dcd6f7249a",
+      "source": "73155e809dcf84b6eb577d5d3bcc047fa141b2383fc8a4bbb42c85dcd6f7249a"
+    },
+    "package/src/workflow-services.ts": {
+      "packed": "ecd35e0ad79957c36077f34a49399f72a0c8f13a03a6af3ff91ea2b417144201",
+      "source": "ecd35e0ad79957c36077f34a49399f72a0c8f13a03a6af3ff91ea2b417144201"
+    }
+  }
+}

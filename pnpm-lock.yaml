@@ -187,6 +187,9 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.5.2
         version: 1.5.2
+      '@mickmister/workflow-tools':
+        specifier: file:vendor/workflow-tools-candidate.tgz
+        version: file:vendor/workflow-tools-candidate.tgz(srvx@1.0.8)
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
@@ -1753,6 +1756,11 @@ packages:
     resolution: {integrity: sha512-OikbKMkKKMxEK4blbi4uf3jIzrkUARLXhSufFeTxRN1mSt/rcv7jwhPOw/RkardrDu5tYDpA9XzTzb03Azb93Q==}
     engines: {node: '>=18'}
     hasBin: true
+
+  '@mickmister/workflow-tools@file:vendor/workflow-tools-candidate.tgz':
+    resolution: {integrity: sha512-PQfQRQI37PqpzHQu3cStL2ec87S8XxX57CT8srnzXBPc20j3Wq2eoSp1H6q8RfY4mhX3UIGUarhLmW3KFxtyew==, tarball: file:vendor/workflow-tools-candidate.tgz}
+    version: 0.0.0
+    engines: {node: '>=22.19.0'}
 
   '@modelcontextprotocol/core@2.4.0':
     resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
@@ -6566,6 +6574,11 @@ packages:
     resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
     engines: {node: '>=18'}
 
+  yaml@2.8.2:
+    resolution: {integrity: sha512-mplynKqc1C2hTVYxd0PU2xQAc22TI1vShAYGksCCfxbn/dFwnHTNi1bvYsBTkhdUNtGIf5xNOg938rrSSYvS9A==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
   yaml@2.9.1:
     resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
     engines: {node: '>= 14.6'}
@@ -8484,6 +8497,18 @@ snapshots:
   '@mickmister/openlint@0.1.0':
     dependencies:
       '@ast-grep/cli': 0.45.3
+
+  '@mickmister/workflow-tools@file:vendor/workflow-tools-candidate.tgz(srvx@1.0.8)':
+    dependencies:
+      '@modelcontextprotocol/server': 2.4.0
+      devframe: 1.4.0(srvx@1.0.8)
+      yaml: 2.8.2
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@devframes/agentic'
+      - cac
+      - ocache
+      - srvx
 
   '@modelcontextprotocol/core@2.4.0':
     dependencies:
@@ -14011,6 +14036,8 @@ snapshots:
   yallist@4.0.0: {}
 
   yallist@5.0.0: {}
+
+  yaml@2.8.2: {}
 
   yaml@2.9.1: {}
 

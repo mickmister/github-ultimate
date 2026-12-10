@@ -10,6 +10,7 @@ import { brandDestination } from './brand-navigation';
 import { useSettings } from './Settings.hooks';
 import { chatRoute, inChatScope, routeURL, workspaceKey, type ChatRoute } from './chat-route';
 import { runtime } from './runtime';
+import { useCanonicalWorkflow } from './CanonicalWorkflow.hooks';
 import { useBeads } from './Beads.hooks';
 import { withBeadContext, type BeadReference } from '../../../src/bead-context';
 import { useWorkflowStatus } from './WorkflowStatus.hooks';
@@ -37,6 +38,7 @@ export function useChat() {
   const [chat, setChat] = useState<ChatHandle>();
   const active = useRef<ChatHandle | undefined>(undefined); active.current = chat;
   const snapshot = useSyncExternalStore(chat?.subscribe ?? emptySubscribe, chat?.snapshot ?? emptySnapshot, emptySnapshot);
+  const canonicalWorkflow = useCanonicalWorkflow();
   const workflows = useWorkflowStatus(chat, snapshot.workflows ?? []);
   const presentation = useSyncExternalStore(subscribeDevice, deviceSnapshot, () => 'desktop');
   const { settingsDialog, openSettings, closeSettings } = useSettings(presentation);
@@ -345,7 +347,7 @@ export function useChat() {
     });
   }
   const workspaceChats = [...canonical.values()].filter(item => inChatScope(route, item.workspace));
-  return { diagnostics, runs, section, chooseSection, reviewWorkflow, reviewChanges, workspaceCi, workflows, beads, panel, choosePanel, attachment, attach, sendAttachment, destinationSearch, setDestinationSearch, closeAttachment: () => setAttachment(undefined), changeAttachment: (patch: Partial<NonNullable<typeof attachment>>) => setAttachment(value => value ? { ...value, ...patch } : value),
+  return { canonicalWorkflow, diagnostics, runs, section, chooseSection, reviewWorkflow, reviewChanges, workspaceCi, workflows, beads, panel, choosePanel, attachment, attach, sendAttachment, destinationSearch, setDestinationSearch, closeAttachment: () => setAttachment(undefined), changeAttachment: (patch: Partial<NonNullable<typeof attachment>>) => setAttachment(value => value ? { ...value, ...patch } : value),
     draftBeads, removeDraftBead: (id: string) => setDraftBeads(value => value.filter(bead => bead.id !== id)), pickerOpen, pickerSearch, setPickerSearch, openPicker: () => setPickerOpen(true), closePicker: () => setPickerOpen(false), addPickedBeads: () => { setDraftBeads(value => [...new Map([...value, ...beads.selected].map(bead => [bead.id, bead])).values()]); setPickerOpen(false); }, workspaceChats,
     theme, previews: scopedPreviews, route, movedConversation, followConversation, workspace, workspaces, canCreate, chooseWorkspace, moveWorkspace, snapshot, presentation, inference, storage, inferenceId, storageId, selectedStorage, selectedInference, chats: workspaceChats.filter(item => item.label.toLowerCase().includes(search.trim().toLowerCase())), search, draftMode, busy: busy || snapshot.busy, error: error || snapshot.error, draft, showList,
     copiedCount: copied.reduce((count, item) => count + item.conversations, 0), importCopied,

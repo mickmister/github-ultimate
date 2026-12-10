@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canonicalWorkflowRequest } from './workflow-canonical';
 import { pageChannel } from './bridge-channels';
 import { gitReadSchemas } from './git-reads';
 import { workspaceNavigationSchema } from './workspace-navigation';
@@ -15,6 +16,8 @@ import { commitCiRequestSchema } from './commit-ci';
 export { pageChannel, replyChannel } from './bridge-channels';
 
 export const hostedRequestSchema = z.discriminatedUnion('operation', [
+  canonicalWorkflowRequest,
+  z.strictObject({ operation: z.literal('workflowScope') }),
   z.object({ operation: z.literal('instanceConfiguration') }).strict(),
   z.object({ operation: z.literal('discover') }).strict(),
   z.object({ operation: z.literal('connections') }).strict(),

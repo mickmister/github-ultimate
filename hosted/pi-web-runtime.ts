@@ -1,3 +1,4 @@
+import { workflowActions } from './workflow-actions';
 import { bridgeRequest as rawBridgeRequest } from './client';
 import { instanceConfigurationGate } from './instance-configuration';
 import { BrowserChat, ChatStorage, chatStorageId } from './pi-chat';
@@ -78,6 +79,7 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
   };
   let runs: Promise<import('./pi-runs-contract').PiRuns> | undefined;
   return {
+    workflowAction: workflowActions(bridge),
   protocolVersion: 2,
   beads: (selected, connectionId) => beads.select(selected, connectionId),
   preferences,

@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { portableDevframePlugin, assertPortableDevframeBundle } from './portable-devframe.mjs';
 import { mkdir, rm, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { writeIcons } from './icons.mjs';
@@ -8,7 +9,8 @@ if (!['chrome', 'safari'].includes(browser)) throw new Error(`Unknown browser ta
 const outdir = process.env.GHU_EXTENSION_OUTDIR ?? (browser === 'safari' ? 'dist-safari' : 'dist');
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
-const bundled = await build({ entryPoints: ['src/content.ts', 'src/popup.ts', 'src/background.ts', 'src/connections-page.ts', 'src/hosted-content.ts'], outdir, bundle: true, format: 'iife', target: browser === 'safari' ? 'safari16.4' : 'chrome120', minify: true, legalComments: 'eof', metafile: true, loader: { '.css': 'text' } });
+const bundled = await build({ entryPoints: ['src/content.ts', 'src/popup.ts', 'src/background.ts', 'src/connections-page.ts', 'src/hosted-content.ts'], outdir, bundle: true, format: 'iife', target: browser === 'safari' ? 'safari16.4' : 'chrome120', minify: true, legalComments: 'eof', metafile: true, plugins: [portableDevframePlugin], define: { WORKFLOW_SERVICE_CONFIG: process.env.WORKFLOW_SERVICE_CONFIG ? JSON.stringify(process.env.WORKFLOW_SERVICE_CONFIG) : 'undefined' }, loader: { '.css': 'text' } });
+assertPortableDevframeBundle(bundled);
 await writeIcons(outdir);
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 const manifest = JSON.parse(await readFile('manifest.json', 'utf8'));

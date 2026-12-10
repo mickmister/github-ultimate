@@ -12,6 +12,7 @@ import type { ChatMessage } from '../../../hosted/pi-chat-contract';
 import { ErrorBoundary } from './ErrorBoundary.view';
 import { BeadsView, BeadDialogs } from './Beads.view';
 import { beadContext } from '../../../src/bead-context';
+import { CanonicalWorkflow } from './CanonicalWorkflow.view';
 import { WorkflowStatus } from './WorkflowStatus.view';
 import { WorkspaceCiStatus } from './WorkspaceCi.view';
 import { RunsView, RunsSettings } from './Runs.view';
@@ -92,8 +93,8 @@ function Shell({ model, device }: { model: ChatModel; device: string }) {
   return <main className={`chat-app chat-${device}${model.showList && model.route.kind !== 'chooser' ? ' chat-list-open' : ''}`}>
     <nav className="chat-app-nav" aria-label="Application"><button aria-current={model.section === 'agents' ? 'page' : undefined} onClick={() => model.chooseSection('agents')}>Agents</button><button aria-current={model.section === 'runs' ? 'page' : undefined} onClick={() => model.chooseSection('runs')}>Runs</button>{(model.section === 'runs' || model.route.kind === 'chooser') && <button onClick={model.openSettings}>Settings</button>}</nav>
     <div className="chat-v2-shell">
-      <div className="chat-v2-content" hidden={model.section !== 'agents'}>{model.route.kind === 'chooser' ? <div className="chat-chooser-page"><div className="chat-compact-tools"><button className="chat-brand" onClick={model.openAlohak}>Alohak</button></div><WorkspaceChooser model={model} /></div> : <div className="chat-columns">{model.showList && <Library model={model} />}<div className="chat-workspace"><Header model={model} /><div className="chat-panel" id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden={model.panel !== 'chat'}><Conversation model={model} /></div><div className="chat-panel" id="beads-panel" role="tabpanel" aria-labelledby="beads-tab" hidden={model.panel !== 'beads'}><BeadsView model={model.beads} dark={model.theme.isDark} attach={() => model.attach()} /></div><div className="chat-panel" id="runs-panel" role="tabpanel" aria-labelledby="runs-tab" hidden={model.panel !== 'runs'}>{model.section === 'agents' && <RunsView model={model.runs} />}</div></div></div>}</div>
-      {model.section === 'runs' && <div className="chat-v2-content"><RunsView model={model.runs} global /></div>}
+      <div className="chat-v2-content" hidden={model.section !== 'agents'}>{model.route.kind === 'chooser' ? <div className="chat-chooser-page"><div className="chat-compact-tools"><button className="chat-brand" onClick={model.openAlohak}>Alohak</button></div><WorkspaceChooser model={model} /></div> : <div className="chat-columns">{model.showList && <Library model={model} />}<div className="chat-workspace"><Header model={model} /><div className="chat-panel" id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden={model.panel !== 'chat'}><Conversation model={model} /></div><div className="chat-panel" id="beads-panel" role="tabpanel" aria-labelledby="beads-tab" hidden={model.panel !== 'beads'}><BeadsView model={model.beads} dark={model.theme.isDark} attach={() => model.attach()} /></div><div className="chat-panel" id="runs-panel" role="tabpanel" aria-labelledby="runs-tab" hidden={model.panel !== 'runs'}>{model.section === 'agents' && <><CanonicalWorkflow model={model.canonicalWorkflow} /><RunsView model={model.runs} /></>}</div></div></div>}</div>
+      {model.section === 'runs' && <div className="chat-v2-content"><CanonicalWorkflow model={model.canonicalWorkflow} /><RunsView model={model.runs} global /></div>}
     </div><Settings model={model} /><BeadDialogs model={model} />
   </main>;
 }

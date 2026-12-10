@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { productionWorkflowService } from './workflow-service';
+import { invokeCanonicalWorkflow, type CanonicalWorkflowConnection } from './workflow-canonical';
 import { hostedRequestSchema, trustedOrigin, type HostedConnection } from './hosted-protocol';
 import { boundedJSON, gitReadSchema, maxMetadataBytes, readGit, verifiedGitBlobBytes, type GitBlob, type GitRead } from './git-reads';
 import { agentSnapshot, agentTree } from './agent-snapshot';
@@ -25,7 +27,6 @@ import { readWorkflowProgress } from './workflow-progress';
 import { readCommitCi } from './commit-ci';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import {genericWorkflowOperation,type GenericRun} from './workflow-generic';
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const requestSchema = z.discriminatedUnion('operation', [
@@ -92,7 +93,7 @@ export class Connections {
   private apiCache = new ApiReadCache(96 * 1024 * 1024);
   private nativeReads = new BoundedReads(nativeReadConcurrency, nativeReadResponseBytes);
   private epoch = 0;
-  constructor(private store: ConnectionStore, private fetcher: typeof fetch = (...args) => fetch(...args), private now = () => Date.now(), private newId = () => crypto.randomUUID() as string, private timeout = (ms: number) => AbortSignal.timeout(ms), private persistentCache?: WorkspaceCache, private reviewDispatch: ReviewDispatchHost = pilotReviewDispatch, private vd?: VdConnections) {}
+  constructor(private store: ConnectionStore, private fetcher: typeof fetch = (...args) => fetch(...args), private now = () => Date.now(), private newId = () => crypto.randomUUID() as string, private timeout = (ms: number) => AbortSignal.timeout(ms), private persistentCache?: WorkspaceCache, private reviewDispatch: ReviewDispatchHost = pilotReviewDispatch, private vd?: VdConnections, private canonicalWorkflow: CanonicalWorkflowConnection | undefined = productionWorkflowService(fetcher)) {}
 
   handle(input: unknown): Promise<unknown> {
     const request = requestSchema.parse(input);
@@ -140,6 +141,14 @@ export class Connections {
       if (!approved.length) throw new ConnectionError('This document has no approved connections. Grant its origin and subpath access in connection settings and reload the page.');
       if (request.operation === 'discover') return { protocolVersion: 1, capabilities: ['connections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', 'agentGraphql', 'agentSnapshot', 'agentTree', 'agentBlob', 'commitCi', 's3Checkpoint', 's3Versions', 's3AllowMissing', 'beadsServingPacks', 'implicitWorkspaces', 'rememberNavigation', 'reviewWrite', 'reviewQueue', 'qrspiProcessReview', 'qrspiWorkflowProgress', 'actionsRead', ...(this.persistentCache ? ['persistedWorkspaceCache', 'documentSnapshots'] : [])] };
       if (request.operation === 'connections') return approved.filter(record => record.tokens && record.installation).map(({ id, name, appId, user, installation }): HostedConnection => ({ id, name, appId, user, installation }));
+      if (request.operation === 'workflowScope') {
+        const policy = this.canonicalWorkflow?.policy;
+        if (!policy) throw new ConnectionError('Workflow deployment setup required');
+        const selected = approved.filter(r => r.appId === policy.appId && r.installation?.id === policy.installationId && r.tokens && r.user && policy.members.includes(r.user.id));
+        if (selected.length !== 1) throw new ConnectionError('Select exactly one configured workflow App USER connection');
+        const r = selected[0];
+        return { id: r.id, userId: r.user!.id, installationId: policy.installationId, workspace: policy.workspace };
+      }
       if (request.operation === 'workflowCatalog') return { interfaceVersion: 1, workflows: [{ id: 'development', ...developmentHost, requestVersion: 2, method: 'implement-review-test', maxCycles: 6, maxTotalCycles:18 }], connections: approved.filter(record => record.tokens && record.installation && record.user).map(({ id, name, user, installation, workflowDeliveries }) => ({ id, name, userId: user!.id, installationId: installation!.id, executions: Object.values(workflowDeliveries ?? {}).filter(value => value.workspace === request.workspace && value.userId === user!.id && value.installationId === installation!.id) })) };
       if (request.operation === 'vdConnections') return this.vd?.publicConnections(documentURL) ?? [];
       const navigationSource = source.origin + source.pathname;
@@ -169,24 +178,30 @@ export class Connections {
       if (!('id' in request)) throw new ConnectionError('Unsupported hosted operation.');
       const record = approved.find(record => record.id === request.id);
       if (!record) throw new ConnectionError('This connection is not approved for the original document path.');
+      if (request.operation === 'workflowCapability') {
+        const service = this.canonicalWorkflow;
+        if (!service) throw new ConnectionError('Canonical workflow service is not configured; no legacy fallback');
+        const policy = service.policy;
+        if (policy && (request.workspace !== policy.workspace || record.appId !== policy.appId || request.installationId !== policy.installationId || !policy.members.includes(request.userId))) throw new ConnectionError('Configured workflow workspace denied');
+        if (!record.tokens || record.user?.id !== request.userId || record.installation?.id !== request.installationId)
+          throw new ConnectionError('Workflow actor or installation changed');
+        const installation = (await this.installations(record)).find(item => item.id === request.installationId);
+        const repository = (await this.repositories(record)).find(item => item.full_name.toLowerCase() === service.repository.toLowerCase());
+        if (!installation || !repository || installation.permissions.actions !== 'write') throw new ConnectionError('App installation Actions write grant required');
+        const user = z.object({ id: z.number().int().positive() }).parse(await this.api(record, '/user', maxMetadataBytes, 'none'));
+        if (user.id !== request.userId) throw new ConnectionError('App USER token identity mismatch');
+        const permission = z.object({ permission: z.enum(['write', 'maintain', 'admin', 'read', 'none']) }).parse(
+          await this.api(record, `/repos/${service.repository}/collaborators/${encodeURIComponent(record.user.login)}/permission`, maxMetadataBytes, 'none'));
+        if (!['write', 'maintain', 'admin'].includes(permission.permission)) throw new ConnectionError('Repository write role required');
+        if (!isCurrent()) throw new ConnectionError('Connection grant changed');
+        return invokeCanonicalWorkflow(request, { actor: `github:${user.id}`, installationId: installation.id,
+          repository: service.repository, workspace: policy?.workspace ?? request.workspace, role: permission.permission as 'write' | 'maintain' | 'admin', actions: 'write' },
+          service, this.timeout(180000), await this.accessToken(record));
+      }
       if(request.operation==='workflowOperation') {
-        if(!record.tokens || record.user?.id!==request.userId || record.installation?.id!==request.installationId)throw new ConnectionError('Workflow actor or installation changed');
-        const installation=(await this.installations(record)).find(item=>item.id===request.installationId);
-        const repository=(await this.repositories(record)).find(item=>item.full_name.toLowerCase()===developmentHost.repository.toLowerCase());
-        if(!repository || !installation || !['read','write'].includes(installation.permissions.actions??''))throw new ConnectionError('Workflow Actions access required');
-        if(['run','cancel'].includes(request.envelope.operation) && installation.permissions.actions!=='write')throw new ConnectionError('Workflow Actions write authority required');
-        const key=(runId:string)=>JSON.stringify(['generic',request.userId,request.installationId,request.workspace,runId]);
-        return genericWorkflowOperation(request.envelope,{repository:repository.full_name,ref:developmentHost.ref,workspace:request.workspace,userId:request.userId,installationId:request.installationId,context:request.workspaceContext,allowSourceEffects:request.allowSourceEffects,now:()=>this.now(),
-          api:(path,method,body)=>{if(!isCurrent())throw new ConnectionError('Connection access changed');if(method && !['GET','POST','PATCH'].includes(method))throw new ConnectionError('Unsupported workflow transport method');return this.api(record,path,maxMetadataBytes,'none',method && method!=='GET'?{method:method as 'POST'|'PATCH',body,isCurrent}:undefined);},
-          read:id=>record.workflowDeliveries?.[key(id)]?.generic as GenericRun|undefined,
-          records:()=>Object.values(record.workflowDeliveries??{}).filter(receipt=>receipt.workspace===request.workspace && receipt.userId===request.userId && receipt.installationId===request.installationId && receipt.generic).map(receipt=>receipt.generic as GenericRun),
-          save:async value=>{
-            if(!isCurrent())throw new ConnectionError('Connection or observation access changed before saving');
-            const prior=record.workflowDeliveries?.[key(value.runId)];
-            if(!prior && Object.keys(record.workflowDeliveries??{}).length>=200)throw new ConnectionError('Workflow receipt capacity reached');
-            const receipt:WorkflowDelivery={executionReference:prior?.executionReference??this.newId(),digest:value.requestDigest,workspace:request.workspace,thread:'workflows',process:value.requestId.slice(0,40),engineCommit:value.request.workflow.commit,userId:request.userId,installationId:request.installationId,attemptedAt:value.createdAt,state:value.state==='uncertain' || value.state==='dispatching'?'dispatch-unknown':'dispatched',generic:value};
-            record.workflowDeliveries={...record.workflowDeliveries,[key(value.runId)]:receipt};await this.store.put(record);
-          }});
+        // Retired generic execution route: never fall back from authenticated
+        // canonical admission to methodology dispatch/PrivateStore authority.
+        throw new ConnectionError('Use canonical workflowCapability; legacy generic execution is retired');
       }
       if (request.operation === 'workflowStart' || request.operation === 'workflowStatus') {
         if (!record.tokens || record.user?.id !== request.userId || record.installation?.id !== request.installationId) throw new ConnectionError('The workflow GitHub user or installation changed.');

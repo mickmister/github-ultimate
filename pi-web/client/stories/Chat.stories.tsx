@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useCanonicalWorkflow } from '../chat/CanonicalWorkflow.hooks';
 import { useSettings } from '../chat/Settings.hooks';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DesktopChat, PhoneChat, TabletChat } from '../chat/Chat.view';
@@ -33,7 +34,8 @@ function ChatStory({ mode = 'conversation', device = 'desktop' }: { mode?: Mode;
   const inference = { id: 'model', revision: '1', name: 'Configured inference', model: 'gpt-6.1-sol', hostedGrants: [] };
   const storage = { id: 'storage', revision: '1', name: 'Private conversations', endpoint: 'https://storage.example/', bucket: 'conversations', prefix: 'private/', region: 'us-east-1', addressing: 'path' as const, allowRead: true, allowUpload: true, allowOverwrite: false, hostedGrants: [] };
   const chats = [{ sessionId: 'conversation', reference: 'checkpoint', label: 'Browser conversation architecture', updatedAt: '2026-11-24T10:00:00Z', messageCount: 2 }];
-  const model: ChatModel = {
+  const canonicalWorkflow = useCanonicalWorkflow();
+  const model: ChatModel = { canonicalWorkflow,
     diagnostics: { stats: { buffered: 0, active: 0, dropped: 0 }, uploading: false, url: '', message: '', canUpload: false, upload: async () => {}, copy: async () => {}, clear: () => {} },
     runs, section, chooseSection, reviewChanges: item => { choosePanel('runs'); void runs.openExecution(item); }, reviewWorkflow: url => { choosePanel('runs'); void runs.openReview(url); },
     workspaceCi: { enabled: false, value: undefined, error: undefined },

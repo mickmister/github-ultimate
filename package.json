@@ -19,11 +19,11 @@
     "lint:tsx-view-boundary:last-commit": "OPENLINT_POLICY_DIR=.github/openlint ol check --last-commit --preset tsx-view-boundary --target .",
     "lint:ui-customization-fences": "OPENLINT_POLICY_DIR=.github/openlint ol check --preset ui-customization-fences --target . src hosted webapp/src",
     "hosted:build": "node scripts/build-hosted.mjs",
-    "pi-web:install": "npm --prefix pi-web/client ci --ignore-scripts --no-audit --no-fund",
+    "pi-web:install": "pnpm --dir pi-web/client install --frozen-lockfile --ignore-scripts",
     "pi-web:build": "node scripts/build-pi-web.mjs",
     "test:pi-web": "playwright test --config playwright.pi-web.config.ts",
     "test:source-search": "playwright test --config playwright.source-search.config.ts",
-    "pi-web:storybook": "npm --prefix pi-web/client run storybook",
+    "pi-web:storybook": "pnpm --dir pi-web/client run storybook",
     "pi-web:storybook:preview": "node scripts/start-pi-web-storybook.mjs",
     "pi-web:storybook:build": "node scripts/build-pi-web-storybook.mjs",
     "test:pi-web-storybook": "playwright test --config playwright.pi-web-storybook.config.ts",
@@ -56,6 +56,7 @@
     "package": "pnpm run build && node scripts/package.mjs"
   },
   "dependencies": {
+    "@mickmister/workflow-tools": "file:vendor/workflow-tools-candidate.tgz",
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
     "@earendil-works/pi-agent-core": "1.5.2",
     "@earendil-works/pi-ai": "1.5.2",

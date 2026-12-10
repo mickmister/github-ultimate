@@ -15,7 +15,7 @@ export async function buildPiWeb(metadata, output = 'hosted-dist/pi-web') {
   const instance = await readInstanceBuild(process.env.ALOHAK_INSTANCE_CONFIG);
   const repository = process.env.GITHUB_REPOSITORY?.split('/')[1] ?? 'github-ultimate';
   const base = instance?.basePath ?? `/${repository}/previews/${previewDirectory(metadata.branch)}/pi-web`;
-  execFileSync('npm', ['run', 'build'], {
+  execFileSync('pnpm', ['run', 'build'], {
     cwd: resolve('pi-web/client'), stdio: 'inherit',
     env: { ...process.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', PAGES_BASE_PATH: base, BUILD_SHA: metadata.sha },
   });

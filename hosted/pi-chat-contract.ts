@@ -31,6 +31,7 @@ export interface ChatHandle {
 }
 export interface PiWebRuntime {
   protocolVersion: 2;
+  workflowAction?: (tool: import('../src/workflow-canonical').CanonicalWorkflowTool, input: Record<string, unknown>) => Promise<unknown>;
   beads(workspace?: ChatWorkspace, connectionId?: string): import('./pi-beads').PiBeadsHandle | undefined;
   preferences(): Promise<import('../src/page-storage').HydratedPageStorage>;
   runs?(): Promise<import('./pi-runs-contract').PiRuns>;
