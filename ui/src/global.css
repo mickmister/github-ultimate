@@ -16,7 +16,7 @@
     --app-card: oklch(1 0 0);
     --app-user-bubble: oklch(0.95 0.003 100);
     --app-muted: oklch(0.955 0 0);
-    --app-muted-foreground: oklch(0.55 0 0);
+    --app-muted-foreground: oklch(0.48 0 0);
     --app-border: oklch(0.88 0 0);
     --app-secondary: oklch(0.96 0 0);
     --app-accent: oklch(0.94 0 0);
@@ -33,7 +33,7 @@
     --app-card: oklch(0.225 0 0);
     --app-user-bubble: oklch(0.14 0 0);
     --app-muted: oklch(0.27 0 0);
-    --app-muted-foreground: oklch(0.6 0 0);
+    --app-muted-foreground: oklch(0.72 0 0);
     --app-border: oklch(0.32 0 0);
     --app-secondary: oklch(0.25 0 0);
     --app-accent: oklch(0.28 0 0);
