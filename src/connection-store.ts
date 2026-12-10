@@ -21,7 +21,9 @@ class IndexedStore<Record extends { id: string }> {
   private async run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     const db = await this.database;
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(this.storeName, mode);
+      // Credentials/grants must survive the same restart as the cached data
+      // they authorize. Completion must include the disk flush for writes.
+      const transaction = db.transaction(this.storeName, mode, { durability: 'strict' });
       const request = action(transaction.objectStore(this.storeName));
       transaction.oncomplete = () => resolve(request.result);
       transaction.onabort = transaction.onerror = () => reject(new Error('Credential storage operation failed.'));

@@ -15,7 +15,9 @@ export class IndexedPageKVStore implements PageKVStore {
   async transact(origin: string, change: (current: PageKVSnapshot) => PageKVSnapshot): Promise<PageKVSnapshot> {
     const db = await this.db();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('values', 'readwrite'), store = tx.objectStore('values');
+      // A completed default/relaxed transaction need not be flushed to disk.
+      // flush() callers rely on this acknowledgment before closing the host.
+      const tx = db.transaction('values', 'readwrite', { durability: 'strict' }), store = tx.objectStore('values');
       const get = store.get(origin); let next: PageKVSnapshot; let failure: unknown;
       get.onsuccess = () => {
         try { const current = get.result ?? emptyPageKV(); next = change(current); if (next !== current) store.put(next, origin); }
@@ -36,7 +38,7 @@ export class IndexedPageKVStore implements PageKVStore {
   async setGrant(grant: HostedGrant, enabled: boolean): Promise<void> {
     const db = await this.db();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('grants', 'readwrite'), store = tx.objectStore('grants');
+      const tx = db.transaction('grants', 'readwrite', { durability: 'strict' }), store = tx.objectStore('grants');
       const id = JSON.stringify([grant.origin, grant.subpath]);
       if (enabled) store.put(grant, id); else store.delete(id);
       tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(new Error('Could not save page storage grant.'));

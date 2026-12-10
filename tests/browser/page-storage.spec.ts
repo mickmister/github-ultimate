@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { grantForEntry, MobileFixtureBroker, mobileBootstrap } from '../../src/mobile-protocol';
 import { AsyncPageKVStore } from '../../src/page-kv';
+import { observeDurability, expectDurableWrites } from '../fixtures/indexed-durability';
 
 test('packaged origin storage survives restart, denies spoofed paths and revocation, and stays separate from connection access', async ({}, info) => {
   test.setTimeout(90000);
@@ -15,6 +16,7 @@ test('packaged origin storage survives restart, denies spoofed paths and revocat
   async function launch() {
     context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-sandbox'] });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    await observeDurability(worker);
     await context.route(/https:\/\/(apps|other)\.example\.test\//, async route => {
       const url = new URL(route.request().url()), name = url.pathname.split('/').pop()!;
       if (name !== 'mobile-proof.html' && !/^[\w-]+\.(js|css)$/.test(name)) return route.fulfill({ status: 404 });
@@ -43,6 +45,7 @@ test('packaged origin storage survives restart, denies spoofed paths and revocat
     let settings = await context!.newPage(); await settings.goto(`chrome-extension://${id}/connections.html`);
     await approve(settings, 'https://apps.example.test'); await approve(settings, 'https://other.example.test');
     let page = await context!.newPage(); await open(page);
+    await expect(page.locator('#storage-adapter')).toHaveText('Using extension storage.');
     await expect(page.locator('#storage-result')).toHaveText('[]');
     await page.getByRole('button', { name: 'Save page value', exact: true }).click();
     await expect(page.locator('#storage-result')).toContainText('["example.dotted.key",""]');
@@ -53,6 +56,7 @@ test('packaged origin storage survives restart, denies spoofed paths and revocat
     const denied = await context!.newPage(); await open(denied, 'https://apps.example.test/spoof/mobile-proof.html');
     await expect(denied.locator('#storage-result')).toContainText('not approved');
     expect(new URL(denied.url()).pathname).toBe('/approved/mobile-proof.html');
+    await expectDurableWrites(context!.serviceWorkers()[0], 'github-ultimate-page-kv', 'values');
     await context!.close(); id = await launch();
     page = await context!.newPage(); await open(page);
     await expect(page.locator('#storage-result')).toContainText('["example.dotted.key",""]');

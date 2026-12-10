@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { mkdtemp, rm, cp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { hostedRelayRevision } from '../../src/bridge-channels';
+import { observeDurability, expectDurableWrites } from '../fixtures/indexed-durability';
 
 let context: BrowserContext, profile: string;
 async function fillApp(page: Page, name = 'GitHub Ultimate client') {
@@ -418,6 +419,7 @@ test('automatic restore does not replace an unavailable saved connection with an
 test('Documents cache only fetched resources and restore them after restart without fetching unopened documents', async () => {
   test.setTimeout(90000);
   const id = await launch(true); await serveHosted();
+  await observeDurability(context.serviceWorkers()[0]);
   const settings = await context.newPage(); await settings.goto(`chrome-extension://${id}/connections.html`);
   await expect(settings.getByLabel('Persist Dolt reads')).toBeChecked();
   await settings.getByLabel('Cached Documents workspaces').fill('3');
@@ -450,6 +452,8 @@ test('Documents cache only fetched resources and restore them after restart with
   });
   expect(await unopenedRequests(context.serviceWorkers()[0])).toEqual([]);
   // Reopening and revalidating must not start a workspace-wide background fill.
+  await expectDurableWrites(context.serviceWorkers()[0], 'github-ultimate-workspace-cache-v1', 'entries');
+  await expectDurableWrites(context.serviceWorkers()[0], 'github-ultimate-credentials', 'connections');
   await context.close();
   expect(await launch(true)).toBe(id); await serveHosted();
   const resumed = await context.newPage(); await resumed.goto(url);

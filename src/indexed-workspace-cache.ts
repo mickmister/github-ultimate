@@ -25,7 +25,9 @@ export class IndexedWorkspaceCacheStore implements WorkspaceCacheStore {
   async write(entry: CacheEntry | undefined, remove: string[]) {
     const db = await this.database;
     await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(['entries', 'metadata'], 'readwrite');
+      // Only acknowledge persisted cache bytes after the strict commit, not a
+      // default/relaxed commit that can still be pending disk flush at shutdown.
+      const transaction = db.transaction(['entries', 'metadata'], 'readwrite', { durability: 'strict' });
       for (const key of remove) { transaction.objectStore('entries').delete(key); transaction.objectStore('metadata').delete(key); }
       if (entry) {
         const { value, ...metadata } = entry;
