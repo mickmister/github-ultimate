@@ -18,6 +18,31 @@ const server = staticPreview(root, prefix);
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 try {
+  // Also load the actual production runtime without the controlled transport.
+  // No credential host or inference is supplied; this proves module startup and
+  // cold/reload ownership, not connected-provider acceptance.
+  const real = await browser.newContext();
+  // Match the controlled context's cache-disabled request interception while
+  // passing every resource through to the actual static server unchanged.
+  await real.route('**/*', route => route.continue());
+  try {
+    const page = await real.newPage(); const errors = [];
+    page.on('pageerror', error => errors.push(error.stack || error.message));
+    page.on('console', message => { if (message.type() === 'error') errors.push(`${message.text()} at ${message.location().url}`); });
+    page.on('requestfailed', request => errors.push(`Request failed: ${request.url()} ${request.failure()?.errorText}`));
+    page.on('response', response => { if (response.status() >= 400) errors.push(`HTTP ${response.status()}: ${response.url()}`); });
+    const base = `http://127.0.0.1:${server.address().port}` + prefix;
+    for (const route of discoverRoutes(await routeFiles(fileURLToPath(new URL('../src/app', import.meta.url))))) {
+      await page.goto(base + (route === '/' ? '/' : route + '/') + '?repository=owner%2Frepo&workspace=main', { waitUntil: 'networkidle' });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await page.waitForFunction(() => window.piWebExtension?.protocolVersion === 2, undefined, { timeout: 15000 });
+        assert.ok(await page.locator('#root').innerText(), `Real runtime cold route ${route}`);
+        assert.deepEqual(errors, [], `Real runtime cold/reload errors on ${route}`);
+        if (!attempt) await page.reload({ waitUntil: 'networkidle' });
+      }
+    }
+    console.log(`Real runtime cold/reload routes passed at ${prefix || '/'}`);
+  } finally { await real.close(); }
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport });
     await context.route('**/extension-runtime.js', route => route.fulfill({ contentType: 'text/javascript', body: controlledRuntime }));
@@ -47,6 +72,10 @@ try {
           await screen.getByRole('button', { name: 'New chat', exact: true }).waitFor({ state: 'visible' });
           await screen.getByText('Refresh chats', { exact: true }).waitFor({ state: 'visible' });
         }
+        // The client shell can paint before ConversationProvider's passive effect
+        // appends its module script. networkidle/root text do not prove runtime
+        // readiness: reloading then can abort that first module request.
+        await cold.waitForFunction(() => window.piWebExtension?.protocolVersion === 2, undefined, { timeout: 15000 });
         assert.ok(await cold.locator('#root').innerText(), `Rendered cold route ${route}`);
         assert.notEqual(await cold.evaluate(() => globalThis.__EXPO_ROUTER_HYDRATE__), true, 'Client mount, not hydration');
         assert.deepEqual(coldErrors, [], `Cold/reload errors on ${route}`);
