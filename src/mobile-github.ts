@@ -5,8 +5,8 @@ import { ZodError } from 'zod';
 import { workflowOperations } from './workflow-interface';
 
 const contextReads = ['agentGraphql', 'agentTree', 'agentBlob', 'commitCi', 'actionsRead', 'sourceCompare'];
-export const mobileGitHubCapabilities = ['connections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', ...contextReads, 'beadsServingPacks', 'implicitWorkspaces', 'rememberNavigation', 'reviewWrite', 'reviewQueue', 'qrspiProcessReview', 'qrspiWorkflowProgress', 'mobileReviewTransfer', ...workflowOperations];
-const operations = new Set(['discover', 'connections', 'vdConnections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', ...contextReads, 'loadNavigation', 'saveNavigation', 'forgetNavigation', 'documentCache', 'reviewWrite', 'reviewProgress', ...workflowOperations]);
+export const mobileGitHubCapabilities = ['workflowScope', 'workflowCapability', 'connections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', ...contextReads, 'beadsServingPacks', 'implicitWorkspaces', 'rememberNavigation', 'reviewWrite', 'reviewQueue', 'qrspiProcessReview', 'qrspiWorkflowProgress', 'mobileReviewTransfer', ...workflowOperations];
+const operations = new Set(['workflowScope', 'workflowCapability', 'discover', 'connections', 'vdConnections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', ...contextReads, 'loadNavigation', 'saveNavigation', 'forgetNavigation', 'documentCache', 'reviewWrite', 'reviewProgress', ...workflowOperations]);
 
 /** Settings stay native-only; hosted calls reuse the shared bounded GitHub engine. */
 export class MobileGitHub {

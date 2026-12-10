@@ -21,7 +21,7 @@
     "hosted:build": "node scripts/build-hosted.mjs",
     "pi-web:install": "pnpm --dir pi-web/client install --frozen-lockfile --ignore-scripts",
     "pi-web:build": "node scripts/build-pi-web.mjs",
-    "test:pi-web": "playwright test --config playwright.pi-web.config.ts",
+    "test:pi-web": "node --import ./scripts/register-workflow-tools.mjs node_modules/@playwright/test/cli.js test --config playwright.pi-web.config.ts",
     "test:source-search": "playwright test --config playwright.source-search.config.ts",
     "pi-web:storybook": "pnpm --dir pi-web/client run storybook",
     "pi-web:storybook:preview": "node scripts/start-pi-web-storybook.mjs",

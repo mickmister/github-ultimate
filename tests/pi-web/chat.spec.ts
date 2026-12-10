@@ -88,26 +88,18 @@ test('failed diagnostics retain startup data for retry, and a stalled upload lea
   } finally { release(); fixture.dispose(); }
 });
 
-test('generic workflow discovery, validation and durable review handle use real codemode/native brokers and survive reload without replay',async({page})=>{
+test('canonical workflow launch through actual service/native brokers survives reload without replay',async({page})=>{
   const host=genericWorkflowFixture(`${origin}${base}`),workspace=host.workspace;
-  const context={schema_version:2,workspace,workspace_ref:'ws-'+'b'.repeat(32),engagement:'browser-test'};
-  const remote=remoteFixture(undefined,`const binding={connectionRef:${JSON.stringify(host.connectionRef)},workspace:${JSON.stringify(workspace)},workspaceContext:${JSON.stringify(context)}};
-    const envelope=(operation,rest={})=>({schemaVersion:1,operationId:'browser-test',operation,...rest});
-    const catalog=await tools.workflow_operation({...binding,envelope:envelope('list')});text(catalog);
-    const request={schemaVersion:1,requestId:'browser-review',mode:'workflow',workflow:catalog.value.workflows[0].workflow,workspace:{handle:binding.workspace,ref:binding.workspaceContext.workspace_ref},sources:[],inputs:{task:'Review exact candidate'},policy:{capabilities:[],timeoutSeconds:60}};
-    text(await tools.workflow_operation({...binding,envelope:envelope('validate',{request})}));
-    const launched=await tools.workflow_operation({...binding,envelope:envelope('run',{runtime:'github-actions',request})});text(launched);
-    text(await tools.workflow_operation({...binding,envelope:envelope('wait',{runId:launched.value.runId,timeoutSeconds:0})}));
-    text(await tools.workflow_operation({...binding,envelope:envelope('status',{runId:launched.value.runId})}));
-    text(await tools.workflow_operation({...binding,envelope:envelope('evidence',{runId:launched.value.runId})}));`);
+  const remote=remoteFixture(undefined,undefined,undefined,{name:'workflow_run',arguments:{workspace,key:'browser-review',workflow:'development',input:{task:'Review exact candidate',repos:['source']}}});
   const fixture=await nativeFixture(page,`${origin}${base}`,remote,host.host);
   try {
     await page.goto(fixture.url);await page.getByRole('button',{name:'New conversation',exact:true}).click();
     await page.getByRole('textbox',{name:'Message',exact:true}).fill('Review through the common workflow launcher');await page.getByRole('button',{name:'Send',exact:true}).click();
     await expect(page.getByRole('status')).toHaveText('Saved to S3',{timeout:20000});await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
+    await page.getByRole('button',{name:/^workflow_run/}).click();
     expect(host.posts()).toBe(1);
-    await page.getByRole('button',{name:/^codemode/}).click();await expect(page.getByRole('log')).toContainText('https://example.test/pinned-review');
-    await page.reload();await expect(page.getByRole('button',{name:/^codemode/})).toBeVisible();await page.getByRole('button',{name:/^codemode/}).click();await expect(page.getByRole('log')).toContainText('https://example.test/pinned-review');
+    await expect(page.getByRole('log')).toContainText('browser-review');
+    await page.reload();await expect(page.getByRole('button',{name:/^workflow_run/})).toBeVisible();await page.getByRole('button',{name:/^workflow_run/}).click();await expect(page.getByRole('log')).toContainText('browser-review');
     expect(host.posts()).toBe(1);expect(remote.requests).toHaveLength(2);
   }finally{fixture.dispose();}
 });
@@ -575,15 +567,15 @@ test('published JavaScript links to usable first-party source maps', async ({ pa
 });
 
 for (const action of ['stop', 'reload'] as const) test(`${action} during a tool preserves its intent without automatic replay`, async ({ page }) => {
-  let release!: () => void, entered = false;
+  let release!: () => void, entered = false, armed = false;
   const pending = new Promise<void>(resolve => { release = resolve; });
   const source = `${origin}${base}`, previews = previewFixture(source), original = previews.host.hosted.bind(previews.host);
   previews.host.hosted = async (...args) => {
     const input = args[1];
-    if (input && typeof input === 'object' && 'operation' in input && input.operation === 'workflowCatalog') { entered = true; await pending; }
+    if (armed && input && typeof input === 'object' && 'operation' in input && input.operation === 'gitRefs') { entered = true; await pending; }
     return original(...args);
   };
-  const remote = remoteFixture(undefined, 'text(await tools.workflows_list({}))'), fixture = await nativeFixture(page, source, remote, previews.host);
+  const remote = remoteFixture(async () => { armed = true; }, 'text(await tools.workspace_sources({}))'), fixture = await nativeFixture(page, source, remote, previews.host);
   try {
     await page.goto(fixture.url); await page.getByRole('button', { name: 'New conversation', exact: true }).click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Inspect workspace'); await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -597,7 +589,8 @@ for (const action of ['stop', 'reload'] as const) test(`${action} during a tool 
       await expect.poll(() => [...remote.objects.keys()].filter(key => key.includes('/telemetry/pi-agent/')).length).toBe(1);
        const spans = await remote.traceSpans();
       expect(spans[0].attributes).toContainEqual({ key: 'pi.outcome', value: { stringValue: 'interrupted' } });
-      expect(spans[0].attributes).toContainEqual({ key: 'pi.dropped_spans', value: { intValue: '1' } });
+      // Cancellation now closes the held source-read span; no orphan is dropped.
+      expect(spans[0].attributes).toContainEqual({ key: 'pi.dropped_spans', value: { intValue: '0' } });
        expect(spans.find(span => span.name === 'pi.agent.tool')?.attributes).toContainEqual({ key: 'pi.outcome', value: { stringValue: 'cancelled' } });
     }
     const checkpoints = remote.checkpoints();
