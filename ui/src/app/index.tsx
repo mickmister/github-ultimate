@@ -25,7 +25,7 @@ export default function ChatScreen() {
   const chat = { messages: entry?.messages || [], input: entry?.draft || '', setInput: (text: string) => controller.setDraft(text), isGenerating: isGenerating || !!entry?.stale || entry?.snapshot?.phase !== 'idle', onSend: () => controller.send(), streamingStore };
   const renderMessage = ({ item }: { item: ChatMessage }) => <Message from={item.role}><MessageResponse>{item.content}</MessageResponse><Pressable accessibilityRole="button" accessibilityLabel={`Reveal canonical content ${item.id}`} onPress={() => controller.reveal(item.id)}><Text className="text-muted-foreground">Reveal canonical content</Text></Pressable></Message>;
   return <>
-    <View className="p-3 gap-2 border-b border-border">
+    <View className="p-3 gap-2 border-b border-border bg-background">
       <Text className="text-foreground">{entry?.chat.label || 'Chat'} · {controller.workspace?.repository} / {controller.workspace?.workspace}</Text>
       <Text className="text-muted-foreground">{controller.status}</Text>
       <Pressable accessibilityRole="button" onPress={() => { setSetup(!setup); setInferenceId(controller.inference?.id || ''); setStorageId(controller.storage?.id || ''); setRepository(controller.workspace?.repository || params.repository || ''); setWorkspace(controller.workspace?.workspace || params.workspace || ''); }}><Text className="text-foreground">Change connections / workspace</Text></Pressable>
@@ -34,8 +34,8 @@ export default function ChatScreen() {
         {controller.connections.inference.map(c => <Pressable accessibilityRole="button" key={c.id} onPress={() => setInferenceId(c.id)}><Text className="text-foreground">{inferenceId === c.id ? '✓ ' : ''}{c.name} · {c.model}</Text></Pressable>)}
         <Text className="text-foreground">Writable storage connection</Text>
         {controller.connections.storage.filter(c => c.allowRead && c.allowUpload).map(c => <Pressable accessibilityRole="button" key={c.id} onPress={() => setStorageId(c.id)}><Text className="text-foreground">{storageId === c.id ? '✓ ' : ''}{c.name}</Text></Pressable>)}
-        <TextInput accessibilityLabel="Repository" placeholder="owner/repository" value={repository} onChangeText={setRepository} className="text-foreground border border-border p-2" />
-        <TextInput accessibilityLabel="Workspace" placeholder="Authorized workspace name" value={workspace} onChangeText={setWorkspace} className="text-foreground border border-border p-2" />
+        <TextInput accessibilityLabel="Repository" placeholder="owner/repository" placeholderTextColorClassName="tint-muted-foreground" value={repository} onChangeText={setRepository} className="text-foreground bg-card border border-border p-2" />
+        <TextInput accessibilityLabel="Workspace" placeholder="Authorized workspace name" placeholderTextColorClassName="tint-muted-foreground" value={workspace} onChangeText={setWorkspace} className="text-foreground bg-card border border-border p-2" />
         <Pressable accessibilityRole="button" onPress={() => { void controller.discoverWorkspaces(`?repository=${encodeURIComponent(repository)}&workspace=${encodeURIComponent(workspace)}`); }}><Text className="text-foreground">Discover authorized workspaces</Text></Pressable>
         {controller.workspaces.map(w => <Pressable accessibilityRole="button" key={`${w.repository}/${w.workspace}`} onPress={() => { setRepository(w.repository); setWorkspace(w.workspace); }}><Text className="text-foreground">{w.repository} / {w.workspace}</Text></Pressable>)}
         <Pressable accessibilityRole="button" onPress={() => { const i = controller.connections.inference.find(c => c.id === inferenceId); const s = controller.connections.storage.find(c => c.id === storageId); if (i && s) { void controller.selectConnections(i, s, { repository, workspace }); setSetup(false); } }}><Text className="text-foreground">Use selected connections</Text></Pressable>

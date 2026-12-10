@@ -4,15 +4,24 @@ import { DrawerProvider } from "@/components/drawer-content";
 import { Sidebar, SidebarToggle } from "@/components/sidebar";
 import "@/global.css";
 import { Stack } from "expo-router";
+import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-navigation";
+import { useCSSVariable, useUniwind } from "uniwind";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
 export default function RootLayout() {
+  // Navigation must follow UniWind's effective theme (including live changes),
+  // not React Navigation's independent default light scene background.
+  const { theme } = useUniwind();
+  const [background, foreground, card, border] = useCSSVariable([
+    '--app-background', '--app-foreground', '--app-card', '--app-border',
+  ]) as string[];
+  const navigationTheme = theme === 'dark' ? DarkTheme : DefaultTheme;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   return (
-    <ConversationProvider><ModelProvider models={[{ id: "runtime", label: "Connection model" }]}><DrawerProvider><View className="flex h-dvh w-full flex-row bg-sidebar">
+    <ThemeProvider value={{ ...navigationTheme, colors: { ...navigationTheme.colors, background, text: foreground, card, border, primary: foreground } }}><ConversationProvider><ModelProvider models={[{ id: "runtime", label: "Connection model" }]}><DrawerProvider><View className="flex h-dvh w-full flex-row bg-sidebar">
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen((v) => !v)}
@@ -38,9 +47,9 @@ export default function RootLayout() {
 
         {/* Inset content panel */}
         <View className="flex flex-1 min-h-0 flex-col overflow-hidden bg-background md:rounded-tl-xl md:border-t md:border-l md:border-border/40">
-          <Stack screenOptions={{ headerShown: false }} />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
         </View>
       </View>
-    </View></DrawerProvider></ModelProvider></ConversationProvider>
+    </View></DrawerProvider></ModelProvider></ConversationProvider></ThemeProvider>
   );
 }
