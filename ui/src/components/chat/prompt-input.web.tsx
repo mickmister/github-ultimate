@@ -122,7 +122,7 @@ export function PromptInputTextarea({
     <TextInput
       ref={composerRef}
       nativeID="composer"
-      className="min-h-24 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground/35 outline-none"
+      className="min-h-24 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground outline-none"
       style={{ maxHeight: 200, resize: "none" } as any}
       value={input}
       onChangeText={setInput}

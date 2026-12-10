@@ -189,7 +189,7 @@ export function ConversationEmptyState({
         {title}
       </Text>
       {description && (
-        <Text className="mt-3 text-center text-muted-foreground/80 text-sm">
+        <Text className="mt-3 text-center text-muted-foreground text-sm">
           {description}
         </Text>
       )}

@@ -1,4 +1,5 @@
 import { chromium } from '@playwright/test';
+import { assertContrast } from './contrast.mjs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +45,8 @@ try {
     console.log(`Real runtime cold/reload routes passed at ${prefix || '/'}`);
   } finally { await real.close(); }
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-    const context = await browser.newContext({ viewport });
+    for (const colorScheme of ['dark', 'light']) {
+    const context = await browser.newContext({ viewport, colorScheme });
     await context.route('**/extension-runtime.js', route => route.fulfill({ contentType: 'text/javascript', body: controlledRuntime }));
     const page = await context.newPage(); const errors = [];
     page.on('pageerror', error => errors.push(error.stack || error.message));
@@ -77,6 +79,8 @@ try {
         // readiness: reloading then can abort that first module request.
         await cold.waitForFunction(() => window.piWebExtension?.protocolVersion === 2, undefined, { timeout: 15000 });
         assert.ok(await cold.locator('#root').innerText(), `Rendered cold route ${route}`);
+        await cold.waitForFunction(scheme => document.documentElement.classList.contains(scheme), colorScheme);
+        if (['/', '/settings', '/chats'].includes(route)) await assertContrast(cold, `${colorScheme} ${viewport.width} ${route} cold/reload ${attempt}`);
         assert.notEqual(await cold.evaluate(() => globalThis.__EXPO_ROUTER_HYDRATE__), true, 'Client mount, not hydration');
         assert.deepEqual(coldErrors, [], `Cold/reload errors on ${route}`);
         if (!attempt) await cold.reload({ waitUntil: 'networkidle' });
@@ -88,16 +92,25 @@ try {
     assert.ok(scripts.length > 0); for (const script of scripts) assert.ok(script.startsWith(base + '/'), 'Exact build base');
     const appBundle = await (await fetch(scripts.find(script => script.includes('/_expo/static/js/')))).text();
     if (prefix) assert.ok(appBundle.includes(`\\"baseUrl\\":\\"${prefix}\\"`) || appBundle.includes(JSON.stringify(prefix)), 'Emitted Expo base URL');
+    await page.getByText('Controlled inference · test-model', { exact: true }).waitFor();
+    await assertContrast(page, `${colorScheme} ${viewport.width} setup`);
     await page.getByText('Controlled inference · test-model', { exact: true }).click();
     await page.getByText('Controlled storage', { exact: true }).click();
     await page.getByRole('textbox', { name: 'Repository', exact: true }).fill('owner/repo');
     await page.getByRole('textbox', { name: 'Workspace', exact: true }).fill('main');
+    await assertContrast(page, `${colorScheme} ${viewport.width} selected connections and input values`);
+    if (process.env.CONTRAST_SCREENSHOT_DIR) {
+      const { mkdir } = await import('node:fs/promises');
+      await mkdir(process.env.CONTRAST_SCREENSHOT_DIR, { recursive: true });
+      await page.screenshot({ path: `${process.env.CONTRAST_SCREENSHOT_DIR}/after-${colorScheme}-${viewport.width}.png`, fullPage: true });
+    }
     await page.getByText('Use selected connections', { exact: true }).click();
     await page.getByRole('button', { name: 'Start new chat', exact: true }).click();
     const input = page.locator('textarea'); const send = page.getByRole('button', { name: 'Send message', exact: true });
     await input.fill('   '); await input.press('Enter'); assert.equal(await input.inputValue(), '   '); assert.equal(await input.evaluate(el => el === document.activeElement), true);
     await input.fill('first'); await input.press('Shift+Enter'); await input.press('x'); assert.equal(await input.inputValue(), 'first\nx');
     await input.fill('IME draft'); await input.evaluate(el => { el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles:true })); el.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', isComposing:true, bubbles:true, cancelable:true })); el.dispatchEvent(new CompositionEvent('compositionend', { bubbles:true })); el.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', keyCode:229, bubbles:true, cancelable:true })); }); assert.equal(await input.inputValue(), 'IME draft'); assert.equal(await input.evaluate(el => el === document.activeElement), true);
+    await assertContrast(page, `${colorScheme} ${viewport.width} composer draft`);
     await input.fill('Message A'); await input.evaluate(el => { for (let n=0;n<2;n++) el.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true})); });
     await page.getByText('Message A', { exact:true }).waitFor(); assert.equal(await page.getByText('Message A', {exact:true}).count(), 1); assert.equal(await input.inputValue(), ''); assert.equal(await input.evaluate(el => el === document.activeElement), false); assert.equal(await send.isDisabled(), true);
     await input.fill('A next draft'); await input.press('Enter'); assert.equal(await input.inputValue(), 'A next draft');
@@ -105,6 +118,7 @@ try {
     await sidebar(); await page.getByRole('button', {name:'New chat',exact:true}).click();
     await input.fill('Message B'); await send.click();
     await page.getByText('Controlled response: Message B', {exact:true}).waitFor();
+    await assertContrast(page, `${colorScheme} ${viewport.width} new assistant Markdown`);
     assert.equal(await page.getByText('Controlled response: Message A', {exact:true}).count(), 0);
     await sidebar(); await page.getByRole('button', {name:'Open chat Chat 1',exact:true}).click();
     await page.getByText('Controlled response: Message A', {exact:true}).waitFor(); assert.equal(await input.inputValue(), 'A next draft');
@@ -124,8 +138,19 @@ try {
     await page.reload({ waitUntil:'domcontentloaded' });
     await page.getByText('Controlled response: Message B', {exact:true}).waitFor();
     assert.equal(await page.getByText('Controlled response: Message A', {exact:true}).count(), 0);
+    const beforeSwitch = await assertContrast(page, `${colorScheme} ${viewport.width} restored Markdown`);
+    const switchedScheme = colorScheme === 'dark' ? 'light' : 'dark';
+    await page.emulateMedia({ colorScheme: switchedScheme });
+    await page.waitForFunction(scheme => document.documentElement.classList.contains(scheme), switchedScheme);
+    const afterSwitch = await assertContrast(page, `${switchedScheme} ${viewport.width} live theme switch`);
+    const assistant = rows => rows.find(row => row.text === 'Controlled response: Message B');
+    assert.ok(assistant(beforeSwitch), 'Restored assistant text measured');
+    assert.ok(assistant(afterSwitch), 'Switched assistant text measured');
+    assert.notEqual(assistant(beforeSwitch).color, assistant(afterSwitch).color, 'Foreground actually switched');
+    assert.notDeepEqual(assistant(beforeSwitch).surface, assistant(afterSwitch).surface, 'Actual screen surface switched');
     await page.getByText('Recent chats up to date', {exact:true}).first().waitFor();
     assert.deepEqual(errors, [], `Strict errors at ${viewport.width}px`); await context.close();
-    console.log(`Controlled multi-chat browser flow passed: ${viewport.width}px at ${prefix || '/'}`);
+    console.log(`Controlled multi-chat browser flow passed: ${colorScheme} ${viewport.width}px at ${prefix || '/'}`);
+    }
   }
 } finally { await browser.close(); await new Promise(r => server.close(r)); }
