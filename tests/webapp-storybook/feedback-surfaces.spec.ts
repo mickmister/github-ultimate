@@ -53,6 +53,10 @@ test('captured selection, draft, caret, pinned context and queue failure survive
   await expect(page.locator('blockquote')).toHaveText('Original selected passage, unchanged by navigation.');
   await page.getByRole('button', { name: 'Add to queue', exact: true }).click();
   await page.getByRole('button', { name: 'Comments · 1', exact: true }).click();
+  // Dialog focus-trap activation is deferred. fill() focuses/selects in one
+  // browser call and inserts text in another; initial focus can steal that gap.
+  // Observe completed initial focus before starting the actual user edit.
+  await expect(page.getByRole('button', { name: 'Close comments', exact: true })).toBeFocused();
   await page.getByLabel('Comment 1', { exact: true }).fill('Edited queue draft');
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('feedback:survival')!).interactions[0].comment)).toBe('Edited queue draft');
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('Denied')) } }));
