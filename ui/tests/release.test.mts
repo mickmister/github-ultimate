@@ -18,9 +18,10 @@ test('offline public Expo config resolves default and overridden identity', () =
     assert.equal(config.web.output, 'static');
   }
 });
-test('fixture cannot call a provider and fake Profile is absent', () => {
+test('production chat resolves actual runtime without fixture fallback and fake Profile is absent', () => {
   const source = read('../src/app/index.tsx');
-  assert.ok(source.includes('const chat = useMockChat()'));
-  assert.ok(!source.includes('useAIChat') && !source.includes('@ai-sdk'));
+  assert.ok(source.includes('useConversations()'));
+  assert.ok(!source.includes('useMockChat') && !source.includes('mockStreamResponse'));
+  assert.ok(read('../src/chat/platform.web.ts').includes('/extension-runtime.js'));
   for (const path of ['../src/components/sidebar.web.tsx', '../src/components/drawer-content.tsx', '../src/app/(settings)/settings.tsx']) assert.ok(!/Evan Bacon|developer@expo.dev|\bProfile\b/.test(read(path)));
 });

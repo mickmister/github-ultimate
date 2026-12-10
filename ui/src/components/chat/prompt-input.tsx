@@ -136,7 +136,7 @@ export function PromptInputBody({ children }: { children: ReactNode }) {
  */
 export function PromptInputTextarea({
   placeholder = "Chat with Agent...",
-  maxLength = 1000,
+  maxLength,
 }: {
   placeholder?: string;
   maxLength?: number;

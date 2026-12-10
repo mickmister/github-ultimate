@@ -96,7 +96,7 @@ export function PromptInputBody({ children }: { children: ReactNode }) {
           </Pressable>
           {/* Model selector mock */}
           <Pressable className="flex h-7 flex-row items-center gap-1.5 rounded-lg px-2 transition-colors hover:bg-accent">
-            <Text className="text-[12px] text-muted-foreground">Opus</Text>
+            <Text className="text-[12px] text-muted-foreground">Connection model</Text>
           </Pressable>
         </View>
         {submit}
@@ -111,7 +111,7 @@ export function PromptInputBody({ children }: { children: ReactNode }) {
  */
 export function PromptInputTextarea({
   placeholder = "Chat with Agent...",
-  maxLength = 1000,
+  maxLength,
 }: {
   placeholder?: string;
   maxLength?: number;

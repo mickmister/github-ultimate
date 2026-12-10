@@ -1,197 +1,58 @@
-import {
-  ChatProvider,
-  Conversation,
-  ConversationEmptyState,
-  ConversationScrollButton,
-  Message,
-  MessageResponse,
-  PromptInput,
-  PromptInputAction,
-  PromptInputBody,
-  PromptInputSubmit,
-  PromptInputTextarea,
-  StreamingMessage,
-  createStreamingStore,
-  type ChatMessage,
-} from "@/components/chat";
-import { Icon } from "@/components/icon";
-import { MainHeader } from "@/components/main-header";
-import * as Haptics from "expo-haptics";
-import { Link } from "expo-router";
-import { Plus } from "lucide-react-native";
-import { useCallback, useMemo, useRef, useState } from "react";
-
-
-
-// Throttle interval for streaming UI updates (~30fps)
-const STREAMING_THROTTLE_MS = 32;
-
-const MOCK_RESPONSES = [
-  "That's a great question! Here's what I think:\n\nThe key insight is that **simplicity** often beats complexity. When you break down the problem into smaller pieces, the solution becomes much clearer.\n\n```javascript\nconst answer = problems\n  .map(simplify)\n  .reduce(combine, []);\n```\n\nHope that helps!",
-  "I'd be happy to help with that. Let me walk you through it step by step:\n\n1. **First**, identify the core requirements\n2. **Then**, design the interface\n3. **Finally**, implement and test\n\nThe most important thing is to start simple and iterate. You can always add more features later.",
-  "Interesting! Here's a quick overview:\n\n> The best code is the code you don't have to write.\n\nThat said, when you *do* need to write code, keep these principles in mind:\n\n- **Readability** over cleverness\n- **Composition** over inheritance\n- **Explicit** over implicit\n\nLet me know if you want me to dive deeper into any of these!",
-  "Sure thing! Here's a concise answer:\n\nThe approach I'd recommend is to use a **streaming architecture** where data flows through the system in real-time. This gives you:\n\n- Lower latency\n- Better resource utilization\n- Simpler error handling\n\n```python\nasync for chunk in stream:\n    process(chunk)\n```\n\nWant me to elaborate on any part?",
-];
-
-async function mockStreamResponse(
-  text: string,
-  onToken: (token: string) => void,
-  signal?: AbortSignal,
-) {
-  const words = text.split(/(?<=\s)/);
-  for (const word of words) {
-    if (signal?.aborted) return;
-    await new Promise((r) => setTimeout(r, 30 + Math.random() * 40));
-    onToken(word);
-  }
-}
-
-export function useMockChat() {
-  const [input, setInput] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([{ id: "fixture-welcome", role: "assistant", content: "Welcome to the **Alohak UI fixture**. Messages stay in this preview; no AI provider is connected." }]);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const streamingStore = useMemo(() => createStreamingStore(), []);
-  const streamingRef = useRef("");
-  const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mockIndexRef = useRef(0);
-
-  const sendingRef = useRef(false);
-
-  const handleSend = useCallback((): boolean => {
-    if (!input.trim() || sendingRef.current) return false;
-    // State updates render later; lock immediately against same-tick submissions.
-    sendingRef.current = true;
-
-    // Optional device feedback must not interrupt message submission.
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-
-    const userMessage: ChatMessage = {
-      id: Date.now().toString(),
-      role: "user",
-      content: input.trim(),
-    };
-
-    const assistantMessage: ChatMessage = {
-      id: (Date.now() + 1).toString(),
-      role: "assistant",
-      content: "",
-    };
-
-    const newMessages = [...messages, userMessage, assistantMessage];
-    setMessages(newMessages);
-    setInput("");
-    setIsGenerating(true);
-
-    streamingRef.current = "";
-    streamingStore.set("");
-
-    const generate = async () => {
-      try {
-        const mockText =
-          MOCK_RESPONSES[mockIndexRef.current % MOCK_RESPONSES.length];
-        mockIndexRef.current++;
-
-        await mockStreamResponse(mockText, (token) => {
-          streamingRef.current += token;
-          if (!throttleRef.current) {
-            throttleRef.current = setTimeout(() => {
-              streamingStore.set(streamingRef.current);
-              throttleRef.current = null;
-            }, STREAMING_THROTTLE_MS);
-          }
-        });
-      } catch (err) {
-        console.error("Generation error:", err);
-        streamingRef.current = "Error generating response";
-      } finally {
-        if (throttleRef.current) {
-          clearTimeout(throttleRef.current);
-          throttleRef.current = null;
-        }
-        const finalContent = streamingRef.current;
-        setMessages((prev) => {
-          const updated = [...prev];
-          const lastIdx = updated.length - 1;
-          updated[lastIdx] = {
-            ...updated[lastIdx],
-            content: finalContent,
-          };
-          return updated;
-        });
-        streamingRef.current = "";
-        streamingStore.set("");
-        sendingRef.current = false;
-        setIsGenerating(false);
-
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      }
-    };
-    void generate();
-    return true;
-  }, [input, messages, streamingStore]);
-
-  return {
-    messages,
-    input,
-    setInput,
-    isGenerating,
-    onSend: handleSend,
-    streamingStore,
-  };
-}
+import { ChatProvider, Conversation, ConversationEmptyState, ConversationScrollButton, Message, MessageResponse, PromptInput, PromptInputBody, PromptInputSubmit, PromptInputTextarea, createStreamingStore, type ChatMessage } from '@/components/chat';
+import { MainHeader } from '@/components/main-header';
+import { useConversations } from '@/chat/provider';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 export default function ChatScreen() {
-  const chat = useMockChat();
-  const { isGenerating, streamingStore } = chat;
-
-  const renderMessage = useCallback(
-    ({ item }: { item: ChatMessage }) => {
-      if (item.role === "user") {
-        return <Message from="user">{item.content}</Message>;
-      }
-
-      const isStreaming = isGenerating && item.content === "";
-      return (
-        <Message from="assistant">
-          {isStreaming ? (
-            <StreamingMessage store={streamingStore} />
-          ) : (
-            <MessageResponse>{item.content}</MessageResponse>
-          )}
-        </Message>
-      );
-    },
-    [isGenerating, streamingStore],
-  );
-
-  return (
-    <>
-      <ChatProvider value={chat}>
-        <Conversation
-          renderMessage={renderMessage}
-          emptyState={
-            <ConversationEmptyState
-              title="Chat"
-              description="Send a message to get started"
-            />
-          }
-        >
-          <ConversationScrollButton />
-          <PromptInput>
-
-            <Link href="/attachments" asChild>
-              <PromptInputAction>
-                <Icon icon={Plus} className="w-5 h-5 text-muted-foreground" />
-              </PromptInputAction>
-            </Link>
-            <PromptInputBody>
-              <PromptInputTextarea />
-              <PromptInputSubmit />
-            </PromptInputBody>
-          </PromptInput>
-        </Conversation>
-      </ChatProvider>
-      <MainHeader />
-    </>
-  );
+  'use no memo';
+  const controller = useConversations();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ repository?: string; workspace?: string }>();
+  const entry = controller.current();
+  const streamingStore = useMemo(() => createStreamingStore(), []);
+  const [setup, setSetup] = useState(false);
+  const [inferenceId, setInferenceId] = useState('');
+  const [storageId, setStorageId] = useState('');
+  const [repository, setRepository] = useState(params.repository || '');
+  const [workspace, setWorkspace] = useState(params.workspace || '');
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  useEffect(() => {
+    if (controller.storage && controller.workspace && (params.repository !== controller.workspace.repository || params.workspace !== controller.workspace.workspace)) router.setParams(controller.route().params);
+  }, [controller, controller.workspace, controller.storage, params.repository, params.workspace, router]);
+  const isGenerating = !!(entry?.pending || entry?.snapshot?.busy);
+  const chat = { messages: entry?.messages || [], input: entry?.draft || '', setInput: (text: string) => controller.setDraft(text), isGenerating: isGenerating || !!entry?.stale || entry?.snapshot?.phase !== 'idle', onSend: () => controller.send(), streamingStore };
+  const renderMessage = ({ item }: { item: ChatMessage }) => <Message from={item.role}><MessageResponse>{item.content}</MessageResponse><Pressable accessibilityRole="button" accessibilityLabel={`Reveal canonical content ${item.id}`} onPress={() => controller.reveal(item.id)}><Text className="text-muted-foreground">Reveal canonical content</Text></Pressable></Message>;
+  return <>
+    <View className="p-3 gap-2 border-b border-border">
+      <Text className="text-foreground">{entry?.chat.label || 'Chat'} · {controller.workspace?.repository} / {controller.workspace?.workspace}</Text>
+      <Text className="text-muted-foreground">{controller.status}</Text>
+      <Pressable accessibilityRole="button" onPress={() => { setSetup(!setup); setInferenceId(controller.inference?.id || ''); setStorageId(controller.storage?.id || ''); setRepository(controller.workspace?.repository || params.repository || ''); setWorkspace(controller.workspace?.workspace || params.workspace || ''); }}><Text className="text-foreground">Change connections / workspace</Text></Pressable>
+      {(!controller.storage || setup) && <ScrollView style={{ maxHeight: 260 }}>
+        <Text className="text-foreground">Inference connection (restore requires the saved model)</Text>
+        {controller.connections.inference.map(c => <Pressable accessibilityRole="button" key={c.id} onPress={() => setInferenceId(c.id)}><Text className="text-foreground">{inferenceId === c.id ? '✓ ' : ''}{c.name} · {c.model}</Text></Pressable>)}
+        <Text className="text-foreground">Writable storage connection</Text>
+        {controller.connections.storage.filter(c => c.allowRead && c.allowUpload).map(c => <Pressable accessibilityRole="button" key={c.id} onPress={() => setStorageId(c.id)}><Text className="text-foreground">{storageId === c.id ? '✓ ' : ''}{c.name}</Text></Pressable>)}
+        <TextInput accessibilityLabel="Repository" placeholder="owner/repository" value={repository} onChangeText={setRepository} className="text-foreground border border-border p-2" />
+        <TextInput accessibilityLabel="Workspace" placeholder="Authorized workspace name" value={workspace} onChangeText={setWorkspace} className="text-foreground border border-border p-2" />
+        <Pressable accessibilityRole="button" onPress={() => { void controller.discoverWorkspaces(`?repository=${encodeURIComponent(repository)}&workspace=${encodeURIComponent(workspace)}`); }}><Text className="text-foreground">Discover authorized workspaces</Text></Pressable>
+        {controller.workspaces.map(w => <Pressable accessibilityRole="button" key={`${w.repository}/${w.workspace}`} onPress={() => { setRepository(w.repository); setWorkspace(w.workspace); }}><Text className="text-foreground">{w.repository} / {w.workspace}</Text></Pressable>)}
+        <Pressable accessibilityRole="button" onPress={() => { const i = controller.connections.inference.find(c => c.id === inferenceId); const s = controller.connections.storage.find(c => c.id === storageId); if (i && s) { void controller.selectConnections(i, s, { repository, workspace }); setSetup(false); } }}><Text className="text-foreground">Use selected connections</Text></Pressable>
+      </ScrollView>}
+      {controller.storage && !entry && <Pressable accessibilityRole="button" accessibilityLabel="Start new chat" onPress={() => controller.create()}><Text className="text-foreground">Start new chat</Text></Pressable>}
+      {entry && <Text className="text-muted-foreground">{entry.stale ? 'Cached preview · sending disabled until validated' : 'Canonical recent display window'} · {entry.restoring ? 'Restoring…' : isGenerating ? entry.snapshot?.working ? 'Working…' : 'Pending…' : entry.snapshot?.phase === 'interrupted' ? 'Interrupted — Continue explicitly' : entry.snapshot?.saving ? 'Saving…' : entry.snapshot?.dirty ? 'Idle · Unsaved changes' : 'Idle'}</Text>}
+      {[controller.error, controller.cacheError, entry?.error, entry?.draftNotice, entry?.snapshot?.error, entry?.snapshot?.saveError].filter(Boolean).map((error, i) => <Text key={i} accessibilityRole="alert" className="text-foreground">{error}</Text>)}
+      {entry && <View className="flex-row flex-wrap gap-4">
+        <Pressable accessibilityRole="button" onPress={() => { void controller.retryRestore(); }}><Text className="text-foreground">Revalidate / restore</Text></Pressable>
+        {!entry.stale && entry.snapshot?.dirty && <Pressable accessibilityRole="button" onPress={() => { void controller.retrySave(); }}><Text className="text-foreground">Retry save</Text></Pressable>}
+        {!entry.stale && !isGenerating && entry.snapshot?.phase === 'interrupted' && <Pressable accessibilityRole="button" onPress={() => controller.continue()}><Text className="text-foreground">Continue</Text></Pressable>}
+        {isGenerating && <Pressable accessibilityRole="button" onPress={() => controller.stop()}><Text className="text-foreground">Stop</Text></Pressable>}
+        {!!entry.snapshot && entry.count < entry.snapshot.messages.length && <Pressable accessibilityRole="button" onPress={() => controller.loadOlderMessages()}><Text className="text-foreground">Load older messages</Text></Pressable>}
+      </View>}
+      {entry?.recovery && <><Pressable accessibilityRole="button" onPress={() => setRecoveryOpen(!recoveryOpen)}><Text className="text-foreground">Unconfirmed local recovery preview (not model context)</Text></Pressable>{recoveryOpen && <ScrollView style={{ maxHeight: 180 }}><Text className="text-foreground">{entry.recovery.reason} · phase {entry.recovery.phase} · checkpoint {entry.recovery.reference || 'none'}{entry.recovery.submission ? `\nSubmission preview: ${entry.recovery.submission}` : ''}</Text>{entry.recovery.messages.map(m => <Text selectable key={m.id} className="text-foreground">{m.content}</Text>)}</ScrollView>}</>}
+    </View>
+    <ChatProvider value={chat}><Conversation renderMessage={renderMessage} emptyState={<ConversationEmptyState title="Chat" description="Select connections and an authorized workspace; open or create a chat. No simulated responses." />}><ConversationScrollButton /><PromptInput><PromptInputBody><PromptInputTextarea /><PromptInputSubmit /></PromptInputBody></PromptInput></Conversation></ChatProvider>
+    <MainHeader />
+  </>;
 }

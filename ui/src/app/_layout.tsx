@@ -1,3 +1,4 @@
+import { ConversationProvider } from '@/chat/provider';
 import {
   DrawerContent,
   DrawerProvider,
@@ -66,7 +67,7 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   return (
-    <ThemeProvider>
+    <ConversationProvider><ThemeProvider>
       <KeyboardProvider>
         <ModelProvider models={ALL_MODELS}>
           <DrawerProvider>
@@ -75,7 +76,7 @@ export default function RootLayout() {
         </ModelProvider>
         {process.env.EXPO_OS !== "ios" && <StatusBar style="auto" />}
       </KeyboardProvider>
-    </ThemeProvider>
+    </ThemeProvider></ConversationProvider>
   );
 }
 

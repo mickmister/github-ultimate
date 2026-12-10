@@ -1,18 +1,18 @@
-import { MockInfo } from "@/components/mock-info";
+import { ConversationProvider } from '@/chat/provider';
 import { ModelProvider } from "@/components/model-context";
 import { DrawerProvider } from "@/components/drawer-content";
 import { Sidebar, SidebarToggle } from "@/components/sidebar";
 import "@/global.css";
 import { Stack } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 export default function RootLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   return (
-    <ModelProvider models={[{ id: "sonnet-4.6", label: "Sonnet 4.6" }]}><DrawerProvider><View className="flex h-dvh w-full flex-row bg-sidebar">
+    <ConversationProvider><ModelProvider models={[{ id: "runtime", label: "Connection model" }]}><DrawerProvider><View className="flex h-dvh w-full flex-row bg-sidebar">
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen((v) => !v)}
@@ -29,14 +29,10 @@ export default function RootLayout() {
             <SidebarToggle onPress={() => setSidebarOpen(true)} />
           </View>
 
-          <MockInfo group="Launch" detail="Launch now is an unconnected template action. This preview does not deploy anything." />
+          <Text className="text-foreground">Connected chat</Text>
           {/* Visibility / title area - right side */}
           <View className="hidden md:flex md:ml-auto md:flex-row md:items-center md:gap-2">
-            <Pressable className="flex h-8 flex-row items-center gap-1.5 rounded-lg bg-foreground px-4 hover:bg-foreground/90">
-              <Text className="text-[13px] font-medium text-background">
-                Launch now
-              </Text>
-            </Pressable>
+
           </View>
         </View>
 
@@ -45,6 +41,6 @@ export default function RootLayout() {
           <Stack screenOptions={{ headerShown: false }} />
         </View>
       </View>
-    </View></DrawerProvider></ModelProvider>
+    </View></DrawerProvider></ModelProvider></ConversationProvider>
   );
 }

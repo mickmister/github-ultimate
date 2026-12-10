@@ -1,12 +1,48 @@
-# Alohak universal UI baseline
+# Alohak universal UI
 
-An explicit local-fixture preview of Evan Bacon's Expo chat template, not a
-connected chat service. No provider key, backend, access-control implementation,
-Bead migration, Pi/S3 adapter, or native deployment URL is needed or supplied.
-Messages stream local samples and disappear on reload. History, model, settings,
-launch and account controls are demonstrations; small accessible ⓘ disclosures
-explain this on demand. Attachment pickers retain the template's local picker
-behavior on iOS, but do not upload anything. No fake personal Profile exists.
+Web chat uses the existing protocol-2 credential-host/BrowserChat runtime. Select
+an explicitly granted inference, writable storage connection, and authorized repository/workspace (or use workspace discovery). These can be changed after setup. Restoring a saved chat requires its original model; choose the matching inference connection if restore reports incompatibility. Credentials stay
+in the host. No simulated replies are provided. Other template settings/model
+screens are not provider configuration. Native connected messaging is **not yet
+supported**: it requires an Expo-native credential-host transport and durable
+cache binding (`src/chat/platform.ts`), not a browser-extension shim.
+
+`src/chat/controller.ts` owns per-chat handles, subscriptions, drafts and work
+above routes. LocalStorage holds only bounded display previews (256 KiB total,
+40 catalog entries, 4 windows, up to 80 messages/window, 4096 characters/message).
+Writes coalesce at 750 ms; navigation flushes identity immediately. Cache scope
+includes repository/workspace, storage identity and both connection IDs/revisions; connection refresh
+runs every 15 seconds. Startup validates grants before painting cached content,
+then restores the exact checkpoint without waiting for catalog listing. Cached
+previews cannot be sent as model context. Catalog authorization and restore are independent gates; both must pass before sending. Missing chats invalidate even late restore events. Eviction never changes remote history.
+
+Unconfirmed work/save errors/interrupted state retain a separate bounded recovery
+preview across canonical restore, not replayable model context. Successive failures
+merge distinct role/content previews oldest-to-newest, retaining the newest 80;
+exact duplicates do not accumulate on repeated flushes. The newest submission
+preview replaces a different older submission. Rotation and byte-budget trimming
+explicitly mark older evidence as evicted in the recovery notice. This is a display
+recovery record, not a canonical transcript or a save-retry payload.
+Created chats are exempt from catalog authorization only before their first durable
+reference. That reference immediately gates further sends/save retries on a fresh
+catalog result; absence, reassignment or list failure invalidates the handle while
+retaining unconfirmed recovery evidence. Continue uses
+`send(undefined)`; Retry save only retries persistence; Revalidate / restore checks
+authorization and canonical state. Drafts are not silently shortened for sending:
+the runtime limit is 128 KiB characters, while only 8192 draft/submission characters
+can be recovered locally (with disclosure). Previews may be truncated or evicted;
+this is not lossless offline recovery. Older chats/messages can be loaded explicitly,
+and Reveal canonical content removes text/part preview truncation for that message.
+Streaming snapshot reads and screen notifications coalesce at 50 ms; navigation
+subscribes separately to catalog changes, not every content delta.
+Protocol 2 list/restore still read full canonical objects: no server-side recent
+pagination is available, and display limits do not bound remote restore memory.
+
+Use the root preview builder to export web **and** bundle the actual runtime:
+`node --experimental-strip-types cli/build-ui-preview.ts`. Standalone Expo export
+alone does not supply `extension-runtime.js`. The exported browser test explicitly
+intercepts that module with a controlled runtime; it establishes UI/controller
+routing and persistence, not live-provider or native acceptance.
 
 ## Independent setup and required checks
 
@@ -24,7 +60,9 @@ From the repository root, run directly (failures must propagate):
 pnpm --dir ui install --frozen-lockfile
 pnpm --dir ui run check
 pnpm --dir ui run test:release
-CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:web
+pnpm --dir ui run test:keyboard
+pnpm --dir ui run test:chat
+node --experimental-strip-types cli/build-ui-preview.ts
 CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui run export:native
 pnpm --dir ui exec playwright install chromium
 pnpm --dir ui run test:browser
@@ -34,7 +72,7 @@ pnpm exec vitest run tests/mobile-eas.test.ts tests/eas-workflows.test.ts
 ```
 
 The browser script owns a foreground HTTP server with cleanup, serves the actual
-static export, exercises fixture submission/streaming and all main routes at
+static export, exercises controlled two-chat messaging, navigation and restart at
 1440×900 and 390×844. Every page error, console error, failed request and HTTP
 error fails the check; no React error filtering. Playwright's browser download is
 private HOME state, not a source artifact. Linux browser OS libraries may require
@@ -97,7 +135,7 @@ from the repository root after installing UI dependencies. The script records
 every status; Expo lint now passes after the cleanup above.
 
 The follow-up web export and strict Chromium smoke passed at 1440px and 390px,
-including fixture streaming, sidebar interaction and all main routes. A default
+including the then-fixture streaming, sidebar interaction and all main routes. This is historical tooling evidence, not connected-chat acceptance. A default
 cold export exceeded the local 180-second bound; limiting Metro to two workers
 completed both bundles in about 66 seconds. On this constrained VM use
 `CI=1 EXPO_NO_TELEMETRY=1 pnpm --dir ui exec expo export --platform web --max-workers 2`.
@@ -170,8 +208,8 @@ sidebar/Radix menus, shared Markdown, settings and capabilities. Deliberate edit
 - Isolated pnpm manifest/workspace/frozen lock replace Bun; pinned EAS/Playwright,
   explicit mdast/Node types and CSS declaration repair strict pnpm type resolution.
 - Same-identity dynamic app config, static web output and EAS release profiles.
-- Always use local fixture streaming, including a welcome fixture. Removed
-  provider hook/dependencies and the server API route, not replaced by a service.
+- Removed template provider hook/dependencies and server API route; chat now uses
+  the existing hosted protocol-2 runtime (controlled replacement only in tests).
 - Removed fake personal Profile route, stack entry and links; neutral workspace
   label replaces Evan's account identity/email. Unrelated template controls stay.
 - Small disclosure component on mocked control groups, no repeated banners.

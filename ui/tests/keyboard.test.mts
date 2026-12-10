@@ -59,38 +59,8 @@ function harness() {
   return { load, tick: () => { const pending = [...timers.values()]; timers.clear(); pending.forEach(fn => fn()); }, render: (fn: () => any) => { cursor = 0; return fn(); }, setContext: (value: any) => { context = value; }, dismissals: () => dismissals };
 }
 
-test('actual mock controller accepts synchronously, clears draft, and locks until streaming finishes', async () => {
-  const h = harness();
-  // Only this module's VM has virtual timers; no process-global mocks.
-  {
-    const screen = h.load('../src/app/index.tsx', {
-      '@/components/chat': { createStreamingStore: () => ({ set: () => {} }) },
-      'expo-haptics': { impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} },
-    });
-    let chat = h.render(screen.useMockChat);
-    assert.equal(chat.onSend(), false);
-    chat.setInput('   ');
-    chat = h.render(screen.useMockChat);
-    assert.equal(chat.onSend(), false);
-    assert.equal(h.render(screen.useMockChat).input, '   ');
-    chat.setInput(' hello ');
-    chat = h.render(screen.useMockChat);
-    assert.equal(chat.onSend(), true);
-    assert.equal(chat.onSend(), false, 'same callback before React renders');
-    chat = h.render(screen.useMockChat);
-    assert.equal(chat.input, '');
-    assert.equal(chat.isGenerating, true);
-    assert.equal(chat.messages.filter((m: any) => m.role === 'user').length, 1);
-    chat.setInput('next draft');
-    chat = h.render(screen.useMockChat);
-    assert.equal(chat.onSend(), false);
-    assert.equal(h.render(screen.useMockChat).input, 'next draft');
-    for (let i = 0; i < 300; i++) { h.tick(); await Promise.resolve(); }
-    chat = h.render(screen.useMockChat);
-    assert.equal(chat.isGenerating, false);
-    assert.ok(chat.messages.at(-1).content.length > 0);
-  }
-});
+// Controller acceptance, locking, and per-chat draft regressions execute the
+// actual controller in conversations.test.mts; these tests cover composer focus.
 
 for (const platform of ['native', 'web']) {
   test(`${platform}: real provider and composer route accepted/rejected sends and share input ref`, () => {
@@ -108,7 +78,7 @@ for (const platform of ['native', 'web']) {
     const input = composer.PromptInputTextarea({});
     const button = composer.PromptInputSubmit();
     assert.equal(input.props.ref, ctx.composerRef);
-    assert.equal(input.props.maxLength, 1000);
+    assert.equal(input.props.maxLength, undefined, 'typed drafts are not silently truncated');
     assert.equal(button.props.accessibilityLabel, 'Send message');
     assert.equal(button.props.onPress(), false);
     assert.equal(blurs, 0);

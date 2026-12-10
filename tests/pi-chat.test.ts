@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { ConversationController } from '../ui/src/chat/controller';
 import { BrowserChat, ChatStorage, chatStorageId, type ChatCheckpoint } from '../hosted/pi-chat';
 import type { PiBridge } from '../hosted/pi-transport';
 import type { PublicS3Connection } from '../src/s3-protocol';
@@ -41,6 +42,50 @@ function fixture(pageSize = 100, sameTimestamp = false, response?: (body: any, c
   return { storage, inference, bridge, objects, requests, listingRequests, setFailSave(value: boolean) { failSave = value; }, setFailResults(value: boolean) { failResults = value; } };
 }
 async function persisted(chat: BrowserChat) { await vi.waitFor(() => expect(chat.snapshot()).toMatchObject({ dirty: false, saving: false })); }
+
+test('v3 controller admits real workspace turns, stops/continues, restores pending and isolates workspace switches', async () => {
+  const f = fixture(), store = new ChatStorage(f.bridge, f.storage);
+  let selected = { repository: 'owner/repo', workspace: 'main' };
+  const options = { workspace: () => selected, prepareSources: async () => [] };
+  const data = new Map<string, string>();
+  const persistence = { getItem: (key: string) => data.get(key) || null, setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } };
+  const controller = new ConversationController(persistence, workspace => { selected = workspace; });
+  const runtime = {
+    protocolVersion: 2 as const, connections: async () => ({ inference: [f.inference], storage: [f.storage] }), storageId: () => chatStorageId(f.storage), list: () => store.list(),
+    create: (_i: unknown, _s: unknown, workspace?: typeof selected) => new BrowserChat(store, f.inference, f.bridge, undefined, workspace, f.bridge, options),
+    restore: async (_i: unknown, _s: unknown, id: string, reference: string) => new BrowserChat(store, f.inference, f.bridge, { checkpoint: await store.read(id, reference), reference }, undefined, f.bridge, options),
+  };
+  await controller.start(runtime); await controller.selectConnections(f.inference, f.storage, selected); controller.create();
+  controller.setDraft('Actual workspace admission'); expect(controller.send()).toBe(true);
+  await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+  await vi.waitFor(() => expect(controller.current()?.snapshot).toMatchObject({ busy: false, dirty: false }));
+  await vi.waitFor(() => expect(controller.current()?.validation).toBe('valid'));
+  const first = controller.current()!.chat;
+  expect((await store.list()).chats[0].workspace).toEqual(selected);
+  const handle = controller.current()!.handle as BrowserChat;
+  const checkpoint = await store.read(first.sessionId, handle.snapshot().reference!);
+  const pending = { ...checkpoint, phase: 'pending' as const };
+  const reference = await store.save(pending);
+  controller.dispose();
+  const other = new ConversationController(persistence, workspace => { selected = workspace; });
+  await other.start(runtime); await vi.waitFor(() => expect(other.current()?.snapshot?.phase).toBe('interrupted'));
+  other.setDraft('Keep next prompt'); expect(other.send()).toBe(false); expect(other.current()!.draft).toBe('Keep next prompt');
+  expect(other.continue()).toBe(true); await vi.waitFor(() => expect(f.requests).toHaveLength(2));
+  await vi.waitFor(() => expect(other.current()?.snapshot).toMatchObject({ busy: false, phase: 'idle' })); expect(other.current()!.draft).toBe('Keep next prompt');
+  // Stop during actual source admission, then explicitly Continue without losing the draft.
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const stopped = new BrowserChat(store, f.inference, f.bridge, { checkpoint, reference }, undefined, f.bridge, { workspace: () => selected, prepareSources: async () => { await gate; return []; } });
+  const turn = stopped.send('Stop this turn'); stopped.stop(); release(); await turn;
+  expect(stopped.snapshot().phase).toBe('interrupted'); await expect(stopped.send('incompatible')).rejects.toThrow('interrupted');
+  await stopped.send(); expect(stopped.snapshot().phase).toBe('idle');
+  const active = other.current()!.handle!; const retry = vi.spyOn(active, 'retrySave');
+  runtime.list = async () => ({ chats: [] }); await other.refreshCatalog();
+  expect(other.current()?.validation).toBe('missing'); expect(other.current()?.handle).toBeUndefined();
+  expect(other.send()).toBe(false); await other.retrySave(); expect(retry).not.toHaveBeenCalled();
+  await other.selectConnections(f.inference, f.storage, { repository: 'owner/repo', workspace: 'elsewhere' }); expect(other.current()).toBeUndefined(); expect(other.catalog).toHaveLength(0);
+  other.dispose();
+});
 
 test('chat retains durable turn history and restores with new device-local connection IDs', async () => {
   const f = fixture(), store = new ChatStorage(f.bridge, f.storage), chat = new BrowserChat(store, f.inference, f.bridge);

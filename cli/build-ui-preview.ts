@@ -12,5 +12,8 @@ const basePath = `/${repository.split('/')[1]}/previews/${previewDirectory(branc
 if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `base_path=${basePath}\n`);
 // Invoke the installed CLI directly: pnpm 12 run may auto-sync an install.
 execFileSync(process.execPath, ['node_modules/expo/bin/cli', 'export', '--platform', 'web', '--max-workers', '2'], { cwd: 'ui', stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1', EXPO_BASE_URL: basePath } });
+// @ts-expect-error Root-owned runtime bundler keeps Expo's workspace independent.
+const { buildUiRuntime } = await import('../scripts/build-ui-runtime.mjs');
+await buildUiRuntime('ui/dist', sha);
 await validateStaticExport('ui/dist', basePath);
 await writeFile('ui/dist/build.json', JSON.stringify({ kind: 'expo-ui', repository, branch, sha, basePath, source: `https://github.com/${repository}/commit/${sha}`, build: process.env.GITHUB_RUN_ID ? `https://github.com/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}/attempts/${process.env.GITHUB_RUN_ATTEMPT}` : null }, null, 2) + '\n');
