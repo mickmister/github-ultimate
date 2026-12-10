@@ -40,7 +40,16 @@ pagination is available, and display limits do not bound remote restore memory.
 
 Use the root preview builder to export web **and** bundle the actual runtime:
 `node --experimental-strip-types cli/build-ui-preview.ts`. Standalone Expo export
-alone does not supply `extension-runtime.js`. The exported browser test explicitly
+alone does not supply `extension-runtime.js`. `export:web` and the preview builder
+both use `scripts/export-web.mts`: Expo's `single` output is a client-only empty
+root, not prerendered screens or hydration. The builder discovers concrete web
+routes with Expo Router and copies that same shell to each `route/index.html`.
+JS/CSS/assets remain shared at absolute `EXPO_BASE_URL` URLs; logical navigation
+still uses ordinary Expo Router pathnames. Unknown routes and missing assets stay
+404 (there is no site-wide fallback). Dynamic routes require enumerated data and
+currently fail the build explicitly. A fresh staged export replaces only `ui/dist`,
+so old prerendered HTML cannot survive a build.
+The exported browser test explicitly
 intercepts that module with a controlled runtime; it establishes UI/controller
 routing and persistence, not live-provider or native acceptance.
 
@@ -60,6 +69,7 @@ From the repository root, run directly (failures must propagate):
 pnpm --dir ui install --frozen-lockfile
 pnpm --dir ui run check
 pnpm --dir ui run test:release
+pnpm --dir ui run test:export
 pnpm --dir ui run test:keyboard
 pnpm --dir ui run test:chat
 node --experimental-strip-types cli/build-ui-preview.ts

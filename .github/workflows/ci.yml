@@ -282,15 +282,19 @@ jobs:
         with:
           node-version: '22'
       - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      # The preview builder bundles the root-owned runtime, including dev esbuild.
+      - name: Install root runtime build dependencies
+        run: pnpm --filter github-ultimate install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui run check
       - run: pnpm --dir ui run test:release
+      - run: pnpm --dir ui run test:export
       - run: node --experimental-strip-types cli/build-ui-preview.ts
         id: export
       - name: Install Chromium for the actual exported-browser gate
         working-directory: ui
         run: node node_modules/@playwright/test/cli.js install --with-deps chromium
-      - name: Require actual prefixed export hydration and navigation before handoff
+      - name: Require actual prefixed client-only mount and navigation before handoff
         working-directory: ui
         timeout-minutes: 3
         env:

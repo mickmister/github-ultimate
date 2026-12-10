@@ -140,7 +140,8 @@ test('prefix server serves exact emitted files, rejects root fallback and retain
   expect(() => previewPrefix('/wrong')).toThrow();
   expect(() => previewPrefix(prefix + '/')).toThrow();
   await writeFile(join(root, 'index.html'), 'index');
-  await writeFile(join(root, 'settings.html'), 'settings');
+  await mkdir(join(root, 'settings'));
+  await writeFile(join(root, 'settings/index.html'), 'settings');
   await writeFile(join(root, 'asset.ttf'), 'font');
   try {
     for (const base of [prefix, '']) {

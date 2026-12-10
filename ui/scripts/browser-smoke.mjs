@@ -1,8 +1,10 @@
 import { chromium } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { previewPrefix, staticPreview } from './static-preview.mts';
 import { controlledRuntime } from './controlled-runtime.mjs';
+import { discoverRoutes, routeFiles } from './export-web.mts';
 import assert from 'node:assert/strict';
 const root = resolve(process.env.UI_EXPORT_DIR || 'dist');
 const prefix = previewPrefix(process.env.EXPO_BASE_URL || '');
@@ -14,7 +16,7 @@ if (prefix) {
 assert.ok((await readFile(resolve(root, 'extension-runtime.js'), 'utf8')).includes('piWebExtension'));
 const server = staticPreview(root, prefix);
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 try {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport });
@@ -26,6 +28,32 @@ try {
     page.on('response', response => { if (response.status() >= 400) errors.push(`HTTP ${response.status()}: ${response.url()}`); });
     const origin = `http://127.0.0.1:${server.address().port}`; const base = origin + prefix;
     if (prefix) assert.equal((await fetch(origin + '/')).status, 404, 'No root fallback');
+    for (const route of discoverRoutes(await routeFiles(fileURLToPath(new URL('../src/app', import.meta.url))))) {
+      const cold = await context.newPage(); const coldErrors = [];
+      cold.on('pageerror', error => coldErrors.push(error.message));
+      cold.on('console', message => { if (message.type() === 'error') coldErrors.push(message.text()); });
+      cold.on('requestfailed', request => coldErrors.push(`Request failed: ${request.url()} ${request.failure()?.errorText}`));
+      cold.on('response', response => { if (response.status() >= 400) coldErrors.push(`HTTP ${response.status()}: ${response.url()}`); });
+      await cold.goto(base + (route === '/' ? '/' : route + '/') + '?repository=owner%2Frepo&workspace=main', { waitUntil: 'networkidle' });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        assert.equal(new URL(cold.url()).pathname.replace(/\/$/, ''), prefix + (route === '/' ? '' : route));
+        assert.equal(new URL(cold.url()).searchParams.get('repository'), 'owner/repo');
+        assert.equal(new URL(cold.url()).searchParams.get('workspace'), 'main');
+        await cold.waitForFunction(() => Boolean(document.querySelector('#root')?.textContent), undefined, { timeout: 15000 });
+        if (route === '/settings') await cold.getByText('Haptic feedback', { exact: true }).waitFor({ state: 'visible' });
+        if (route === '/chats') {
+          const screen = cold.getByTestId('chats-screen');
+          await screen.waitFor({ state: 'visible' });
+          await screen.getByRole('button', { name: 'New chat', exact: true }).waitFor({ state: 'visible' });
+          await screen.getByText('Refresh chats', { exact: true }).waitFor({ state: 'visible' });
+        }
+        assert.ok(await cold.locator('#root').innerText(), `Rendered cold route ${route}`);
+        assert.notEqual(await cold.evaluate(() => globalThis.__EXPO_ROUTER_HYDRATE__), true, 'Client mount, not hydration');
+        assert.deepEqual(coldErrors, [], `Cold/reload errors on ${route}`);
+        if (!attempt) await cold.reload({ waitUntil: 'networkidle' });
+      }
+      await cold.close();
+    }
     await page.goto(base + '/', { waitUntil: 'networkidle' });
     const scripts = await page.locator('script[src]').evaluateAll(nodes => nodes.map(node => node.src));
     assert.ok(scripts.length > 0); for (const script of scripts) assert.ok(script.startsWith(base + '/'), 'Exact build base');
@@ -60,6 +88,10 @@ try {
     await page.goBack(); await page.waitForURL(url => url.pathname === prefix + '/');
     assert.equal(await page.evaluate(() => globalThis.__smokeDocument), 'same-document');
     assert.equal(new URL(page.url()).searchParams.get('repository'), 'owner/repo');
+    await page.goForward(); await page.waitForURL(url => url.pathname.replace(/\/$/, '') === prefix + '/chats');
+    assert.equal(await page.evaluate(() => globalThis.__smokeDocument), 'same-document');
+    assert.equal(new URL(page.url()).searchParams.get('workspace'), 'main');
+    await page.goBack(); await page.waitForURL(url => url.pathname === prefix + '/');
     await page.reload({ waitUntil:'domcontentloaded' });
     await page.getByText('Controlled response: Message B', {exact:true}).waitFor();
     assert.equal(await page.getByText('Controlled response: Message A', {exact:true}).count(), 0);

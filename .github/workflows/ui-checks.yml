@@ -21,3 +21,4 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ui run check
       - run: pnpm --dir ui run test:release
+      - run: pnpm --dir ui run test:export

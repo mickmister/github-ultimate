@@ -10,8 +10,10 @@ if (!/^[\w-]+\/[\w-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(sha) || !bran
 if (execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() !== sha) throw Error('Checkout does not match source SHA');
 const basePath = `/${repository.split('/')[1]}/previews/${previewDirectory(branch)}/ui`;
 if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `base_path=${basePath}\n`);
-// Invoke the installed CLI directly: pnpm 12 run may auto-sync an install.
-execFileSync(process.execPath, ['node_modules/expo/bin/cli', 'export', '--platform', 'web', '--max-workers', '2'], { cwd: 'ui', stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1', EXPO_BASE_URL: basePath } });
+// Keep UI-owned dependencies out of root compilation; pnpm run may auto-sync an install.
+execFileSync(process.execPath, ['--experimental-strip-types', 'scripts/export-web.mts'], {
+  cwd: 'ui', stdio: 'inherit', env: { ...process.env, EXPO_BASE_URL: basePath },
+});
 // @ts-expect-error Root-owned runtime bundler keeps Expo's workspace independent.
 const { buildUiRuntime } = await import('../scripts/build-ui-runtime.mjs');
 await buildUiRuntime('ui/dist', sha);

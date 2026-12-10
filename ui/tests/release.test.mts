@@ -15,7 +15,7 @@ test('offline public Expo config resolves default and overridden identity', () =
     assert.equal(config.android.package, 'dev.alohak.mobile');
     assert.equal(config.slug, 'alohak'); assert.equal(config.scheme, 'alohak');
     assert.deepEqual(config.runtimeVersion, { policy: 'fingerprint' });
-    assert.equal(config.web.output, 'static');
+    assert.equal(config.web.output, 'single');
   }
 });
 test('production chat resolves actual runtime without fixture fallback and fake Profile is absent', () => {
