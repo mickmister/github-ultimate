@@ -3,6 +3,7 @@ import { Connections, type ConnectionRecord } from '../src/connections';
 import { canonicalWorkflowPiTools } from '../hosted/workflow-canonical-pi';
 import { invokeCanonicalWorkflow } from '../src/workflow-canonical';
 import { build } from 'esbuild';
+import { MobileGitHub } from '../src/mobile-github';
 
 const id = '12345678-1234-4234-8234-123456789abc';
 const scope = { id, installationId: 10, userId: 20, workspace: 'test' };
@@ -46,6 +47,20 @@ test('broker denies actor, installation, origin and installation Actions grants 
   await expect(f.broker.handleHosted('https://example.test/foreign/', request)).rejects.toThrow('approved');
   f.actions('read');
   await expect(f.broker.handleHosted('https://example.test/app/', request)).rejects.toThrow('Actions write');
+  expect(f.invoke).not.toHaveBeenCalled();
+});
+
+test('native canonical adapter preserves scope, origin, identity and grant denials', async () => {
+  const f = fixture(), native = new MobileGitHub(f.broker);
+  const request = { operation: 'workflowCapability', ...scope, tool: 'workflow_list', input: { workspace: 'test' } };
+  for (const patch of [{ userId: 21 }, { installationId: 11 }]) {
+    await expect(native.hosted('https://example.test/app/', { ...request, ...patch }, () => true)).rejects.toThrow();
+  }
+  await expect(native.hosted('https://example.test/foreign/', request, () => true)).rejects.toThrow();
+  await expect(native.hosted('https://example.test/foreign/', { operation: 'workflowScope' }, () => true)).rejects.toThrow();
+  f.actions('read');
+  await expect(native.hosted('https://example.test/app/', request, () => true)).rejects.toThrow();
+  await expect(native.hosted('https://example.test/app/', request, () => false)).rejects.toThrow();
   expect(f.invoke).not.toHaveBeenCalled();
 });
 

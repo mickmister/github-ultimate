@@ -1758,7 +1758,7 @@ packages:
     hasBin: true
 
   '@mickmister/workflow-tools@file:vendor/workflow-tools-candidate.tgz':
-    resolution: {integrity: sha512-PQfQRQI37PqpzHQu3cStL2ec87S8XxX57CT8srnzXBPc20j3Wq2eoSp1H6q8RfY4mhX3UIGUarhLmW3KFxtyew==, tarball: file:vendor/workflow-tools-candidate.tgz}
+    resolution: {integrity: sha512-Kz8r72lkR0rbSbBGOqEBxKqubg+DOqprmohAvxWY+LmTcveRMHXyKn5d7glWC620hDJ9DPO8fCEwD5RjgMhVbw==, tarball: file:vendor/workflow-tools-candidate.tgz}
     version: 0.0.0
     engines: {node: '>=22.19.0'}
 

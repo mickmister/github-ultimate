@@ -85,6 +85,11 @@ test('packaged extension: workspace-filtered attempts, verified S3 OTLP, real Du
     });
     const page = await context.newPage(), errors: string[] = []; page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
     await page.goto(`https://mickmister.github.io${base}#/runs?connection=${connectionId}&repository=example%2Fstorage&workspace=workspace-a`);
+    // Choices resolve asynchronously; visible button is not scope readiness.
+    await expect(page.getByRole('combobox', { name: 'Workspace connection', exact: true })).toHaveValue(connectionId);
+    await expect(page.getByRole('combobox', { name: 'Storage repository', exact: true })).toHaveValue('example/storage');
+    await expect(page.getByRole('combobox', { name: 'Workspace', exact: true })).toHaveValue('workspace-a');
+    await expect(page.getByRole('combobox', { name: 'Actions connection', exact: true })).toHaveValue(connectionId);
     await page.getByRole('button', { name: 'Load workspace runs', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Fixture run 20', exact: true })).toBeVisible({ timeout: 30000 }).catch(async cause => { console.log('Fixture diagnostics', errors, await worker.evaluate(() => (globalThis as any).calls), await page.locator('body').innerText()); throw cause; });
     const names = await page.locator('.run-list h2').allTextContents(); expect(names).toEqual(['Fixture run 20', 'Fixture run 10']);

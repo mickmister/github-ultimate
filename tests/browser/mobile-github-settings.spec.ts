@@ -1,14 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
+import { portableDevframePlugin, assertPortableDevframeBundle } from '../../scripts/portable-devframe.mjs';
 import { resolve } from 'node:path';
 
 test('native GitHub settings expose sign-in and grant actions without any release configuration', async ({ page }) => {
-  const result = await build({ entryPoints: ['tests/browser/fixtures/mobile-github-settings-ui.jsx'], bundle: true, write: false, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"test"' }, plugins: [{ name: 'native-github-settings-rehearsal', setup(builder) {
+  const result = await build({ entryPoints: ['tests/browser/fixtures/mobile-github-settings-ui.jsx'], bundle: true, write: false, metafile: true, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"test"' }, plugins: [portableDevframePlugin, { name: 'native-github-settings-rehearsal', setup(builder) {
     builder.onResolve({ filter: /^react(?:\/jsx-runtime)?$/ }, args => ({ path: resolve('webapp/node_modules', args.path, args.path.includes('/') ? '../jsx-runtime.js' : 'index.js') }));
     builder.onResolve({ filter: /^react-native$/ }, () => ({ path: resolve('tests/browser/fixtures/native-ui.jsx') }));
     builder.onResolve({ filter: /^\.\/github$/ }, args => args.importer.endsWith('mobile/GitHubConnections.tsx') ? { path: resolve('tests/browser/fixtures/mobile-github-settings-host.ts') } : undefined);
     builder.onResolve({ filter: /^\.\/connection-test-runtime$/ }, () => ({ path: resolve('tests/browser/fixtures/mobile-diagnostics-runtime.ts') }));
   } }] });
+  assertPortableDevframeBundle(result);
   await page.route('https://native-settings.example/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' }));
   await page.goto('https://native-settings.example/'); await page.addScriptTag({ content: result.outputFiles[0].text });
   await page.getByLabel('Connection name', { exact: true }).fill('Always available');

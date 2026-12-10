@@ -21,20 +21,23 @@ function fixture() {
     if (input.operation === 'inferenceComplete') {
       const body = JSON.parse(input.body);
       if (body.messages.at(-1).role === 'tool') return { choices: [{ finish_reason: 'stop', message: { content: 'Inspected the workflow receipt.' } }] } as never;
-      return { choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: `call-${++turn}`, type: 'function', function: { name: 'codemode', arguments: JSON.stringify({ code }) } }] } }] } as never;
+      const call = JSON.parse(code);
+      return { choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: `call-${++turn}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.input) } }] } }] } as never;
     }
     throw Error(`Unexpected ${input.operation}`);
   };
   const workflowBridge: PiBridge = async input => {
-    if (input.operation === 'workflowStart') {
+    if (input.operation === 'workflowCapability' && input.tool === 'workflow_run') {
       const latest = JSON.parse(atob([...objects.values()].at(-1)!));
       journaled = latest.phase === 'pending' && latest.messages.at(-1).role === 'assistant' && latest.messages.at(-1).content.some((part: any) => part.type === 'toolCall');
       if (!journaled) throw Error('Launch attempted before durable tool intent.');
     }
     const result = await window.workflowHost(input);
-    if (input.operation === 'workflowStart' && heldReply) { launchPending = true; await heldReply; }
-    if (input.operation === 'workflowStart' && loseReply) { loseReply = false; throw Error('Host launch reply was lost'); }
-    if (input.operation === 'workflowStart' && failReceiptSave) failSaves = true;
+    if (input.operation === 'workflowCapability' && input.tool === 'workflow_run') {
+      if (heldReply) { launchPending = true; await heldReply; }
+      if (loseReply) { loseReply = false; throw Error('Host launch reply was lost'); }
+      if (failReceiptSave) failSaves = true;
+    }
     return result as never;
   };
   const store = new ChatStorage(bridge, storage);

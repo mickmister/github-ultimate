@@ -39,6 +39,7 @@ export function genericWorkflowFixture(source: string) {
   };
   const service = createWorkflowService({ endpoint: 'https://service.example/v1/workflow', repository: 'owner/runtime', workspace: preview.workspace, appId: 123, installationId: 7, members: [1], source: { member: 'source', repository: 'owner/source', branch: 'main' } }, transport);
   const store = { all: async () => [record], get: async () => record, put: async () => {}, remove: async () => {} };
-  const broker = new Connections(store, fetcher, Date.now, () => crypto.randomUUID(), ms => AbortSignal.timeout(ms), undefined, undefined, undefined, service);
-  return { host: new MobileGitHub(broker), workspace: preview.workspace, posts: () => posts };
+  const reconnect = () => new Connections(store, fetcher, Date.now, () => crypto.randomUUID(), ms => AbortSignal.timeout(ms), undefined, undefined, undefined, service);
+  const broker = reconnect();
+  return { host: new MobileGitHub(broker), broker, reconnect, workspace: preview.workspace, posts: () => posts };
 }

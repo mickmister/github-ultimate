@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'esbuild';
+import { portableDevframePlugin, assertPortableDevframeBundle } from '../../scripts/portable-devframe.mjs';
 import { resolve } from 'node:path';
 
 // Executes the actual native hook/model/view with DOM leaf-control and AppState
 // shims. This verifies interaction/lifecycle logic, not installed RN geometry.
 async function openSettings(page: Page, entry = 'tests/browser/fixtures/mobile-chatgpt-ui.jsx') {
-  const result = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"test"' }, plugins: [{ name: 'native-settings-rehearsal', setup(builder) {
+  const result = await build({ entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"test"' }, plugins: [portableDevframePlugin, { name: 'native-settings-rehearsal', setup(builder) {
     builder.onResolve({ filter: /^react(?:\/jsx-runtime)?$/ }, args => ({ path: resolve('webapp/node_modules', args.path, args.path.includes('/') ? '../jsx-runtime.js' : 'index.js') }));
     builder.onResolve({ filter: /^react-native$/ }, () => ({ path: resolve('tests/browser/fixtures/native-ui.jsx') }));
     builder.onResolve({ filter: /^\.\/pi$/ }, args => /mobile\/(ChatGPTConnections|PiConnections)\.hooks\.ts$/.test(args.importer) ? { path: resolve('tests/browser/fixtures/mobile-chatgpt-pi.ts') } : undefined);
@@ -13,6 +14,7 @@ async function openSettings(page: Page, entry = 'tests/browser/fixtures/mobile-c
     builder.onResolve({ filter: /^\.\/telemetry$/ }, () => ({ path: resolve('tests/browser/fixtures/mobile-telemetry-runtime.ts') }));
   } }] });
   await page.route('https://native-settings.example/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' }));
+  assertPortableDevframeBundle(result);
   await page.goto('https://native-settings.example/'); await page.addScriptTag({ content: result.outputFiles[0].text });
 }
 test('native ChatGPT settings survive layout changes, pause polling in background and manage scoped connections', async ({ page }) => {
