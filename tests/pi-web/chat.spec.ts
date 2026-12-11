@@ -10,6 +10,7 @@ import { workflowFixture } from './workflow-fixture';
 import {genericWorkflowFixture} from './generic-workflow-fixture';
 import { parquetReadObjects } from 'hyparquet';
 const root = resolve('hosted-dist/pi-web');
+test.use({ video: process.env.PI_WEB_CAPTURE_VIDEO ? 'on' : 'off' });
 let server: Server, origin: string, base: string;
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 test.beforeAll(async () => {
@@ -56,6 +57,37 @@ for (const [width, height] of [[390, 844], [844, 390], [768, 1024], [1024, 768],
     await page.setViewportSize({ width: height, height: width }); await expect(field).toHaveValue(url.href);
     await page.getByRole('button', { name: 'Clear diagnostics', exact: true }).click(); await expect(field).toHaveCount(0);
   } finally { fixture.dispose(); }
+});
+
+test.describe('background source loading', () => {
+  test('source progress stays visible while stalled preloading permits agent interaction', async ({ page }, testInfo) => {
+    let armed = false, entered = false, release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const source = `${origin}${base}`, previews = previewFixture(source), original = previews.host.hosted.bind(previews.host);
+    previews.host.hosted = async (...args) => {
+      const input = args[1];
+      if (armed && input && typeof input === 'object' && 'operation' in input && input.operation === 'connections') { entered = true; await gate; }
+      return original(...args);
+    };
+    const remote = remoteFixture(), fixture = await nativeFixture(page, source, remote, previews.host);
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(fixture.url);
+      await expect(page.getByRole('button', { name: 'New conversation', exact: true })).toBeEnabled();
+      armed = true;
+      await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Reply while source loading is stalled');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByLabel('Source cache status')).toContainText('Chat is available.');
+      await expect.poll(() => entered).toBe(true);
+      await page.getByText('Source loading details', { exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Source cache', exact: true })).toContainText('Resolving workspace manifest');
+      await expect(page.getByRole('log')).toContainText('Real Pi reply 1');
+      await expect(page.getByLabel('Source cache status')).toContainText('Background source cache');
+      await page.screenshot({ path: testInfo.outputPath('background-source-chat-controlled-fixture.png'), fullPage: true });
+      expect(remote.requests).toHaveLength(1);
+    } finally { release(); fixture.dispose(); }
+  });
 });
 
 test('failed diagnostics retain startup data for retry, and a stalled upload leaves inference interactive', async ({ page }) => {

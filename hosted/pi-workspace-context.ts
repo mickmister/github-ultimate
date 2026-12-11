@@ -57,6 +57,7 @@ export class PiWorkspaceContext {
   private snapshot?: string;
   private requests = 0;
   private receivedBytes = 0;
+  private preloadProgress?: (message: string) => void;
   constructor(private send: PiBridge, private storageSend: PiBridge, private workspace: () => Promise<ChatWorkspace | undefined>, private cache: SourceCacheClient | undefined = browserSourceCache()) {}
   private async check(signal?: AbortSignal) {
     signal?.throwIfAborted();
@@ -67,6 +68,7 @@ export class PiWorkspaceContext {
   private async request<T>(send: PiBridge, request: Parameters<PiBridge>[0], signal?: AbortSignal) {
     await this.check(signal);
     if (++this.requests > 2048) throw Error('Workspace context read budget reached (2048 host requests). Continue in a new invocation.');
+    this.preloadProgress?.(`Waiting for host ${request.operation} · request ${this.requests}/2048 · ${this.receivedBytes.toLocaleString()} response bytes received`);
     const pending = send<T>(request);
     const value = signal ? await new Promise<T>((resolve, reject) => {
       const abort = () => { signal.removeEventListener('abort', abort); reject(Error('Workspace context read cancelled.')); };
@@ -319,10 +321,11 @@ export class PiWorkspaceContext {
     }
     return { ...common, ...(await this.search(source, inventory, args, signal)) };
   }
-  private async walk(source: Source, path: string, signal?: AbortSignal) {
+  private async walk(source: Source, path: string, signal?: AbortSignal, progress?: (message: string) => void) {
     const queue = [path], entries: Entry[] = [], incompleteDirectories: string[] = []; let directories = 0, complete = true;
     while (queue.length && directories < maxDirectories && entries.length < maxEntries) {
       const directory = queue.shift()!;
+      progress?.(`${source.id}: sizing ${directory || '/'} · ${directories} directories, ${entries.length} files found · ${queue.length} directories queued`);
       const found = await source.list(directory, signal); await this.check(signal); directories++; complete &&= found.complete;
       for (const entry of found.entries.sort((a,b) => a.path.localeCompare(b.path))) {
         if (entry.kind === 'directory') {
@@ -335,7 +338,7 @@ export class PiWorkspaceContext {
     }
     return { entries: entries.sort((a,b) => a.path.localeCompare(b.path)), coverage: { complete: complete && !queue.length, directories, files: entries.length, scope: path, remainingDirectories: queue, incompleteDirectories } };
   }
-  private async prepare(source: Source, inventory: Awaited<ReturnType<PiWorkspaceContext['walk']>>, hydrate: boolean, signal?: AbortSignal) {
+  private async prepare(source: Source, inventory: Awaited<ReturnType<PiWorkspaceContext['walk']>>, hydrate: boolean, signal?: AbortSignal, progress?: (message: string) => void) {
     const blobs = new Map<string, number>(), skipped: { path: string; reason: string }[] = [], directories = new Map<string, number>();
     let pathBytes = 0, metadataBytes = 0;
     for (const entry of inventory.entries) {
@@ -354,8 +357,9 @@ export class PiWorkspaceContext {
     const fits = inventory.coverage.complete && !skipped.length && estimatedResidentBytes <= sourceLimits.residentBytes;
     let loaded = 0;
     if (hydrate && fits && source.ensure && this.cache) {
+      progress?.(`${source.id}: loading 0/${inventory.entries.length} files · ${uniqueBlobBytes.toLocaleString()} source bytes`);
       for (let offset = 0; offset < inventory.entries.length; offset += 4) {
-        await Promise.all(inventory.entries.slice(offset, offset + 4).map(async entry => { await this.check(signal); await source.ensure!(entry, signal); loaded++; }));
+        await Promise.all(inventory.entries.slice(offset, offset + 4).map(async entry => { await this.check(signal); await source.ensure!(entry, signal); loaded++; progress?.(`${source.id}: loaded ${loaded}/${inventory.entries.length} files · ${entry.path}`); }));
       }
     }
     await this.check(signal); await source.authorize(signal);
@@ -366,21 +370,31 @@ export class PiWorkspaceContext {
   }
 
   /** Best-effort page-load warmup; foreground tools still resolve and authorize their own turn pins. */
-  async preload(signal?: AbortSignal) {
+  async preload(signal?: AbortSignal, progress?: (message: string) => void) {
+    this.preloadProgress = progress;
+    try { return await this.preloadSources(signal, progress); }
+    finally { this.preloadProgress = undefined; }
+  }
+  private async preloadSources(signal?: AbortSignal, progress?: (message: string) => void) {
+    progress?.('Resolving workspace manifest, source revisions and access…');
     await this.initialize(undefined, signal);
+    progress?.(`Workspace resolved · ${[...this.sources.values()].filter(source => source.kind === 'github').length} GitHub sources`);
     const results: Record<string, unknown>[] = this.notices.filter(notice => notice.source.startsWith('github:')).map(notice => ({ ...notice }));
     const sized: { source: Source; inventory: Awaited<ReturnType<PiWorkspaceContext['walk']>>; size: Awaited<ReturnType<PiWorkspaceContext['prepare']>> }[] = [];
     for (const source of this.sources.values()) if (source.kind === 'github') {
       try {
+        progress?.(`${source.id}: verifying access…`);
         await source.authorize(signal);
-        const inventory = await this.walk(source, '', signal), size = await this.prepare(source, inventory, false, signal);
+        const inventory = await this.walk(source, '', signal, progress), size = await this.prepare(source, inventory, false, signal);
+        progress?.(`${source.id}: sized ${inventory.entries.length} files · ${size.uniqueBlobBytes.toLocaleString()} unique bytes · ${size.estimatedResidentBytes.toLocaleString()} estimated cache bytes · coverage ${inventory.coverage.complete ? 'complete' : 'partial'}`);
         sized.push({ source, inventory, size });
       }
-      catch (error) { signal?.throwIfAborted(); results.push({ source: source.id, error: errorText(error) }); }
+      catch (error) { signal?.throwIfAborted(); progress?.(`${source.id}: ${errorText(error)}`); results.push({ source: source.id, error: errorText(error) }); }
     }
     const fits = !results.length && sized.every(item => item.size.mode === 'full') && sized.reduce((total, item) => total + item.size.estimatedResidentBytes, 0) <= sourceLimits.residentBytes;
+    progress?.(fits ? 'Workspace fits the cache budget; loading file contents…' : 'Workspace exceeds cache budget or has incomplete coverage; using on-demand directory reads.');
     for (const { source, inventory, size } of sized) {
-      try { results.push({ source: source.id, ...(fits ? await this.prepare(source, inventory, true, signal) : { ...size, mode: 'directory', guidance: 'Workspace exceeds the full-preload budget or has incomplete metadata. Prepare/search a selected directory.' }) }); }
+      try { results.push({ source: source.id, ...(fits ? await this.prepare(source, inventory, true, signal, progress) : { ...size, mode: 'directory', guidance: 'Workspace exceeds the full-preload budget or has incomplete metadata. Prepare/search a selected directory.' }) }); }
       catch (error) { signal?.throwIfAborted(); results.push({ source: source.id, error: errorText(error) }); }
     }
     return results;

@@ -61,7 +61,7 @@ const workspace = () => {
 };
 export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRuntime {
   let sourceController: AbortController | undefined;
-  const options = { workspace, beadsQuery: beads.query.bind(beads), prepareSources: async (selected: ChatWorkspace, signal: AbortSignal) => {
+  const options = { workspace, beadsQuery: beads.query.bind(beads), prepareSources: async (selected: ChatWorkspace, signal: AbortSignal, progress: (message: string) => void) => {
     sourceController?.abort();
     const controller = sourceController = new AbortController();
     const context = new PiWorkspaceContext(bridgeRequest, bridge, async () => {
@@ -69,7 +69,7 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
       return current?.repository.toLowerCase() === selected.repository.toLowerCase() && current.workspace === selected.workspace ? selected : undefined;
     });
     const abort = () => controller.abort(); signal.addEventListener('abort', abort, { once: true });
-    try { signal.throwIfAborted(); return await context.preload(controller.signal); }
+    try { signal.throwIfAborted(); return await context.preload(controller.signal, progress); }
     finally { signal.removeEventListener('abort', abort); }
   } };
   let settings: ReturnType<typeof openPageStorage> | undefined;
