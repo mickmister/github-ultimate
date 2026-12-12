@@ -1,0 +1,7 @@
+packages:
+  - .
+minimumReleaseAge: 0
+
+allowBuilds:
+  dtrace-provider: false
+  protobufjs: false

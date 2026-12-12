@@ -1,0 +1,136 @@
+{
+  "description": "Private compiled ESM candidate; emitted JS/declarations are build outputs, not source-byte copies",
+  "sourceCommit": "c4ca8c0318b6effe33b165f322ea1e4c45561e7d",
+  "sourceTree": "67fc49b213c3da611d2056f4d5dc8078f4b66c98",
+  "build": "pnpm --dir packages/workflow-tools pack (prepack: pinned TypeScript 5.9.3 and declaration extension rewrite)",
+  "sha256": "cf7f715133c6b7a6b56d75841510c6392f3dbcec2c450be8405cb53d06956444",
+  "inputs": {
+    "package.json": "406413c9ecf959096dc606c214e7fcae878c23183534995557d9faf7cbd9a7c5",
+    "tsconfig.json": "30b590d0c92db1f8e71b11ae092a02cc8da1fb536cf3791ffaf9d95fbb39d98b",
+    "tsconfig.build.json": "1f618ebb9346a9fcfe261dfd50651ad17a4110986ffb38e6185e9a04a7a437e8",
+    "build.ts": "358a76f6d4259027ff011febb041cb6854dc5d014601ea65b7db9b9a84e3d76a",
+    "src/agent-invocation-contract.ts": "d805871aab5532452c50193082fc524353c9249f88513c5c4894c91923c566fd",
+    "src/admission.ts": "d63c0e5b06876b5dd73e59bbde0cd7b1953f1327975f615461596434235655e6",
+    "src/workflow-services.ts": "ecd35e0ad79957c36077f34a49399f72a0c8f13a03a6af3ff91ea2b417144201",
+    "src/cli.ts": "b3c350c2358e943a424936bc39f0efd0aa18a5cf58cff84a9d3e3f807e255bcc",
+    "src/agent-result.ts": "2cfcd5cf930514f3bd0ca3d7c5c8a1459aa71ad90d2cc090ecd27815ba952ee0",
+    "src/agent-invocation.ts": "d6e95374c6682c6012f81607b6a8822c3a28aa2d1c2822f4362a0e0bba04c45b",
+    "src/source-git.ts": "bb80ef99db94a769fb52948818eb4ec1ba5de835d0fc39eddf64510cf084e942",
+    "src/contracts.ts": "430ab6e35228714a4827301f67d014244f2b088273061d08fe0bb1905aa01286",
+    "src/definitions.ts": "3eb27ca36f4efc7fecc7019ad03fc2ec162cc4b05cf28a70a3532bd8d68f576a",
+    "src/source-git-process.ts": "5aa8a53af9ef13e2df7e7bbaa2e3a1ca427cab28a0287b222966e79d9df55a7a",
+    "src/recovery.ts": "ae904f196517889b9fa5b87eba9b9b17e0f6d97fd9a17a9da5ba3a12a2879363",
+    "src/deployment-git.ts": "1fea61f21c6ff356e47e8b9777b44f18a34075bceb70876c47176a1ccb278376",
+    "src/deployment.ts": "98b861f9557394e0e4c3ed70657e4338cfbc050a603d7921ec2f96a17a7d547e",
+    "src/stdio.ts": "73155e809dcf84b6eb577d5d3bcc047fa141b2383fc8a4bbb42c85dcd6f7249a",
+    "src/mcp.ts": "37efb88576939562501663e8cd454a94136c9ca5fc73f5f4544466cfbddb0107",
+    "src/pi.ts": "e8e7f90d00c31dd0a13454dd349178621114b4bbe3db1f41baf5af94f2ae3c5e"
+  },
+  "files": {
+    "package/LICENSE": {
+      "packed": "5675417cf3f434616ca2dffa90def9995e20ea686b1ac70bd259f35d8687a41a"
+    },
+    "package/dist/node/admission.js": {
+      "packed": "64b6123d0b80a80a6dd0d96953f4e1092dc061cf4a4ce4c4c389dccde30a0d69"
+    },
+    "package/dist/node/agent-invocation-contract.js": {
+      "packed": "24b685864a37e58a9c7a0fa548e2952fce271c9d27179b3b18e4b2c469aed2aa"
+    },
+    "package/dist/node/agent-invocation.js": {
+      "packed": "3d07ae9b7447becb784dbf1e9434d5de9526f86ae124153517644805349959bf"
+    },
+    "package/dist/node/agent-result.js": {
+      "packed": "0dc98a46e29bd958ff614b9864ca2085ee1d860b3c7d67bf7869ff168e9940bb"
+    },
+    "package/dist/node/cli.js": {
+      "packed": "cb5d7d4d2e1f943bc10825d05b8b919ece37d4b8c0586ac8fdee00c8c05a882f"
+    },
+    "package/dist/node/contracts.js": {
+      "packed": "185ba7e1660e7860a7e2b60e3aa7a9b6986e5db2e5787f6f1a5ab31bda162b3e"
+    },
+    "package/dist/node/definitions.js": {
+      "packed": "dab940afcf50c76b416f5ef50df5c1575af485a7bf2ac7f3173a9f2e0886ed88"
+    },
+    "package/dist/node/deployment-git.js": {
+      "packed": "604148d3e347bc5b1942e1ad313de18645cc76ba71ef7d0c1d3ef2bde77a0bae"
+    },
+    "package/dist/node/deployment.js": {
+      "packed": "ed8a32bc89a53ee81bab4777ab739bff7cc19cf680f14fb0db21259776f1c165"
+    },
+    "package/dist/node/mcp.js": {
+      "packed": "6fc419308bffaf4c5974f6fe82ac8980bf8e538a98cec0a4b14d9220c72a9abb"
+    },
+    "package/dist/node/pi.js": {
+      "packed": "3f87533989f8d65d3ecd046aa68a08608597d437b081d33b8529bf126394e455"
+    },
+    "package/dist/node/recovery.js": {
+      "packed": "72b9d6785be8d0e82338479a93f12a940b5099d52245b0cc926b4ca17df440ca"
+    },
+    "package/dist/node/source-git-process.js": {
+      "packed": "c4891abe3642e9744bc215d1e80162a5f0480cfcca39f5e81d325269591d2939"
+    },
+    "package/dist/node/source-git.js": {
+      "packed": "db71ea28522dd1f87ea464b07fa6df0f43ad55a122059b36e2ed2bef86d1888f"
+    },
+    "package/dist/node/stdio.js": {
+      "packed": "bb73df921b30fdaea2888725b312792f445c47e17dca2b0d9bd99cdd7f82133b"
+    },
+    "package/dist/node/workflow-services.js": {
+      "packed": "3fcb3bd0797d062f441f6c2a6e14d6212b5f78fb23d58f5ab757ebcc2da932c0"
+    },
+    "package/package.json": {
+      "packed": "f5d1003d6170e2223b063c387971776c6249eb292f602b108bb260f51a004e35"
+    },
+    "package/README.md": {
+      "packed": "1b4cc18957baa827108fa5e3aa19c88c314db4f2a88ff4ba08b924b0038fb238"
+    },
+    "package/dist/node/admission.d.ts": {
+      "packed": "ed8802869af70c041fd159ccd092c8d4f99d2f468300c287cb09b9c030250d61"
+    },
+    "package/dist/node/agent-invocation-contract.d.ts": {
+      "packed": "58ed6511688b10eeebcba044fbd14a323374431a0288090da50aba1bf88b0ace"
+    },
+    "package/dist/node/agent-invocation.d.ts": {
+      "packed": "2b7325b99824a1844779a80e90e3283e99876ad0e3372783239a5564420a9216"
+    },
+    "package/dist/node/agent-result.d.ts": {
+      "packed": "df4dcb57c20f81b95d7ca96f2c3205e94909a1206659932deb982eb58e001a58"
+    },
+    "package/dist/node/cli.d.ts": {
+      "packed": "2966562e51c2b7666a5e9e51c2a0a803f771a581b7f1b3b7a0826db529a56508"
+    },
+    "package/dist/node/contracts.d.ts": {
+      "packed": "8e63f7baf7cb7283eee103c75a19169b5cf9ac020fc0ba60bfdf1fb58b83e883"
+    },
+    "package/dist/node/definitions.d.ts": {
+      "packed": "faecaef0c6c875ffb5e10b501077a3acf5a934020bc659c3cc73ea2c2c6baee3"
+    },
+    "package/dist/node/deployment-git.d.ts": {
+      "packed": "b788d53cae87136c8db0b49a475231143db356a89776280b9be8cd6abbe0fa99"
+    },
+    "package/dist/node/deployment.d.ts": {
+      "packed": "842baf783e9c24174fa9c204aa06f7ba6b99f5a69bf661e93a27560a3cce9cc2"
+    },
+    "package/dist/node/mcp.d.ts": {
+      "packed": "08695e8658b1d0caf58f7fa17d32b767fb96ec75176b48a4c2a889ee56565737"
+    },
+    "package/dist/node/pi.d.ts": {
+      "packed": "1ce079037351ce7337ce41f38f50601fa154682b1e40a8899a2233e2befa83e6"
+    },
+    "package/dist/node/recovery.d.ts": {
+      "packed": "9596f668ccddaaf5fcdc449c2511c41f2bde05be10131203f442252bc6ec2e52"
+    },
+    "package/dist/node/source-git-process.d.ts": {
+      "packed": "5c81b369954f6a2dca51acab45ebf9ea51fe3b56ee73fb0e01e69f9dc9a9998c"
+    },
+    "package/dist/node/source-git.d.ts": {
+      "packed": "e14f76824a5d96b03156af37eaa3d468d951dda9d2c0f89fa4970b49d21f5024"
+    },
+    "package/dist/node/stdio.d.ts": {
+      "packed": "8889142d78452d3862b609a38b50e3ffcb1a69dcd61ea17db2c53badeec5d4a7"
+    },
+    "package/dist/node/workflow-services.d.ts": {
+      "packed": "16d0745c7006e20fee00d5bbd5cb67b7d2d8c6369047de3e93340e344d0875f3"
+    }
+  }
+}

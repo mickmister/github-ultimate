@@ -1,0 +1,52 @@
+name: Alohak UI EAS binary build
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build
+        type: choice
+        default: ios
+        options: [all, android, ios]
+      profile:
+        description: EAS build profile
+        type: choice
+        default: preview
+        options: [development, preview, production]
+      output_eas_build_to_logs:
+        description: Show raw EAS output (may include provisioned device details)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ui-eas-build-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.platform }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.0'
+      - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui run check
+      - name: Build on EAS and publish links
+        env:
+          OUTPUT_EAS_BUILD_TO_LOGS: ${{ inputs.output_eas_build_to_logs }}
+          PLATFORM: ${{ inputs.platform }}
+          PROFILE: ${{ inputs.profile }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
+          EXPO_OWNER: ${{ secrets.EXPO_OWNER }}
+          EXPO_NO_TELEMETRY: '1'
+        shell: bash
+        run: |
+          source scripts/eas-release.sh
+          eas_output
+          eas_public_config ui
+          status=0
+          pnpm --dir ui exec eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --wait --json --freeze-credentials >"$eas_tmp/stdout" 2>"$eas_tmp/stderr" || status=$?
+          eas_result "$status" build
