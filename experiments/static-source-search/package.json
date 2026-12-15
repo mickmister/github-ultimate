@@ -1,0 +1,18 @@
+{
+  "name": "static-source-search-qualification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "@journeyapps/wa-sqlite": "2.0.11",
+    "re2js": "2.10.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "esbuild": "0.25.12"
+  }
+}
