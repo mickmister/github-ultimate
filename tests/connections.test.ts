@@ -160,6 +160,51 @@ test('native HTTP bodies overlap with a six-read cap and refresh rotation stays 
   expect((await store.get(connection.id))!.tokens!.refreshToken).toBe('ghr_refresh_newer');
 });
 
+async function documentReads() {
+  const fixture = await nativeReads();
+  return { ...fixture, request(index: number) {
+    const { namespace: _, ...request } = fixture.request(index);
+    return { ...request, cacheRetain: true };
+  } };
+}
+
+test('document downloads overlap without a broker concurrency cap and do not block token rotation', async () => {
+  const { connection, origin, releases, request } = await documentReads();
+  clock += 28800000; oauthResults.push(credentials('rotated'));
+  // Seven callers prove the broker does not implement the app's six-read policy.
+  const reads = Promise.all([1, 2, 3, 4, 5, 6, 7].map(index => broker.handleHosted(origin + '/app/', request(index))));
+  await vi.waitFor(() => expect(releases).toHaveLength(7));
+  expect(calls.filter(call => String(call.init.body).includes('grant_type=refresh_token'))).toHaveLength(1);
+  expect(calls.filter(call => call.url.includes('/git/blobs/')).every(call => (call.init.headers as Record<string, string>).Authorization === 'Bearer ghu_access_rotated')).toBe(true);
+  oauthResults.push(credentials('newer')); await broker.handle({ operation: 'refresh', id: connection.id });
+  releases.forEach(release => release());
+  expect(await reads).toHaveLength(7);
+  expect((await store.get(connection.id))!.tokens!.refreshToken).toBe('ghr_refresh_newer');
+});
+
+test.each(['revokeOrigin', 'disconnect', 'remove', 'selectInstallation', 'narrowGrant', 'navigate'])('in-flight document reads disclose nothing after %s', async operation => {
+  const { connection, origin, releases, request } = await documentReads(); let current = true;
+  const reads = Promise.allSettled([1, 2, 3, 4, 5, 6, 7].map(index => broker.handleHosted(origin + '/app/', request(index), () => current)));
+  await vi.waitFor(() => expect(releases).toHaveLength(7));
+  if (operation === 'navigate') current = false;
+  else if (operation === 'narrowGrant') await broker.handle({ operation: 'grantOrigin', id: connection.id, origin, subpath: '/other/', replace: { origin, subpath: '/app/' } });
+  else await broker.handle({ operation, id: connection.id, ...(operation === 'revokeOrigin' ? { origin, subpath: '/app/' } : operation === 'selectInstallation' ? { installationId: 1 } : {}) });
+  releases.forEach(release => release());
+  expect((await reads).every(result => result.status === 'rejected')).toBe(true);
+  if (operation === 'disconnect') expect((await store.get(connection.id))!.tokens).toBeUndefined();
+  if (operation === 'remove') expect(await store.get(connection.id)).toBeUndefined();
+});
+
+test('document throttling persists cooldown and prevents subsequent HTTP calls', async () => {
+  const { connection, origin, request } = await documentReads();
+  apiOverride = url => url.includes('/git/blobs/') ? Response.json({ message: 'rate limited' }, { status: 429, headers: { 'Retry-After': '120' } }) : undefined;
+  await expect(broker.handleHosted(origin + '/app/', request(1))).rejects.toThrow('rate limit');
+  expect((await store.get(connection.id))!.apiCooldown!.until).toBeGreaterThan(clock);
+  const count = calls.length;
+  await expect(broker.handleHosted(origin + '/app/', request(2))).rejects.toThrow('No request was sent');
+  expect(calls).toHaveLength(count);
+});
+
 test.each(['revokeOrigin', 'disconnect', 'remove', 'selectInstallation', 'narrowGrant', 'navigate'])('in-flight and queued native reads disclose nothing after %s', async operation => {
   const { connection, origin, releases, request } = await nativeReads(); let current = true;
   const reads = Promise.allSettled([1, 2, 3, 4, 5, 6, 7].map(index => broker.handleHosted(origin + '/app/', request(index), () => current)));
@@ -184,8 +229,8 @@ test('native throttling persists cooldown and prevents subsequent HTTP calls', a
   expect(calls).toHaveLength(count);
 });
 
-test('native response streams are cancelled when authority changes before body admission', async () => {
-  const { connection, origin, request } = await nativeReads(); const cancel = vi.fn();
+test.each(['native', 'document'])('%s response streams are cancelled when authority changes before body admission', async kind => {
+  const { connection, origin, request } = await (kind === 'native' ? nativeReads() : documentReads()); const cancel = vi.fn();
   let revoked: Promise<unknown> | undefined;
   apiOverride = url => {
     if (!url.includes('/git/blobs/')) return;
@@ -196,8 +241,8 @@ test('native response streams are cancelled when authority changes before body a
   await revoked; expect(cancel).toHaveBeenCalledOnce();
 });
 
-test('invalid native objects are evicted so an explicit retry can fetch a valid response', async () => {
-  const { origin, request } = await nativeReads(); let valid = false, blobs = 0;
+test.each(['native', 'document'])('invalid %s objects are evicted so an explicit retry can fetch a valid response', async kind => {
+  const { origin, request } = await (kind === 'native' ? nativeReads() : documentReads()); let valid = false, blobs = 0;
   apiOverride = url => {
     if (!url.includes('/git/blobs/')) return;
     blobs++;

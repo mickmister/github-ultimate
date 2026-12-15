@@ -128,10 +128,15 @@ export class Connections {
       })();
     }
     if ((request.operation === 'gitBlob' || request.operation === 'gitBlobPart') && request.namespace === 'dolt' && !request.cacheOnly) {
-      return this.nativeReads.run((request.operation === 'gitBlobPart' ? 96 : 24) * 1024 * 1024, () => this.readNativeBlob(source, request, isCurrent)).then(value => {
+      return this.nativeReads.run((request.operation === 'gitBlobPart' ? 96 : 24) * 1024 * 1024, () => this.readWorkspaceBlob(source, request, isCurrent)).then(value => {
         if (!isCurrent()) throw new ConnectionError('Document or connection access changed. Reconnect explicitly.');
         return value;
       });
+    }
+    // Document scheduling belongs to the application. Only authority/token and
+    // cache transitions use the state lane; downloads must not hold that lane.
+    if (request.operation === 'gitBlob' && request.namespace !== 'dolt' && !request.cacheOnly) {
+      return this.readWorkspaceBlob(source, request, isCurrent);
     }
     const result = this.tail.catch(() => {}).then(async () => {
       if (!isCurrent()) throw new ConnectionError('Document or connection access changed. Reconnect explicitly.');
@@ -459,8 +464,8 @@ export class Connections {
     return result;
   }
 
-  /** Serialize authority/token changes, not immutable native blob network I/O. */
-  private async readNativeBlob(source: ReturnType<typeof loadedDocument>, request: Extract<GitRead, { operation: 'gitBlob' | 'gitBlobPart' }>, isCurrent: () => boolean) {
+  /** Serialize authority/token changes, not immutable workspace blob network I/O. */
+  private async readWorkspaceBlob(source: ReturnType<typeof loadedDocument>, request: Extract<GitRead, { operation: 'gitBlob' | 'gitBlobPart' }>, isCurrent: () => boolean) {
     const ticket = await this.state(async () => {
       if (!isCurrent()) throw new ConnectionError('Document or connection access changed.');
       const approved = (await this.store.all()).filter(record => hostedGrants(record).some(grant => matchesGrant(grant, source)));
@@ -473,8 +478,15 @@ export class Connections {
       if (!repo) { await this.retireCache(record); throw new ConnectionError('Access denied: repository is not available through the selected installation and user.'); }
       const token = await this.accessToken(record);
       if (!isCurrent()) throw new ConnectionError('Document or connection access changed.');
-      const scope: CacheScope = { connection: record.id, account: record.user.id, installation: record.installation.id, generation: record.cacheGeneration, repository: repo.full_name, workspace: request.workspace, namespace: 'dolt' };
+      const scope: CacheScope = { connection: record.id, account: record.user.id, installation: record.installation.id, generation: record.cacheGeneration, repository: repo.full_name, workspace: request.workspace, namespace: request.namespace ?? 'documents' };
       const resource = `${request.operation}:${request.oid}`;
+      if (request.cacheRetain && scope.namespace === 'documents' && this.persistentCache) {
+        const pins = z.array(z.string()).max(10000).parse(await this.persistentCache.get(scope, reviewCachePinsKey) ?? []);
+        if (!pins.includes(resource) && !pins.includes('*')) {
+          const retained = pins.length >= 9999 ? [...pins, '*'] : [...pins, resource];
+          if (!await this.persistentCache.put(scope, reviewCachePinsKey, retained)) throw new ConnectionError('Unable to retain the review revision in the workspace cache. Check cache capacity and retry.');
+        }
+      }
       let cached = request.operation === 'gitBlob' ? await this.persistentCache?.get(scope, resource, request.cacheVisit) : undefined;
       if (cached !== undefined) {
         try { cached = await readGit(request, repo.full_name, async () => cached); verifiedGitBlobBytes(cached as GitBlob); }
@@ -492,7 +504,7 @@ export class Connections {
     };
     const result = await readGit(request, ticket.repository, async (path, limit) => {
       if (ticket.cached !== undefined) return ticket.cached;
-      const key = `${ticket.id}:${ticket.installation}:native:${ticket.generation ?? 0}:${path}`;
+      const key = `${ticket.id}:${ticket.installation}:workspace:${ticket.generation ?? 0}:${path}`;
       const cached = this.apiCache.get(key);
       if (cached) return copyCacheValue(cached.value);
       if (!isCurrent()) throw new ConnectionError('Document or connection access changed.');

@@ -94,7 +94,7 @@ test('last complete snapshot survives interrupted refresh; promotion collects ol
   const f = await fixture(), removed = blob('removed'), pinned = blob('reviewed revision'), added = blob('new'), later = blob('later');
   const old = f.snapshot('a', { 'old.md': removed, 'review.md': pinned });
   expect((await f.finish(old)).complete).toBe(true);
-  await f.read(pinned.sha, true);
+  await f.read(pinned.sha, true, false);
   const next = f.snapshot('b', { 'new.md': added, 'later.md': later });
   expect((await f.call('fill', next)).complete).toBe(false);
   // An old tab cannot discard or collect the newer pending inventory.

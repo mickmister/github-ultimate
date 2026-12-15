@@ -8,6 +8,7 @@ import type { WorkspaceScope } from './contracts';
 import { limitConcurrency } from '../../../hosted/concurrency';
 import { measure } from '../../../hosted/performance';
 import type { ReviewWorkflowProgress } from '../../../src/review-progress';
+import { reviewReadConcurrency } from './review-loading';
 
 export const PROCESS_REVIEW_UPDATE = 'This process review requires an updated credential broker. Update the browser extension or Alohak broker, then reload this page and submit again. No review was accepted by this attempt. Capability support does not grant workflow permission.';
 export const RESPONSE_EFFECT_REVIEW_UPDATE = 'Update the browser extension or Alohak credential broker, then retry this review. The connected broker cannot read its return-to-agent metadata yet. Your selections remain in this page; this attempt did not submit them.';
@@ -37,7 +38,7 @@ export interface ReviewsModuleV1 {
 export function createHostedReviews(send: GitTransport = bridgeRequest): ReviewsModuleV1 {
   let support: Promise<boolean> | undefined;
   const retain = () => support ??= bridgeRequest<{ capabilities: string[] }>({ operation: 'discover' }).then(value => value.capabilities.includes('documentSnapshots')).catch(error => { support = undefined; throw error; });
-  const run = limitConcurrency(4);
+  const run = limitConcurrency(reviewReadConcurrency);
   const readers = new Map<string, ReviewReader>();
   const reviews = (scope: WorkspaceScope, cached = false) => {
     const key = JSON.stringify([scope.connectionId, scope.installationId, scope.repository.toLowerCase(), scope.workspace, cached]);

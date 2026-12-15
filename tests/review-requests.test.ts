@@ -126,7 +126,7 @@ test('targeted review loading skips unrelated packets and foreign drafts, bounds
   const found = await service.list(selected, 'reader-01');
   expect(found.requests.map(item => item.request.request_id)).toEqual(['reader-01']);
   expect(found.artifacts).toHaveLength(8);
-  expect(peak).toBe(4);
+  expect(peak).toBe(6);
   const fetched = calls.filter(item => item.operation === 'gitBlob').map(item => git.blobs.get(item.oid));
   expect(fetched).not.toContain('foreign-private-draft');
   expect(fetched).not.toContain('unrelated-invalid-manifest');

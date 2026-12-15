@@ -37,7 +37,7 @@ test('limits parallel downloads while starting the whole request without visitin
   service.read = vi.fn(async () => { await gate; return '# Downloaded'; });
   const cache = createReviewContents(reviewScope, review, service);
   const loading = cache.preload();
-  await vi.waitFor(() => expect(service.read).toHaveBeenCalledTimes(4));
+  await vi.waitFor(() => expect(service.read).toHaveBeenCalledTimes(6));
   release();
   await loading;
   expect(service.read).toHaveBeenCalledTimes(12);

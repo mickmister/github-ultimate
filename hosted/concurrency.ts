@@ -1,4 +1,4 @@
-/** A transport-wide bound keeps foreground reads below the bridge's eight-request cap. */
+/** Application-owned scheduling; the transport does not choose loading policy. */
 export function limitConcurrency(limit = 4) {
   let active = 0;
   const waiting: Array<() => void> = [];

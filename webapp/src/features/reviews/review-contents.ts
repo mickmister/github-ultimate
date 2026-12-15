@@ -3,6 +3,7 @@ import { limitConcurrency } from '../../../../hosted/concurrency';
 import type { ReviewPin } from '../../../../src/review-protocol';
 import type { WorkspaceScope } from '../../app-hooks/contracts';
 import type { ReviewsModuleV1 } from '../../app-hooks/reviews';
+import { reviewReadConcurrency } from '../../app-hooks/review-loading';
 
 export type ReviewResource = { status: 'loading' } | { status: 'ready'; text: string } | { status: 'error'; error: string };
 export type ReviewContents = ReadonlyMap<string, ReviewResource>;
@@ -20,7 +21,7 @@ export function createReviewContents(scope: WorkspaceScope, review: OpenReview, 
   let snapshot: ReviewContents = new Map([...pins.keys()].map(key => [key, { status: 'loading' }]));
   const listeners = new Set<() => void>();
   const pending = new Map<string, Promise<string>>();
-  const run = limitConcurrency(4);
+  const run = limitConcurrency(reviewReadConcurrency);
   function update(key: string, value: ReviewResource) {
     snapshot = new Map(snapshot).set(key, value);
     listeners.forEach(listener => listener());
