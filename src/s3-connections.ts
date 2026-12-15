@@ -9,6 +9,7 @@ import { trustedOrigin } from './hosted-protocol';
 import { maxS3ObjectBytes, s3BucketURL, s3HostedSchema, s3Key, s3Prefix, s3SettingsSchema, s3ConfigurationSchema, backblaze, cloudflareR2, type S3Configuration, type PublicS3Connection, type S3Listing, type S3Object } from './s3-protocol';
 import type { CacheScope, WorkspaceCache } from './workspace-cache';
 import { maxPiTelemetryBytes, piTelemetrySchema } from './pi-telemetry-protocol';
+import { S3RangeBroker, type RangeRequest } from './s3-range';
 
 export type S3ConnectionRecord = S3Configuration & { id: string; revision: string; hostedGrants: HostedGrant[] };
 export interface S3ConnectionStore {
@@ -50,13 +51,38 @@ function base64(bytes: Uint8Array) {
 export class S3Connections {
   private tail: Promise<unknown> = Promise.resolve();
   private epoch = 0;
-  constructor(private store: S3ConnectionStore, private fetcher: typeof fetch = (...args) => fetch(...args), private hasHostAccess: (origin: string) => Promise<boolean> = async () => true, private cache?: WorkspaceCache, private newId: () => string = () => crypto.randomUUID(), private signer?: (record: S3ConnectionRecord, url: URL, init: RequestInit) => Promise<Request>, private timeout = (ms: number) => AbortSignal.timeout(ms)) {}
+  private authorizationGeneration: string;
+  private ranges = new S3RangeBroker(async (documentURL, request) => {
+    await this.rangeRecord(documentURL, request);
+    return this.authorizationGeneration;
+  }, async (documentURL, request, signal) => {
+    const record = await this.rangeRecord(documentURL, request);
+    signal.throwIfAborted();
+    const url = s3BucketURL(record);
+    url.pathname += s3Key(request.key).split('/').map(encodeURIComponent).join('/');
+    const init: RequestInit = { headers: { Range: `bytes=${request.start}-${request.end - 1}` } };
+    const signed = this.signer ? await this.signer(record, url, init) : await new (await import('aws4fetch')).AwsClient({ accessKeyId: record.accessKeyId, secretAccessKey: record.secretAccessKey, sessionToken: record.sessionToken, service: 's3', region: record.region, retries: 0 }).sign(url, { ...init, aws: { allHeaders: true } });
+    signal.throwIfAborted();
+    // The range broker validates status/headers/body; no provider errors escape.
+    return this.fetcher(signed, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal });
+  });
+  private async rangeRecord(documentURL: string, request: RangeRequest) {
+    const document = loadedDocument(documentURL), record = await this.store.get(request.id);
+    if (!record || record.revision !== request.revision || !record.allowRead || !record.hostedGrants.some(grant => matchesGrant(grant, document))) throw new ConnectionError('S3 range access is unavailable.');
+    if (!await this.hasHostAccess(s3BucketURL(record).origin)) throw new ConnectionError('S3 endpoint access was revoked.');
+    if (request.operation === 's3ReadRange' && !s3Key(request.key).startsWith(record.prefix)) throw new ConnectionError('S3 range key is outside the allowed prefix.');
+    return record;
+  }
+  /** Experimental reusable host entry; not yet a production bridge capability. */
+  handleRange(documentURL: string, input: unknown, current = () => true) { return this.ranges.handle(loadedDocument(documentURL).href, input, current); }
+  cancelRanges() { this.authorizationGeneration = this.newId(); this.ranges.cancelAll(); }
+  constructor(private store: S3ConnectionStore, private fetcher: typeof fetch = (...args) => fetch(...args), private hasHostAccess: (origin: string) => Promise<boolean> = async () => true, private cache?: WorkspaceCache, private newId: () => string = () => crypto.randomUUID(), private signer?: (record: S3ConnectionRecord, url: URL, init: RequestInit) => Promise<Request>, private timeout = (ms: number) => AbortSignal.timeout(ms)) { this.authorizationGeneration = this.newId(); }
   private serialize<T>(work: () => Promise<T>) {
     const result = this.tail.catch(() => {}).then(work); this.tail = result; return result;
   }
   handle(input: unknown) {
     const request = s3SettingsSchema.parse(input);
-    if (request.operation !== 'list') this.epoch++;
+    if (request.operation !== 'list') { this.epoch++; this.cancelRanges(); }
     return this.serialize(async () => {
       if (request.operation === 'list') return (await this.store.all()).map(publicConnection);
       if (request.operation === 'add' || request.operation === 'update') {
@@ -83,7 +109,7 @@ export class S3Connections {
         if (!record.hostedGrants.some(item => item.origin === grant.origin && item.subpath === grant.subpath)) record.hostedGrants.push(grant);
       } else record.hostedGrants = record.hostedGrants.filter(item => item.origin !== grant.origin || item.subpath !== grant.subpath);
       await this.store.put(record); if (request.operation === 'revokeOrigin') await this.cache?.clearConnection(`s3:${record.id}`).catch(() => {}); return publicConnection(record);
-    });
+    }).finally(() => { if (request.operation !== 'list') this.cancelRanges(); });
   }
   handleHosted(documentURL: string, input: unknown, current: () => boolean = () => true) {
     const document = loadedDocument(documentURL), request = s3HostedSchema.parse(input);

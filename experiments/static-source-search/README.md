@@ -4,6 +4,65 @@ Owner: `task-3vt.52.4`. Isolated prototype for browser Pi and local agents.
 Search runs in a browser Web Worker or Node process. An HTTP host only serves
 immutable bytes. Production Pi tools and S3 connections are not activated here.
 
+## Qualification update: production blocked
+
+Correction: opening now reconciles actual source rows (count, encoded bytes,
+paths, object IDs, text/size/NUL and non-ASCII flag invariants) against coverage.
+It does not trust a duplicate summary table. All reads retain the **4MiB opening
+cap**; row work is bounded to 10,000 rows/16MiB source/30s and fails closed.
+The existing 948-file baseline exceeds that download cap: local measurement stops
+at 4,194,304 bytes / 128 requests, without opening. Earlier successful baseline
+startup/query timings below are historical and no longer describe this reader.
+No schema change, private object replacement or cap increase was made. A supported
+layout decision is needed; full-baseline search qualification is now blocked too.
+`test.mjs` explicitly checks this rejection and runs Git-grep/same-matcher oracles
+in Node/Chromium/WebKit on a **three-file committed excerpt**, not the full corpus.
+
+
+`node memory-smoke.mjs` probes the unchanged published `@journeyapps/wa-sqlite@2.0.11`
+binary. It defines memory (266 initial pages, 32768 maximum pages = 2GiB), imports
+no memory, ignores supplied 64MiB memory, and successfully grows beyond 64MiB.
+This fails the mandatory linear-memory gate. No replacement binary, raised budget,
+production tool registration, CI publisher or deployment is included.
+
+New reusable host contract: `src/s3-range.ts`, exposed experimentally through
+`S3Connections.handleRange`, not `handleHosted` or `s3Capabilities`. It provides
+live validation/generation, capped admission, signed bounded range IO and immediate
+scoped cancellation outside the storage queue. Settings changes abort readers and
+rotate generation independently of credential revision. Production extension/main/
+native adapters still need original-document lifetime identity, cancellation
+bypass, worker RPC, grant revalidation before cache-only results, and native transfer
+cancellation. Do not advertise this contract as end-to-end bridge support.
+
+Trusted local qualification is `qualify-s3.mjs`, launched inside the approved
+Varlock command. It uses existing `aws4fetch`, one configured connection, fixed
+isolated prefix, create-only content keys and manifest/block readback. It never
+exports credentials to reader/query/worker inputs. Node `isolatedSearch` in
+`node-client.mjs` uses an explicitly empty worker environment and empty `execArgv`;
+worker threads are **not a security sandbox**. It terminates its thread and host IO on abort/deadline, including
+opening and synchronous matching. Direct `openSearch` is an experimental low-level
+API; optional expected identity exists only for historical fixture compatibility.
+Trusted callers must provide independently pinned repository/commit/database/size,
+manifest digest and original manifest bytes. Workspace selection/readiness authority
+is not implemented. One-shot Node workers do not qualify warm-reader CPU abort.
+
+Scoped additional checks (repository root):
+
+```sh
+node --test experiments/static-source-search/hardening.test.mjs
+node scripts/smoke-index-search.mjs
+node --test experiments/static-source-search/packaging.test.mjs
+```
+
+The smoke reuses the maintained worker builder/license collector, keeps the old
+blob worker, emits hashed paired JS/WASM and explicitly notices copied WASM. It
+checks Chromium/WebKit CSP/MIME and preview/instance subpaths. Its asset-only size
+is **not** the full maintained Pi application payload. The 12MiB integrated build
+and 128MiB incremental peak-memory gates remain unqualified. RSS samples are not
+peak measurements; SQLite allocation is unavailable with the unqualified i64 ABI.
+No 2x speedup claim: five-trial fair baseline/performance qualification is omitted
+after the memory gate failure. Coalescing is not implemented without measurements.
+
 ## Reproduce
 
 Use Node 22 and Python 3 with SQLite FTS5/trigram support:
