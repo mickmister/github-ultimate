@@ -3,5 +3,6 @@ packages:
 minimumReleaseAge: 0
 
 allowBuilds:
+  '@google/genai': false
   dtrace-provider: false
   protobufjs: false

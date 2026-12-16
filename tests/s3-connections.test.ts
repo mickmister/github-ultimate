@@ -47,6 +47,21 @@ async function connect() {
   await broker.handle({ operation: 'grantOrigin', id: record.id, origin, subpath: '/storage/' });
   return record;
 }
+test('native S3 access does not invent an origin grant and remains prefix/revision/lifecycle limited', async () => {
+  const record = await broker.handle({ operation: 'add', ...config }) as PublicS3Connection;
+  const profiles = await broker.handleNative({ operation: 's3Connections' }, () => true);
+  expect(profiles).toMatchObject([{ id: record.id }]);
+  expect(JSON.stringify(profiles)).not.toContain(config.secretAccessKey);
+  const request = { operation: 's3Read', ...scope(record), key: 'workspace-a/note %.md' };
+  await expect(broker.handleHosted(documentURL, request)).rejects.toThrow();
+  await expect(broker.handleNative(request, () => false)).rejects.toThrow();
+  await expect(broker.handleNative({ ...request, key: '../escape' }, () => true)).rejects.toThrow();
+  await broker.handleNative(request, () => true);
+  expect(calls).toHaveLength(1);
+  expect(() => broker.handleNative({ operation: 's3Upload', ...scope(record), key: 'workspace-a/file', base64: '' }, () => true)).toThrow();
+  await broker.handle({ operation: 'remove', id: record.id });
+  await expect(broker.handleNative(request, () => true)).rejects.toThrow();
+});
 test('client diagnostics use a separate page scope and return a private exact-version S3 URL with readable Parquet', async () => {
   const record = await connect(), telemetry = new ClientTelemetry('startup-build');
   telemetry.start('client.runtime.load')();

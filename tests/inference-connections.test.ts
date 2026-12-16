@@ -12,6 +12,26 @@ function fixture(fetcher: typeof fetch = vi.fn(async () => Response.json({ choic
   return { broker, request, fetcher };
 }
 describe('privileged inference broker', () => {
+  it('native caller needs no origin grant but still enforces revision, lifecycle and removal', async () => {
+    const { broker, request, fetcher } = fixture();
+    await broker.handle({ operation: 'revokeOrigin', id: record.id, origin: 'https://app.example', subpath: '/agent/' });
+    const profiles = await broker.handleNative({ operation: 'inferenceConnections' }, () => true) as { id: string; revision: string }[];
+    expect(profiles).toHaveLength(1);
+    const selected = { ...request, revision: profiles[0].revision };
+    await expect(broker.handleHosted(page, selected)).rejects.toThrow('access changed');
+    await expect(broker.handleNative(selected, () => false)).rejects.toThrow('document changed');
+    await expect(broker.handleNative(request, () => true)).rejects.toThrow('access changed');
+    await broker.handleNative(selected, () => true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await broker.handle({ operation: 'remove', id: record.id });
+    await expect(broker.handleNative({ ...selected, requestId: crypto.randomUUID() }, () => true)).rejects.toThrow('access changed');
+  });
+  it('editing inference rotates revision and never preserves replaced secret headers implicitly', async () => {
+    const { broker, request } = fixture();
+    await broker.handle({ operation: 'update', id: record.id, name: 'Edited', url: record.url, model: 'new-model', headers: [] });
+    await expect(broker.handleNative(request, () => true)).rejects.toThrow('access changed');
+    expect(await broker.nativeDetails()).toMatchObject([{ model: 'new-model', headerNames: [] }]);
+  });
   it('keeps headers and endpoint private and fixes model, method, credentials, redirects and output limit', async () => {
     const { broker, request, fetcher } = fixture();
     expect(JSON.stringify(await broker.handle({ operation: 'list' }))).not.toMatch(/secret|inference\.example|Authorization/);

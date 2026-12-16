@@ -51,10 +51,12 @@ export class InferenceConnections {
       const record: InferenceRecord = { id: this.newId(), revision: this.newId(), name: request.name, model: request.model, url: CHATGPT_INFERENCE_URL, headers: [], hostedGrants: [], chatgpt: {} };
       await this.store.put(record); return publicRecord(record);
     }
-    if (request.operation === 'add') {
+    if (request.operation === 'add' || request.operation === 'update') {
       if (!await this.hasHostAccess(inferenceURL(request.url).origin)) throw new ConnectionError('Grant browser access to the inference endpoint first.');
-      const { operation: _, ...config } = request;
-      const record: InferenceRecord = { ...config, id: this.newId(), revision: this.newId(), hostedGrants: [] };
+      const existing = request.operation === 'update' ? await this.store.get(request.id) : undefined;
+      if (request.operation === 'update' && (!existing || existing.chatgpt)) throw new ConnectionError('Editable inference connection no longer exists.');
+      const config = { name: request.name, url: request.url, model: request.model, headers: request.headers };
+      const record: InferenceRecord = { ...config, id: existing?.id ?? this.newId(), revision: this.newId(), hostedGrants: existing?.hostedGrants ?? [] };
       await this.store.put(record); return publicRecord(record);
     }
     const record = await this.store.get(request.id);
@@ -80,9 +82,13 @@ export class InferenceConnections {
     record.revision = this.newId();
     await this.store.put(record); return publicRecord(record);
   }
-  async handleHosted(documentURL: string, input: unknown, current: () => boolean = () => true) {
-    const source = loadedDocument(documentURL), request = inferenceHostedSchema.parse(input), epoch = this.epoch;
-    const approved = (await this.store.all()).filter(record => record.hostedGrants.some(grant => matchesGrant(grant, source)));
+  /** In-process native authority, not routed from hosted messages. */
+  handleNative(input: unknown, current: () => boolean) { return this.execute(undefined, input, current); }
+  handleHosted(documentURL: string, input: unknown, current: () => boolean = () => true) { return this.execute(loadedDocument(documentURL), input, current); }
+  private async execute(document: URL | undefined, input: unknown, current: () => boolean) {
+    const source = document ?? { href: 'native:foreground-chat', origin: '' }, request = inferenceHostedSchema.parse(input), epoch = this.epoch;
+    const pageAccess = () => document ? this.hasHostAccess(document.origin) : Promise.resolve(true);
+    const approved = (await this.store.all()).filter(record => !document || record.hostedGrants.some(grant => matchesGrant(grant, document)));
     if (!current()) throw new ConnectionError('Inference document changed.');
     if (request.operation === 'inferenceConnections') return approved.map(publicRecord);
     const record = approved.find(record => record.id === request.id);
@@ -99,7 +105,7 @@ export class InferenceConnections {
       return null;
     }
     const url = inferenceURL(record.chatgpt ? CHATGPT_INFERENCE_URL : record.url);
-    if (!await this.hasHostAccess(url.origin) || !await this.hasHostAccess(source.origin) || !current() || epoch !== this.epoch) throw new ConnectionError('Inference endpoint or page access changed.');
+    if (!await this.hasHostAccess(url.origin) || !await pageAccess() || !current() || epoch !== this.epoch) throw new ConnectionError('Inference endpoint or page access changed.');
     if (this.cancelled.has(key)) throw new ConnectionError('Inference cancelled.');
     if (request.operation === 'inferenceRead') {
       const stream = this.streams.get(request.requestId), job = this.active.get(request.requestId);
@@ -114,7 +120,7 @@ export class InferenceConnections {
           if (stream.bytes > 2 * 1024 * 1024) throw new ConnectionError('Inference response exceeds 2 MiB.');
           stream.remainder = stream.decoder.decode(part.value, { stream: !done });
         }
-        if (!await this.hasHostAccess(url.origin) || !await this.hasHostAccess(source.origin) || !current() || job.controller.signal.aborted || epoch !== this.epoch) throw new ConnectionError('Inference cancelled or access changed.');
+        if (!await this.hasHostAccess(url.origin) || !await pageAccess() || !current() || job.controller.signal.aborted || epoch !== this.epoch) throw new ConnectionError('Inference cancelled or access changed.');
         // Pull-based reads keep only one provider chunk in memory. Bound each
         // JSON reply too, including native bridge transfers and UTF-16 pairs.
         let end = Math.min(stream.remainder.length, 16384);
@@ -149,7 +155,7 @@ export class InferenceConnections {
           if (!latest?.chatgpt || latest.revision !== request.revision || epoch !== this.epoch || controller.signal.aborted || !current()) throw new ConnectionError('ChatGPT access changed. Reconnect explicitly.');
           return this.chatgpt.credentials(latest);
         });
-        if (epoch !== this.epoch || controller.signal.aborted || !current() || !await this.hasHostAccess(source.origin) || !await this.hasHostAccess(url.origin)) throw new ConnectionError('Inference cancelled or access changed.');
+        if (epoch !== this.epoch || controller.signal.aborted || !current() || !await pageAccess() || !await this.hasHostAccess(url.origin)) throw new ConnectionError('Inference cancelled or access changed.');
         headers.set('Authorization', `Bearer ${credentials.access}`); headers.set('ChatGPT-Account-Id', credentials.accountId);
         secrets = [credentials.access, credentials.refresh];
         headers.set('OpenAI-Beta', 'responses=experimental'); headers.set('originator', 'pi'); headers.set('Accept', 'text/event-stream');
@@ -165,7 +171,7 @@ export class InferenceConnections {
       const signal = this.combine([controller.signal, this.timeout(90000)]);
       response = await this.fetcher(url.href, { method: 'POST', headers, body: JSON.stringify(payload), credentials: 'omit', redirect: 'error', cache: 'no-store', signal });
       if (request.operation === 'inferenceOpen') {
-        if (!await this.hasHostAccess(url.origin) || !await this.hasHostAccess(source.origin) || !current() || signal.aborted || epoch !== this.epoch) throw new ConnectionError('Inference cancelled or access changed.');
+        if (!await this.hasHostAccess(url.origin) || !await pageAccess() || !current() || signal.aborted || epoch !== this.epoch) throw new ConnectionError('Inference cancelled or access changed.');
         // Error bodies may reflect credentials. Preserve HTTP semantics without
         // forwarding provider diagnostics or arbitrary response headers.
         const status = response.status;
@@ -194,7 +200,7 @@ export class InferenceConnections {
       }
       if (!response.ok) { await response.body?.cancel(); throw new ConnectionError(`Inference returned HTTP ${response.status}. Check the endpoint and configured headers.`); }
       const result = await boundedJSON(response, 2 * 1024 * 1024);
-      if (!await this.hasHostAccess(url.origin) || !await this.hasHostAccess(source.origin) || !current() || controller.signal.aborted || epoch !== this.epoch) throw new ConnectionError('Inference cancelled or access changed.');
+      if (!await this.hasHostAccess(url.origin) || !await pageAccess() || !current() || controller.signal.aborted || epoch !== this.epoch) throw new ConnectionError('Inference cancelled or access changed.');
       return result;
     } catch (error) {
       await response?.body?.cancel().catch(() => {});

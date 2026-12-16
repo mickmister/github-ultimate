@@ -8,13 +8,13 @@ function report(text: string) {
 }
 function validateConfig(value: unknown) {
   const config = value as Record<string, any>;
-  if (!config || config.slug !== 'alohak' || config.name !== 'Alohak' || config.scheme !== 'alohak'
+  if (!config || config.slug !== 'alohak' || config.name !== 'Alohak v3' || config.scheme !== 'alohak-v3'
     || config.owner !== process.env.EXPO_OWNER || config.extra?.eas?.projectId !== process.env.EXPO_PROJECT_ID
     || config.updates?.url !== `https://u.expo.dev/${process.env.EXPO_PROJECT_ID}`
     || config.runtimeVersion?.policy !== 'fingerprint'
     || (config.ios?.runtimeVersion && config.ios.runtimeVersion.policy !== 'fingerprint')
     || (config.android?.runtimeVersion && config.android.runtimeVersion.policy !== 'fingerprint')
-    || config.ios?.bundleIdentifier !== 'dev.alohak.mobile' || config.android?.package !== 'dev.alohak.mobile') {
+    || config.ios?.bundleIdentifier !== 'dev.alohak.mobile.v3' || config.android?.package !== 'dev.alohak.mobile.v3') {
     throw new ReleaseError('Expo identity or fingerprint policy mismatch; refusing publication.');
   }
 }
@@ -31,7 +31,7 @@ try {
     const branch = previewDestination('ui');
     if (!fresh(sha)) { report(`Source: ${sha} · preview · skipped-stale (no publish)`); }
     else {
-      report(`## UI EAS Update\nSource: ${sha}\nChannel: preview · EAS branch: ${branch} · Environment: preview · Platforms: ios, android`);
+      report(`## UI EAS Update\nSource: ${sha}\nChannel: v3-preview · EAS branch: ${branch} · Environment: preview · Platforms: ios, android`);
       const updates = eas(['update', '--platform', 'all', '--branch', branch, '--environment', 'preview',
         '--message', `ui ${sha}`, '--non-interactive', '--json']);
       if (!Array.isArray(updates) || updates.length !== 2) throw new ReleaseError('Publication response incomplete; check Expo dashboard before retrying.');
@@ -45,9 +45,9 @@ try {
         platforms.add(update.platform);
         report(`- ${update.platform}: published group ${update.group} · runtime ${update.runtimeVersion}`);
         // Server-side filtering avoids guessing native changes or scanning a truncated build history.
-        const builds = eas(['build:list', '--platform', update.platform, '--channel', 'preview',
+        const builds = eas(['build:list', '--platform', update.platform, '--channel', 'v3-preview',
           '--runtime-version', update.runtimeVersion, '--status', 'finished', '--distribution', 'internal',
-          '--app-identifier', 'dev.alohak.mobile', '--limit', '1', '--non-interactive', '--json']);
+          '--app-identifier', 'dev.alohak.mobile.v3', '--limit', '1', '--non-interactive', '--json']);
         if (!Array.isArray(builds)) throw new ReleaseError('Compatibility query invalid; delivery unknown.');
         if (builds.length === 0) {
           report(`  needs-new-binary: no finished matching preview binary found for ${update.platform}. No nonmatching installed binary receives this runtime. Explicitly request a new binary; no build was started.`);

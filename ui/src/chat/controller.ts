@@ -53,12 +53,19 @@ export class ConversationController {
   private allCatalog: SavedChat[] = [];
   private catalogReady = false;
   private catalogRequest = 0;
+  private connectionRequest = 0;
+  private suspended = false;
+  private lifecycle = 0;
+  suspend() { this.suspended = true; this.lifecycle++; this.connectionRequest++; this.catalogRequest++; for (const entry of this.entries.values()) entry.handle?.stop(); this.flush(); }
+  resume() { this.suspended = false; }
+
   entries = new Map<string, Entry>();
   selected?: string;
   scope = '';
   status = 'Connecting to credential host…';
   error?: string;
   cacheError?: string;
+  cacheFailed(error: Error) { this.cacheError = error.message; this.emit(); }
   private generation = 0;
   private listeners = new Set<() => void>();
   private navListeners = new Set<() => void>();
@@ -82,25 +89,32 @@ export class ConversationController {
     try { const result = await this.runtime?.previews?.(search); if (generation === this.generation) { this.workspaces = result?.workspaces || []; this.emit(); } }
     catch (error) { if (generation === this.generation) { this.error = `Workspace discovery: ${errorText(error)}. Enter an authorized repository/workspace explicitly.`; this.emit(); } }
   }
+  private matchesWorkspace(workspace?: Workspace) { return sameWorkspace(workspace, this.workspace) || !!this.runtime?.workspaceFreeChat && !workspace && !this.workspace; }
+  private acceptsWorkspace(workspace?: Workspace) { return validWorkspace(workspace) || !!this.runtime?.workspaceFreeChat && workspace === undefined; }
   async start(runtime: Runtime, initialWorkspace?: Workspace) {
     this.runtime = runtime;
     try {
-      await this.refreshConnections();
-      let saved: { inference: Inference; storage: Storage; workspace: Workspace } | undefined;
+      const request = this.connectionRequest;
+      const refreshed = await this.refreshConnections();
+      if (!refreshed || this.suspended || this.connectionRequest !== request + 1) return;
+      let saved: { inference: Inference; storage: Storage; workspace?: Workspace } | undefined;
       try { saved = JSON.parse(this.persistence.getItem(SELECTION_KEY) || 'null'); } catch { /* setup required */ }
       const inference = this.connections.inference.find(c => saved && same(c, saved.inference));
       const storage = this.connections.storage.find(c => saved && same(c, saved.storage));
       const workspace = initialWorkspace || saved?.workspace;
-      if (inference && storage && validWorkspace(workspace)) await this.selectConnections(inference, storage, workspace);
+      if (inference && storage && this.acceptsWorkspace(workspace)) await this.selectConnections(inference, storage, workspace);
       else { this.persistence.removeItem(CACHE_KEY); this.status = 'Select inference, writable storage and an authorized repository/workspace.'; this.emit(true); }
     } catch (error) { this.fail(error); }
   }
-  fail(error: unknown) { this.flush(); this.reset(); this.storage = undefined; this.inference = undefined; this.error = errorText(error); this.status = 'Runtime unavailable — no simulated responses.'; this.emit(true); }
+  fail(error: unknown) { if ((error as { lifecycleUnavailable?: boolean })?.lifecycleUnavailable) return; this.flush(); this.reset(); this.storage = undefined; this.inference = undefined; this.error = errorText(error); this.status = 'Runtime unavailable — no simulated responses.'; this.emit(true); }
   async refreshConnections() {
     if (!this.runtime) return;
-    const generation = this.generation;
-    const connections = await this.runtime.connections();
-    if (generation !== this.generation) return;
+    if (this.suspended) return;
+    const generation = this.generation, request = ++this.connectionRequest;
+    let connections;
+    try { connections = await this.runtime.connections(); }
+    catch (error) { if (this.suspended || request !== this.connectionRequest || (error as { lifecycleUnavailable?: boolean })?.lifecycleUnavailable) return; throw error; }
+    if (this.suspended || generation !== this.generation || request !== this.connectionRequest) return;
     this.connections = connections;
     if (this.storage && (!connections.storage.some(c => same(c, this.storage)) || !connections.inference.some(c => same(c, this.inference)))) {
       this.reset(); this.storage = undefined; this.inference = undefined;
@@ -108,6 +122,7 @@ export class ConversationController {
       this.status = 'Connection revoked or revised. Select connections again.';
     }
     this.emit(true);
+    return true;
   }
   private reset() {
     this.generation++; this.catalogRequest++;
@@ -118,16 +133,16 @@ export class ConversationController {
     this.entries.clear(); this.catalog = []; this.allCatalog = []; this.catalogReady = false; this.selected = undefined; this.scope = ''; this.error = undefined;
   }
   async selectConnections(inference: Inference, storage: Storage, workspace?: Workspace) {
-    if (!this.runtime || !validWorkspace(workspace) || !storage.allowRead || !storage.allowUpload || !this.connections.inference.some(c => same(c, inference)) || !this.connections.storage.some(c => same(c, storage))) { this.error = 'Select valid connections and repository/workspace.'; this.emit(); return; }
+    if (!this.runtime || !this.acceptsWorkspace(workspace) || !storage.allowRead || !storage.allowUpload || !this.connections.inference.some(c => same(c, inference)) || !this.connections.storage.some(c => same(c, storage))) { this.error = 'Select valid connections and repository/workspace.'; this.emit(); return; }
     this.flush(); this.reset();
-    this.inference = inference; this.storage = storage; this.workspace = { ...workspace, repository: workspace.repository.toLowerCase() };
-    this.setWorkspace(this.workspace);
+    this.inference = inference; this.storage = storage; this.workspace = workspace ? { ...workspace, repository: workspace.repository.toLowerCase() } : undefined;
+    if (this.workspace) this.setWorkspace(this.workspace);
     this.scope = JSON.stringify([storage.id, storage.revision, this.runtime.storageId(storage), inference.id, inference.revision, this.workspace]);
     try { this.persistence.setItem(SELECTION_KEY, JSON.stringify({ inference: { id: inference.id, revision: inference.revision }, storage: { id: storage.id, revision: storage.revision }, workspace: this.workspace })); } catch (error) { this.cacheError = errorText(error); }
     const cached = decodeCache(this.persistence.getItem(CACHE_KEY), this.scope);
     if (cached) {
-      this.catalog = cached.catalog.filter(c => sameWorkspace(c.workspace, this.workspace));
-      for (const window of cached.windows) if (sameWorkspace(window.chat.workspace, this.workspace)) this.entries.set(window.chat.sessionId, this.entry(window.chat, window));
+      this.catalog = cached.catalog.filter(c => this.matchesWorkspace(c.workspace));
+      for (const window of cached.windows) if (this.matchesWorkspace(window.chat.workspace)) this.entries.set(window.chat.sessionId, this.entry(window.chat, window));
       this.selected = cached.selected;
     }
     this.status = 'Revalidating recent chats…'; this.emit(true);
@@ -152,13 +167,13 @@ export class ConversationController {
     entry.error = validation === 'missing' ? 'Chat is missing, inaccessible or assigned to another workspace. Revalidate before continuing.' : 'Catalog validation unavailable. Revalidate before continuing.';
   }
   async refreshCatalog() {
-    if (!this.runtime || !this.storage) return;
+    if (this.suspended || !this.runtime || !this.storage) return;
     const generation = this.generation, request = ++this.catalogRequest;
     try {
       const { chats } = await this.runtime.list(this.storage);
       if (generation !== this.generation || request !== this.catalogRequest) return;
       this.catalogReady = true;
-      this.allCatalog = chats.filter(c => sameWorkspace(c.workspace, this.workspace)).map(c => ({ ...c, label: short(c.label, 200) }));
+      this.allCatalog = chats.filter(c => this.matchesWorkspace(c.workspace)).map(c => ({ ...c, label: short(c.label, 200) }));
       this.catalog = this.allCatalog.slice(0, Math.max(LIMITS.chats, this.catalog.length));
       this.status = this.allCatalog.length > this.catalog.length ? `Showing ${this.catalog.length} recent chats; Load older chats for more.` : 'Recent chats up to date';
       this.error = undefined;
@@ -179,7 +194,7 @@ export class ConversationController {
   loadOlderChats() { this.catalog = this.allCatalog.slice(0, this.catalog.length + LIMITS.chats); this.emit(true); }
   hasOlderChats() { return this.catalog.length < this.allCatalog.length; }
   async open(chat: SavedChat, select = true) {
-    if (!this.runtime || !this.inference || !this.storage || !sameWorkspace(chat.workspace, this.workspace)) return;
+    if (!this.runtime || !this.inference || !this.storage || !this.matchesWorkspace(chat.workspace)) return;
     if (select) this.selected = chat.sessionId;
     let entry = this.entries.get(chat.sessionId);
     if (!entry) { entry = this.entry(chat); this.entries.set(chat.sessionId, entry); }
@@ -190,10 +205,10 @@ export class ConversationController {
     if (entry.handle && !entry.stale || entry.restoring) return;
     entry.unsubscribe?.(); entry.handle = undefined;
     entry.restoring = true; entry.error = undefined; this.emit();
-    const generation = this.generation;
+    const generation = this.generation, lifecycle = this.lifecycle;
     try {
       const handle = await this.runtime.restore(this.inference, this.storage, chat.sessionId, chat.reference);
-      if (generation !== this.generation) { handle.stop(); return; }
+      if (generation !== this.generation || this.suspended || lifecycle !== this.lifecycle) { entry.restoring = false; handle.stop(); return; }
       entry.restoring = false;
       if ((entry as Entry).validation === 'missing') { handle.stop(); this.invalidate(entry, 'missing'); this.emit(); return; }
       const latest = this.allCatalog.find(c => c.sessionId === chat.sessionId);
@@ -202,7 +217,7 @@ export class ConversationController {
     } catch (error) { if (generation === this.generation) { entry.error = `Restore failed: ${errorText(error)} Use Change connections / workspace to select the saved model if required.`; entry.restoring = false; this.emit(); } }
   }
   create() {
-    if (!this.runtime || !this.inference || !this.storage || !this.workspace) return;
+    if (!this.runtime || !this.inference || !this.storage || !this.acceptsWorkspace(this.workspace)) return;
     try {
       const handle = this.runtime.create(this.inference, this.storage, this.workspace);
       const snapshot = handle.snapshot();
@@ -244,7 +259,7 @@ export class ConversationController {
     }
   }
   setDraft(text: string) { const entry = this.current(); if (entry) { entry.draft = text; entry.draftRevision++; this.schedule(); this.emit(); } }
-  canSend(entry = this.current()) { if (entry?.validation === 'local' && !this.genuinelyLocal(entry)) entry.read?.(); return !!entry?.handle && !entry.stale && !entry.pending && !entry.restoring && !entry.handle.snapshot().busy && entry.handle.snapshot().phase === 'idle'; }
+  canSend(entry = this.current()) { if (entry?.validation === 'local' && !this.genuinelyLocal(entry)) entry.read?.(); return !this.suspended && !!entry?.handle && !entry.stale && !entry.pending && !entry.restoring && !entry.handle.snapshot().busy && entry.handle.snapshot().phase === 'idle'; }
   send(): boolean {
     const entry = this.current();
     if (!entry || !this.canSend(entry) || !entry.draft.trim()) return false;

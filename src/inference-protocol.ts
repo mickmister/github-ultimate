@@ -18,6 +18,7 @@ const grant = { origin: z.string().max(300), subpath: z.string().max(1000) };
 export const inferenceSettingsSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('list') }).strict(),
   configuration.extend({ operation: z.literal('add') }).strict(),
+  configuration.extend({ operation: z.literal('update'), id }).strict(),
   z.object({ operation: z.literal('remove'), id }).strict(),
   z.object({ operation: z.enum(['grantOrigin', 'revokeOrigin']), id, ...grant }).strict(),
   z.object({ operation: z.literal('chatgptAdd'), name: configuration.shape.name, model: configuration.shape.model }).strict(),

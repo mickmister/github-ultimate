@@ -11,9 +11,10 @@ test('offline public Expo config resolves default and overridden identity', () =
     assert.equal(config.extra.eas.projectId, project);
     assert.equal(config.updates.url, `https://u.expo.dev/${project}`);
     if (overrides.EXPO_OWNER) assert.equal(config.owner, overrides.EXPO_OWNER);
-    assert.equal(config.ios.bundleIdentifier, 'dev.alohak.mobile');
-    assert.equal(config.android.package, 'dev.alohak.mobile');
-    assert.equal(config.slug, 'alohak'); assert.equal(config.scheme, 'alohak');
+    assert.equal(config.name, 'Alohak v3');
+    assert.equal(config.ios.bundleIdentifier, 'dev.alohak.mobile.v3');
+    assert.equal(config.android.package, 'dev.alohak.mobile.v3');
+    assert.equal(config.slug, 'alohak'); assert.equal(config.scheme, 'alohak-v3');
     assert.deepEqual(config.runtimeVersion, { policy: 'fingerprint' });
     assert.equal(config.web.output, 'single');
   }

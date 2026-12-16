@@ -41,7 +41,7 @@ export default function SettingsScreen() {
         label="Capabilities"
         href="/(settings)/capabilities"
       />
-      <SettingsRow icon={LayoutGrid} label="Connectors" />
+      <SettingsRow icon={LayoutGrid} label="Connection profiles" href="/(settings)/connections" />
       <SettingsRow icon={Users} label="Permissions" />
 
       <SectionDivider />

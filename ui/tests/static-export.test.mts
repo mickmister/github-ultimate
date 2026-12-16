@@ -35,7 +35,7 @@ test('dynamic routes and unsafe names fail explicitly, including dynamic layout 
   assert.throws(() => discoverRoutes(['./index.tsx', './(' + Array(2002).fill('x').join(',') + ')/x.tsx']), /expansion/);
 });
 test('repository inventory is discovered without loading TSX', async () => {
-  assert.deepEqual(discoverRoutes(await routeFiles(fileURLToPath(new URL('../src/app', import.meta.url)))), ['/', '/attachments', '/capabilities', '/chats', '/model-picker', '/settings']);
+  assert.deepEqual(discoverRoutes(await routeFiles(fileURLToPath(new URL('../src/app', import.meta.url)))), ['/', '/attachments', '/capabilities', '/chats', '/connections', '/model-picker', '/settings']);
 });
 test('shells are identical/idempotent; unsafe, reserved and asset collisions fail before writes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'shell-test-'));

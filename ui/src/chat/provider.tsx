@@ -1,15 +1,14 @@
 import { createContext, use, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ConversationController } from './controller';
 import { initialWorkspace, selectWorkspace, loadRuntime, onBackground, persistence } from './platform';
+import { mountConversation } from './provider-lifecycle';
 const Context = createContext<ConversationController | null>(null);
 export function ConversationProvider({ children }: { children: ReactNode }) {
   const [controller] = useState(() => new ConversationController(persistence, selectWorkspace));
   useEffect(() => {
-    let active = true;
-    void loadRuntime().then(runtime => { if (active) void controller.start(runtime, initialWorkspace()); }).catch(error => { if (active) controller.fail(error); });
-    const removeBackground = onBackground(() => controller.flush());
-    const interval = setInterval(() => { void controller.refreshConnections().catch(error => controller.fail(error)); }, 15000);
-    return () => { active = false; removeBackground(); clearInterval(interval); controller.dispose(); };
+    const removeErrors = persistence.subscribeErrors?.(error => controller.cacheFailed(error));
+    const unmount = mountConversation(controller, { loadRuntime, initialWorkspace, onBackground });
+    return () => { removeErrors?.(); unmount(); };
   }, [controller]);
   return <Context value={controller}>{children}</Context>;
 }

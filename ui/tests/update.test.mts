@@ -48,13 +48,13 @@ if (tool === 'git') {
   const branch = {id, name: process.env.ROUTE === 'wrong' ? 'wrong' : 'approved-preview'};
   const mapping = {version: 0, data: [{branchId: id, branchMappingLogic: process.env.ROUTE === 'rollout' ? {percent: 50} : 'true'}]};
   if (process.env.ROUTE === 'multi') mapping.data.push({branchId: 'other', branchMappingLogic: 'true'});
-  const channel = {id, name: 'preview', isPaused: false, branchMapping: JSON.stringify(mapping), updateBranches: [branch]};
+  const channel = {id, name: args[1] === 'ui' ? 'v3-preview' : 'preview', isPaused: false, branchMapping: JSON.stringify(mapping), updateBranches: [branch]};
   if (cmd === 'channel:view') out({currentPage: channel});
   else if (cmd === 'channel:list') out({currentPage: args[args.indexOf('--offset')+1] !== '0' ? (process.env.ROUTE === 'later-shared' && args[args.indexOf('--offset')+1] === '25' ? [{...channel, name:'production'}] : []) : [channel, ...(process.env.ROUTE === 'shared' || process.env.ROUTE === 'production' ? [{...channel, name: process.env.ROUTE === 'shared' ? 'other' : 'production'}] : [])]});
-  else if (cmd === 'env:exec') out({ name: 'Alohak', slug: 'alohak', scheme: 'alohak', owner: 'example',
+  else if (cmd === 'env:exec') out({ name: args[1] === 'ui' ? 'Alohak v3' : 'Alohak', slug: 'alohak', scheme: args[1] === 'ui' ? 'alohak-v3' : 'alohak', owner: 'example',
     extra: { eas: { projectId: process.env.IDENTITY === 'bad' ? 'wrong' : process.env.EXPO_PROJECT_ID } },
     updates: { url: 'https://u.expo.dev/' + process.env.EXPO_PROJECT_ID },
-    runtimeVersion: {policy: process.env.POLICY || 'fingerprint'}, ios: { bundleIdentifier: 'dev.alohak.mobile' }, android: { package: 'dev.alohak.mobile' } });
+    runtimeVersion: {policy: process.env.POLICY || 'fingerprint'}, ios: { bundleIdentifier: args[1] === 'ui' ? 'dev.alohak.mobile.v3' : 'dev.alohak.mobile' }, android: { package: args[1] === 'ui' ? 'dev.alohak.mobile.v3' : 'dev.alohak.mobile' } });
   else if (cmd === 'update') {
     if (process.env.MALFORMED) console.log('TOKEN invalid json');
     else out(['ios','android'].map(platform => ({ platform, runtimeVersion: runtime, group: id, branch: 'approved-preview',
@@ -82,6 +82,7 @@ r=call([]); console.log(r.stdout); console.error(r.stderr); process.exit(r.statu
         GITHUB_STEP_SUMMARY: join(dir, 'summary'), GITHUB_ENV: join(dir, 'env'),
         EXPO_PROJECT_ID: 'c198f19d-590b-4362-85f8-9e48c34db45a', EXPO_OWNER: 'example', EXPO_TOKEN: 'TOKEN',
         ...options,
+        EAS_V3_PREVIEW_BRANCH: options.EAS_PREVIEW_BRANCH !== undefined ? options.EAS_PREVIEW_BRANCH : 'approved-preview',
       },
     });
     let calls: {tool: string; args: string[]}[] = [];
@@ -107,9 +108,9 @@ test('publishes exact UI/preview/all command and reports runtime with matching b
   assert.match(result.output, /device delivery is not verified/);
   for (const platform of ['ios', 'android']) {
     assert.ok(result.calls.some(call => JSON.stringify(call.args) === JSON.stringify([
-      '--dir', 'ui', 'exec', 'eas', 'build:list', '--platform', platform, '--channel', 'preview',
+      '--dir', 'ui', 'exec', 'eas', 'build:list', '--platform', platform, '--channel', 'v3-preview',
       '--runtime-version', runtime, '--status', 'finished', '--distribution', 'internal',
-      '--app-identifier', 'dev.alohak.mobile', '--limit', '1', '--non-interactive', '--json',
+      '--app-identifier', 'dev.alohak.mobile.v3', '--limit', '1', '--non-interactive', '--json',
     ])));
   }
 });

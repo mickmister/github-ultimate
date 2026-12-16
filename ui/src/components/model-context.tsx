@@ -1,4 +1,5 @@
-import React, { createContext, use, useState } from "react";
+import React, { createContext, use } from "react";
+import { useConversations } from '../chat/provider';
 
 export type Model = {
   id: string;
@@ -17,13 +18,16 @@ const ModelContext = createContext<ModelContextValue | null>(null);
 
 export function ModelProvider({
   children,
-  models,
+  models: _models,
 }: {
   children: React.ReactNode;
   models: readonly Model[];
 }) {
-  const [extendedThinking, setExtendedThinking] = useState(true);
-  const selectedModel = "sonnet-4.6";
+  const controller = useConversations();
+  const models = controller.connections.inference.map(connection => ({ id: connection.model, label: connection.model, subtitle: connection.name }));
+  const selectedModel = controller.inference?.model || '';
+  const extendedThinking = false;
+  const setExtendedThinking = (_value: boolean) => {};
 
   return (
     <ModelContext

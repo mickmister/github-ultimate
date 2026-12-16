@@ -46,7 +46,7 @@ try {
   } finally { await real.close(); }
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     for (const colorScheme of ['dark', 'light']) {
-    const context = await browser.newContext({ viewport, colorScheme });
+    const context = await browser.newContext({ viewport, colorScheme, ...(process.env.SMOKE_VIDEO_DIR && viewport.width === 390 && colorScheme === 'dark' ? { recordVideo: { dir: process.env.SMOKE_VIDEO_DIR, size: viewport } } : {}) });
     await context.route('**/extension-runtime.js', route => route.fulfill({ contentType: 'text/javascript', body: controlledRuntime }));
     const page = await context.newPage(); const errors = [];
     page.on('pageerror', error => errors.push(error.stack || error.message));
@@ -111,6 +111,31 @@ try {
     await input.fill('first'); await input.press('Shift+Enter'); await input.press('x'); assert.equal(await input.inputValue(), 'first\nx');
     await input.fill('IME draft'); await input.evaluate(el => { el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles:true })); el.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', isComposing:true, bubbles:true, cancelable:true })); el.dispatchEvent(new CompositionEvent('compositionend', { bubbles:true })); el.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', keyCode:229, bubbles:true, cancelable:true })); }); assert.equal(await input.inputValue(), 'IME draft'); assert.equal(await input.evaluate(el => el === document.activeElement), true);
     await assertContrast(page, `${colorScheme} ${viewport.width} composer draft`);
+    // Deterministic DOM lifecycle events, not timing-dependent headless tab focus.
+    // The exported app's real web adapter/provider/controller receives these;
+    // only credential/chat transport is controlled, as in the rest of this flow.
+    for (const lifecycle of ['visibility', 'bfcache']) {
+      await page.evaluate(kind => {
+        if (kind === 'visibility') {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+          document.dispatchEvent(new Event('visibilitychange'));
+        } else window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      }, lifecycle);
+      await input.fill(`Retained ${lifecycle} draft`);
+      await input.press('Enter');
+      assert.equal(await input.inputValue(), `Retained ${lifecycle} draft`, 'Background submission rejected');
+      assert.equal(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('controlled-chat-history'))).flatMap(chat => chat.messages).length), 0);
+      await page.evaluate(kind => {
+        if (kind === 'visibility') {
+          delete document.visibilityState;
+          document.dispatchEvent(new Event('visibilitychange'));
+        } else window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      }, lifecycle);
+      await page.waitForFunction(() => document.querySelector('[aria-label="Send message"]')?.getAttribute('aria-disabled') !== 'true');
+      assert.equal(await input.inputValue(), `Retained ${lifecycle} draft`);
+      assert.equal(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('controlled-chat-history'))).flatMap(chat => chat.messages).length), 0, 'No implicit submission');
+    }
+    console.log(`Web visibility + bfcache lifecycle resumed sending: ${colorScheme} ${viewport.width}px (controlled transport)`);
     await input.fill('Message A'); await input.evaluate(el => { for (let n=0;n<2;n++) el.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true})); });
     await page.getByText('Message A', { exact:true }).waitFor(); assert.equal(await page.getByText('Message A', {exact:true}).count(), 1); assert.equal(await input.inputValue(), ''); assert.equal(await input.evaluate(el => el === document.activeElement), false); assert.equal(await send.isDisabled(), true);
     await input.fill('A next draft'); await input.press('Enter'); assert.equal(await input.inputValue(), 'A next draft');
@@ -119,6 +144,7 @@ try {
     await input.fill('Message B'); await send.click();
     await page.getByText('Controlled response: Message B', {exact:true}).waitFor();
     await assertContrast(page, `${colorScheme} ${viewport.width} new assistant Markdown`);
+    if (process.env.CONTRAST_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.CONTRAST_SCREENSHOT_DIR}/browser-controlled-response-${colorScheme}-${viewport.width}.png`, fullPage: true });
     assert.equal(await page.getByText('Controlled response: Message A', {exact:true}).count(), 0);
     await sidebar(); await page.getByRole('button', {name:'Open chat Chat 1',exact:true}).click();
     await page.getByText('Controlled response: Message A', {exact:true}).waitFor(); assert.equal(await input.inputValue(), 'A next draft');
@@ -139,6 +165,7 @@ try {
     await page.getByText('Controlled response: Message B', {exact:true}).waitFor();
     assert.equal(await page.getByText('Controlled response: Message A', {exact:true}).count(), 0);
     const beforeSwitch = await assertContrast(page, `${colorScheme} ${viewport.width} restored Markdown`);
+    if (process.env.CONTRAST_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.CONTRAST_SCREENSHOT_DIR}/browser-controlled-reload-${colorScheme}-${viewport.width}.png`, fullPage: true });
     const switchedScheme = colorScheme === 'dark' ? 'light' : 'dark';
     await page.emulateMedia({ colorScheme: switchedScheme });
     await page.waitForFunction(scheme => document.documentElement.classList.contains(scheme), switchedScheme);

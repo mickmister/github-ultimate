@@ -7,7 +7,6 @@ import {
   Section,
   Image as SUIImage,
   Text as SUIText,
-  Toggle,
   VStack,
 } from "@expo/ui/swift-ui";
 import {
@@ -20,7 +19,7 @@ import { useColorScheme } from "react-native";
 import { useDrawer } from "./drawer-content";
 
 function HeaderTitleMenu() {
-  const { models, selectedModel, extendedThinking, setExtendedThinking } =
+  const { models, selectedModel, extendedThinking } =
     useModel();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
@@ -76,10 +75,7 @@ function HeaderTitleMenu() {
             onPress={() => {}}
           />
         </Section>
-        <Toggle isOn={extendedThinking} onIsOnChange={setExtendedThinking}>
-          <SUIText>Extended thinking</SUIText>
-          <SUIText>Think longer for complex tasks</SUIText>
-        </Toggle>
+        <SUIText>Thinking level is managed by the runtime.</SUIText>
       </Menu>
     </Host>
   );

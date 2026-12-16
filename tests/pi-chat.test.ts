@@ -87,6 +87,39 @@ test('v3 controller admits real workspace turns, stops/continues, restores pendi
   other.dispose();
 });
 
+test('native-capable controller creates, sends, reads and restores workspace-free canonical chat with foreground-only requests', async () => {
+  const f = fixture(), store = new ChatStorage(f.bridge, f.storage);
+  const data = new Map<string, string>();
+  const persistence = { getItem: (key: string) => data.get(key) || null, setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } };
+  const options = { foregroundOnly: true };
+  const runtime = {
+    protocolVersion: 2 as const, workspaceFreeChat: true, connections: async () => ({ inference: [f.inference], storage: [f.storage] }), storageId: () => chatStorageId(f.storage), list: () => store.list(),
+    create: () => new BrowserChat(store, f.inference, f.bridge, undefined, undefined, f.bridge, options),
+    restore: async (_i: unknown, _s: unknown, id: string, reference: string) => new BrowserChat(store, f.inference, f.bridge, { checkpoint: await store.read(id, reference), reference }, undefined, f.bridge, options),
+  };
+  const c = new ConversationController(persistence);
+  await c.start(runtime); await c.selectConnections(f.inference, f.storage); c.create();
+  expect(c.current()).toBeDefined(); expect(c.workspace).toBeUndefined();
+  c.setDraft('Standalone'); expect(c.send()).toBe(true);
+  await vi.waitFor(() => expect(c.current()?.snapshot).toMatchObject({ busy: false, dirty: false }));
+  await vi.waitFor(() => expect(c.current()?.validation).toBe('valid'));
+  const saved = c.current()!.chat;
+  expect((await store.list()).chats.find(c => c.sessionId === saved.sessionId)?.workspace).toBeUndefined();
+  expect((await store.read(saved.sessionId, saved.reference)).messages).toHaveLength(2);
+  const prompts = f.requests[0].messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+  expect(prompts).toContain('native foreground chat'); expect(prompts).not.toMatch(/Use codemode|discover and launch|Discover the selected workspace/);
+  expect((f.requests[0] as any).tools || []).toHaveLength(0);
+  c.setDraft('Retained standalone draft'); c.dispose();
+  const restored = new ConversationController(persistence); await restored.start(runtime);
+  await vi.waitFor(() => expect(restored.current()?.snapshot?.messages).toHaveLength(2));
+  expect(restored.current()?.draft).toBe('Retained standalone draft'); expect(restored.canSend()).toBe(true); expect(f.requests).toHaveLength(1);
+  // Workspace-bearing canonical records are never admitted to standalone scope.
+  const originalList = runtime.list; runtime.list = async () => ({ chats: [{ ...saved, sessionId: 'foreign', workspace: { repository: 'owner/repo', workspace: 'other' } }, ...(await originalList()).chats] });
+  await restored.refreshCatalog(); expect(restored.catalog.map(c => c.sessionId)).not.toContain('foreign'); restored.dispose();
+  const browser = new ConversationController(persistence); await browser.start({ ...runtime, workspaceFreeChat: false });
+  await browser.selectConnections(f.inference, f.storage); browser.create(); expect(browser.storage).toBeUndefined(); expect(browser.current()).toBeUndefined(); browser.dispose();
+});
+
 test('chat retains durable turn history and restores with new device-local connection IDs', async () => {
   const f = fixture(), store = new ChatStorage(f.bridge, f.storage), chat = new BrowserChat(store, f.inference, f.bridge);
   await chat.retrySave(); await chat.send('Hello'); await persisted(chat);

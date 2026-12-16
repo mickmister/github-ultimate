@@ -111,12 +111,19 @@ export class S3Connections {
       await this.store.put(record); if (request.operation === 'revokeOrigin') await this.cache?.clearConnection(`s3:${record.id}`).catch(() => {}); return publicConnection(record);
     }).finally(() => { if (request.operation !== 'list') this.cancelRanges(); });
   }
-  handleHosted(documentURL: string, input: unknown, current: () => boolean = () => true) {
-    const document = loadedDocument(documentURL), request = s3HostedSchema.parse(input);
+  /** Native foreground authority is an in-process entry, never a URL grant. */
+  handleNative(input: unknown, current: () => boolean) {
+    const request = s3HostedSchema.parse(input);
+    if (!['s3Connections', 's3List', 's3Read', 's3Checkpoint', 's3PiTelemetry'].includes(request.operation)) throw new ConnectionError('Unsupported native chat storage operation.');
+    return this.execute(undefined, request, current);
+  }
+  handleHosted(documentURL: string, input: unknown, current: () => boolean = () => true) { return this.execute(loadedDocument(documentURL), input, current); }
+  private execute(document: URL | undefined, input: unknown, current: () => boolean) {
+    const request = s3HostedSchema.parse(input);
     const epoch = this.epoch;
     return this.serialize(async () => {
       if (!current() || epoch !== this.epoch) throw new ConnectionError('S3 document or access changed.');
-      const approved = (await this.store.all()).filter(record => record.hostedGrants.some(grant => matchesGrant(grant, document)));
+      const approved = (await this.store.all()).filter(record => !document || record.hostedGrants.some(grant => matchesGrant(grant, document)));
       // Public protocol information; data operations still require their own
       // original-document grant. S3-only readers need no GitHub connection.
       if (request.operation === 's3Capabilities') return { protocolVersion: 1, capabilities: ['s3AllowMissing'] };

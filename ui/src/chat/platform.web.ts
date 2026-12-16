@@ -14,11 +14,7 @@ export function selectWorkspace(workspace: Workspace) {
   const url = new URL(location.href); url.searchParams.set('repository', workspace.repository); url.searchParams.set('workspace', workspace.workspace);
   history.replaceState(history.state, '', url);
 }
-export function onBackground(flush: () => void) {
-  const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
-  window.addEventListener('pagehide', flush); document.addEventListener('visibilitychange', hidden);
-  return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hidden); };
-}
+export { onBackground } from './web-lifecycle';
 let loading: Promise<Runtime> | undefined;
 export function loadRuntime(): Promise<Runtime> {
   return loading ??= new Promise((resolve, reject) => {

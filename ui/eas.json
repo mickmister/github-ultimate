@@ -11,10 +11,10 @@
       "autoIncrement": true,
       "credentialsSource": "remote"
     },
-    "development": {
+    "v3-development": {
       "extends": "base",
       "environment": "development",
-      "channel": "development",
+      "channel": "v3-development",
       "distribution": "internal",
       "developmentClient": true,
       "android": {
@@ -24,7 +24,7 @@
     "preview": {
       "extends": "base",
       "environment": "preview",
-      "channel": "preview",
+      "channel": "v3-preview",
       "distribution": "internal",
       "android": {
         "buildType": "apk"
@@ -33,7 +33,7 @@
     "production": {
       "extends": "base",
       "environment": "production",
-      "channel": "production",
+      "channel": "v3-production",
       "distribution": "store"
     }
   }

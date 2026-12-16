@@ -45,4 +45,5 @@ app-example
 
 # Local JS export verification
 dist-native/
+.generated/
 .env.*

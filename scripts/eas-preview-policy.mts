@@ -33,12 +33,13 @@ export function fresh(sha: string): boolean {
   return current;
 }
 export function previewDestination(target: 'ui' | 'mobile'): string {
-  const expected = process.env.EAS_PREVIEW_BRANCH ?? '';
+  const channelName = target === 'ui' ? 'v3-preview' : 'preview';
+  const expected = (target === 'ui' ? process.env.EAS_V3_PREVIEW_BRANCH : process.env.EAS_PREVIEW_BRANCH) ?? '';
   if (!/^[\w.-]{1,128}$/.test(expected) || /^(production|development)$/i.test(expected)) {
     throw new ReleaseError('Configure EAS_PREVIEW_BRANCH to the explicitly approved preview-only EAS branch.');
   }
   // eas-cli 27.7.2 channel:view returns {currentPage: {...channel, updateBranches}}.
-  const channel = eas(target, ['channel:view', 'preview', '--non-interactive', '--json']).currentPage;
+  const channel = eas(target, ['channel:view', channelName, '--non-interactive', '--json']).currentPage;
   const parseMapping = (value: unknown): { version: number; data: { branchId: string; branchMappingLogic: unknown }[] } => {
     try {
       const mapping = JSON.parse(String(value));
@@ -48,7 +49,7 @@ export function previewDestination(target: 'ui' | 'mobile'): string {
     } catch { throw new ReleaseError('Invalid channel routing; refusing publication.'); }
   };
   const mapping = parseMapping(channel?.branchMapping);
-  if (channel?.name !== 'preview' || channel.isPaused !== false || mapping.data.length !== 1
+  if (channel?.name !== channelName || channel.isPaused !== false || mapping.data.length !== 1
     || mapping.data[0].branchMappingLogic !== 'true' || !Array.isArray(channel.updateBranches)
     || channel.updateBranches.length !== 1 || channel.updateBranches[0].name !== expected
     || channel.updateBranches[0].id !== mapping.data[0].branchId) {
@@ -67,7 +68,7 @@ export function previewDestination(target: 'ui' | 'mobile'): string {
     }
     for (const other of page) {
       const routes = parseMapping(other.branchMapping);
-      if (other.name === 'preview') {
+      if (other.name === channelName) {
         if (other.id !== channel.id || other.branchMapping !== channel.branchMapping) {
           throw new ReleaseError('Preview routing changed during verification.');
         }
