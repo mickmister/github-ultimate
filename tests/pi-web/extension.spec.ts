@@ -92,8 +92,15 @@ test('packaged extension saves and restores real Pi chats through signed version
     expect(locator.searchParams.get('versionId')).toBe(remote.objects.get(key)!.version);
     await page.getByRole('button', { name: 'Close settings', exact: true }).click();
     await settings.getByRole('button', { name: `Revoke S3 grant https://agent.example${base}`, exact: true }).click();
+    await expect(settings.getByRole('button', { name: `Revoke S3 grant https://agent.example${base}`, exact: true })).toHaveCount(0);
     const before = remote.requests.length;
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Must not call inference'); await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'not approved' })).toBeVisible(); expect(remote.requests).toHaveLength(before);
+    const savedVersions = () => [...remote.objects].filter(([key]) => key.includes('/pi-sessions/')).map(([key, object]) => [key, object.version]);
+    const beforeVersions = savedVersions();
+    // Inference retains its independent grant. Revoking S3 blocks persistence,
+    // not the agent turn, and must leave the saved checkpoint versions untouched.
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Continue without storage access'); await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('log')).toContainText('Real Pi reply 3');
+    await expect(page.getByRole('alert').filter({ hasText: 'not approved' })).toBeVisible();
+    expect(remote.requests).toHaveLength(before + 1); expect(savedVersions()).toEqual(beforeVersions);
   } finally { await context?.close(); await rm(profile, { recursive: true, force: true }); await new Promise<void>(done => proxy.close(() => done())); }
 });
