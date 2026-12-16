@@ -2,6 +2,11 @@ name: Alohak UI EAS binary build
 on:
   workflow_dispatch:
     inputs:
+      operation:
+        description: Build or inspect the failed v3 source without submitting a build
+        type: choice
+        default: build
+        options: [build, inspect-failed-v3]
       platform:
         description: Platform to build
         type: choice
@@ -23,6 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    if: inputs.operation != 'inspect-failed-v3'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -52,3 +58,36 @@ jobs:
           status=0
           pnpm --dir ui exec eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --wait --json --freeze-credentials >"$eas_tmp/stdout" 2>"$eas_tmp/stderr" || status=$?
           eas_result "$status" build
+  inspect:
+    if: inputs.operation == 'inspect-failed-v3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 34e8a03736e27c6a0ea91692c9464ec1e49bb4a1
+          path: diagnostic-source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.0'
+      - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: diagnostic-source
+      - run: pnpm --dir ui install --frozen-lockfile --ignore-scripts
+        working-directory: diagnostic-source
+      - run: pnpm --dir ui run prepare:native
+        working-directory: diagnostic-source
+      - name: Read exact-source history, config and minimal signing metadata
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
+          EXPO_OWNER: ${{ secrets.EXPO_OWNER }}
+          EXPO_NO_TELEMETRY: '1'
+          CI: '1'
+        shell: bash
+        run: |
+          source scripts/eas-release.sh
+          eas_output
+          eas_public_config diagnostic-source/ui
+          node scripts/eas-diagnostics.mjs inspect diagnostic-source/ui
