@@ -68,4 +68,4 @@ export function originPattern(origin: string): string {
   return `${url.protocol}//${url.hostname}/*`;
 }
 
-export type HostedConnection = { id: string; name: string; appId: number; user?: { login: string; id: number }; installation?: { id: number; account: string } };
+export type HostedConnection = { id: string; name: string; authType?: 'pat'; appId?: number; user?: { login: string; id: number }; installation?: { id: number; account: string; kind?: 'pat-account' } };

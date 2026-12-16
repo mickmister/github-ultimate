@@ -28,13 +28,17 @@ export async function testMobileConnection(services: Services, target: Connectio
   if (target.kind === 'github') {
     const connection = target.connection;
     if (!await check('GitHub authorization', async () => {
+      if (connection.authType === 'pat') {
+        await services.github.settings({ operation: 'verifyPat', id: connection.id });
+        return `PAT account ${connection.user?.login ?? ''} verified without OAuth refresh.`;
+      }
       const installations = await services.github.settings({ operation: 'installations', id: connection.id }) as { id: number }[];
       return `${installations.length} installation(s) visible for this GitHub App.`;
     })) return checks;
     if (!connection.installation) { checks.push({ name: 'Repositories', status: 'FAIL', detail: 'No installation selected. Load installations and choose an account.' }); return checks; }
     await check('Repositories', async () => {
       const repositories = await services.github.settings({ operation: 'repositories', id: connection.id }) as unknown[];
-      return `${repositories.length} repository/repositories visible in the selected installation. Workspace discovery also requires the workspace storage repository to be accessible.`;
+      return `${repositories.length} repository/repositories visible through the selected ${connection.authType === 'pat' ? 'PAT' : 'installation'}. Workspace discovery also requires the workspace storage repository to be accessible.`;
     });
     if (allowed) await check('WebView GitHub discovery', async () => {
       const values = await services.github.hosted(source, { operation: 'connections' }, current) as { id: string }[];

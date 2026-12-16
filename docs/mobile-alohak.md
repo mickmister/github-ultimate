@@ -7,9 +7,9 @@ extension retains its existing protocol and behavior.
 
 The shell implements `alohak.discover`, `fixture.echo` and independently
 approved `kv.snapshot/set/remove/clear` page-data operations. Optional native
-GitHub App device flow, private reads and explicit review draft/submission operations
-reuse the extension's connection engine. GitHub App connections are always
-available; each connection still requires explicit sign-in and deployment grants.
+GitHub App device flow, personal access tokens (PATs), private reads and explicit
+review draft/submission operations reuse the extension's connection engine.
+Each connection requires authenticated credentials and separate deployment grants.
 No managed auth backend is required. Eventual store
 distribution is intended, with a personal device pilot first.
 
@@ -66,6 +66,51 @@ descendants, not all paths on the Pages origin. Configure a dedicated proof
 directory if approving the entire branch preview is too broad. Only trust
 scripts within the approved deployment. Same-origin path separation does not
 isolate hostile scripts/service workers from one another.
+
+## Native agent PAT connections
+
+A personal access token (PAT) authenticates as its GitHub account. Review responses
+use that account as the reviewer. PAT connections do not use OAuth sign-in or refresh.
+
+1. In GitHub, create a token for the agent account with access to the required repositories.
+2. For a fine-grained PAT, select the storage and source repositories under the correct resource owner.
+3. Set Contents read/write for review saves and Actions read/write for workflow delivery and progress.
+4. For the CI dashboard, also grant Checks read and Commit statuses read on the source repositories.
+5. In native GitHub connections, enter a connection name and the agent PAT.
+6. Tap **Add agent PAT connection**. Alohak authenticates the account with GitHub before it saves the token.
+7. Tap **List repositories**, then **Grant this deployment GitHub access** for the intended deployment.
+8. Reload the hosted page and select the new connection.
+
+The field masks the token and clears after a successful save. The token stays in
+Expo SecureStore. Public connection metadata and hosted page storage exclude it.
+Fine-grained and classic PAT formats are supported. GitHub enforces the token's
+permissions on each actual read, write and workflow dispatch. An account's write
+role does not prove that its token has Contents or Actions write permission.
+
+If the token expires or GitHub revokes it, add a replacement connection and grant
+the deployment again. **Check PAT** tests the current account without refreshing
+the token. Disconnect removes local credentials and grants. It does not revoke
+the token at GitHub. Separate connections can cover repositories under different
+resource owners. Source and storage connections must authenticate the same reviewer.
+
+The legacy bridge field `installationId` carries the tagged PAT account ID for
+ordinary repository operations. `installation.kind: "pat-account"` identifies this
+scope. It is not GitHub App installation membership. Canonical workflow calls
+instead retain the service's configured installation scope and workspace policy.
+
+The canonical service also needs the PAT-compatible `actions-service.ts` from
+`gh-agentic-workflows`. Updating Alohak does not update that service. Its operator
+must deploy the updated service and configure `EXPO_PUBLIC_WORKFLOW_SERVICE_CONFIG`
+for the native build. The service authenticates `/user`, checks configured members,
+repository visibility and write roles, then lets GitHub enforce Actions write at
+dispatch. Missing configuration fails without a fallback. Direct configured review
+delivery and workflow routes use GitHub's API through the native broker.
+
+Automated tests cover secure storage, private document reads, review saves,
+delivery, workflow admission, denied permissions and revocation. The settings
+rehearsal uses controlled test data and browser replacements for native UI leaves.
+Real token, signed-device, keyboard, OS Back and background/resume acceptance remain
+separate device checks.
 
 ## Native GitHub App connections
 

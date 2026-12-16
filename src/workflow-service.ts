@@ -22,7 +22,7 @@ export function createWorkflowService(config: WorkflowServiceConfig, fetcher: ty
   return { repository: policy.repository, policy,
     async invoke(request, principal, signal, token) {
       if (request.workspace !== policy.workspace || request.installationId !== policy.installationId || !policy.members.includes(request.userId)
-        || principal.workspace !== policy.workspace || !token || !/^ghu_[A-Za-z0-9_]+$/.test(token)) throw Error('Workflow configured authority denied');
+        || principal.workspace !== policy.workspace || !token || !/^(?:ghu_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+)$/.test(token)) throw Error('Workflow configured authority denied');
       const response = await fetcher(policy.endpoint, { method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ tool: request.tool, workspace: policy.workspace, installationId: policy.installationId, input: request.input }) });

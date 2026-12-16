@@ -8,14 +8,14 @@ import { MobileGitHub } from '../../src/mobile-github';
 import { grantForEntry, MobileFixtureBroker, mobileBootstrap } from '../../src/mobile-protocol';
 import { AsyncPageKVStore } from '../../src/page-kv';
 
-test('hosted app reads a private document over Alohak RPC without extension fallback or credential disclosure', async ({ browser }) => {
+for (const pat of [false, true]) test(`${pat ? 'PAT' : 'App'}: hosted app reads a private document over Alohak RPC without extension fallback or credential disclosure`, async ({ browser }) => {
   const shell = await readFile(resolve('hosted-dist/app/index.html'), 'utf8');
   const appPath = shell.match(/href="([^"]+)assets\/[^" ]+\.css"/)![1];
   const entry = 'https://pages.example' + appPath;
   const metadata = new Map<string, string>(), secrets = new Map<string, string>();
   const store = new MobileConnectionStore({ async getItem(key) { return metadata.get(key) ?? null; }, async setItem(key, value) { metadata.set(key, value); } }, { async getItem(key) { return secrets.get(key) ?? null; }, async setItem(key, value) { secrets.set(key, value); }, async removeItem(key) { secrets.delete(key); } }, randomUUID);
   const id = randomUUID();
-  await store.put({ id, name: 'My chosen App', appId: 123, clientId: 'IvMyApp', user: { id: 1, login: 'owner' }, installation: { id: 7, account: 'owner' }, hostedGrants: [grantForEntry(entry)], tokens: { accessToken: 'ghu_private_native_token', refreshToken: 'ghr_private_native_token', expiresAt: Date.now() + 1e6, refreshExpiresAt: Date.now() + 1e9 } });
+  await store.put({ id, name: pat ? 'Agent PAT' : 'My chosen App', ...(pat ? { authType: 'pat' as const } : { appId: 123, clientId: 'IvMyApp' }), user: { id: 1, login: 'owner' }, installation: { id: pat ? 1 : 7, account: 'owner', ...(pat ? { kind: 'pat-account' as const } : {}) }, hostedGrants: [grantForEntry(entry)], tokens: { accessToken: pat ? 'github_pat_private_native_token' : 'ghu_private_native_token', ...(pat ? {} : { refreshToken: 'ghr_private_native_token', refreshExpiresAt: Date.now() + 1e9 }), expiresAt: Date.now() + 1e6 } });
   const content = '# Alohak private note\n\nLoaded through the native host.';
   const sha = createHash('sha1').update(`blob ${Buffer.byteLength(content)}\0${content}`).digest('hex');
   const manifest = JSON.stringify({ schema_version: 1, workspace: 'workspace-a', observed_at: '2026-11-12T00:00:00Z', purpose: 'Alohak private read acceptance' });
@@ -23,7 +23,8 @@ test('hosted app reads a private document over Alohak RPC without extension fall
   const calls: string[] = [];
   const engine = new Connections(store, async (input, init) => {
     const url = String(input); calls.push(url);
-    expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer ghu_private_native_token');
+    expect((init?.headers as Record<string, string>).Authorization).toBe(pat ? 'Bearer github_pat_private_native_token' : 'Bearer ghu_private_native_token');
+    if (pat && url.includes('/user/repos?')) return Response.json([{ full_name: 'owner/private', private: true, default_branch: 'main' }]);
     if (url.includes('/user/installations/7/repositories?')) return Response.json({ repositories: [{ full_name: 'owner/private', private: true, default_branch: 'main' }] });
     if (url.endsWith('/matching-refs/documents/')) return Response.json([{ ref: 'refs/documents/workspace-a', object: { sha: 'c'.repeat(40), type: 'commit' } }]);
     if (url.endsWith('/matching-refs/dolt/')) return Response.json([]);
@@ -82,7 +83,7 @@ test('hosted app reads a private document over Alohak RPC without extension fall
     await page.getByText('Tree appearance', { exact: true }).click();
     await expect(page.getByRole('combobox', { name: /Tree density/ })).toHaveValue('compact');
     expect(await page.evaluate(() => (window as unknown as Window & { extensionAttempts: number }).extensionAttempts)).toBe(0);
-    expect(await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage }, body: document.body.innerText }))).not.toMatch(/ghu_|ghr_/);
+    expect(await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage }, body: document.body.innerText }))).not.toMatch(/ghu_|ghr_|github_pat_/);
     expect(calls.some(url => url.endsWith('/blobs/' + sha))).toBe(true);
     await github.settings({ operation: 'revokeOrigin', id, ...grantForEntry(entry) });
     await page.reload();

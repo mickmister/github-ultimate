@@ -34,6 +34,8 @@ const requestSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('saveCacheSettings'), settings: cacheSettingsSchema }).strict(),
   z.object({ operation: z.literal('list') }).strict(),
   z.object({ operation: z.literal('add'), name: z.string().trim().min(1).max(80), appId: z.number().int().positive(), clientId: identifier }).strict(),
+  z.object({ operation: z.literal('addPat'), name: z.string().trim().min(1).max(80), token: z.string().trim().max(1024).regex(/^(?:github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+)$/) }).strict(),
+  z.object({ operation: z.literal('verifyPat'), id: z.string().uuid() }).strict(),
   ...(['start', 'poll', 'refresh', 'installations', 'repositories', 'disconnect', 'remove'] as const).map(operation => z.object({ operation: z.literal(operation), id: z.string().uuid() }).strict()),
   z.object({ operation: z.literal('selectInstallation'), id: z.string().uuid(), installationId: z.number().int().positive() }).strict(),
   z.object({ operation: z.literal('probe'), id: z.string().uuid(), repository: z.string().regex(/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/).max(220) }).strict(),
@@ -44,8 +46,10 @@ type Identity = { login: string; id: number };
 type Tokens = { accessToken: string; refreshToken?: string; expiresAt: number; refreshExpiresAt?: number };
 type Pending = { deviceCode: string; userCode: string; expiresAt: number; interval: number; nextPollAt: number };
 export type ConnectionRecord = {
-  id: string; name: string; appId: number; clientId: string; user?: Identity;
-  installation?: { id: number; account: string }; tokens?: Tokens; pending?: Pending;
+  id: string; name: string; authType?: 'pat'; appId?: number; clientId?: string; user?: Identity;
+  // installationId is the legacy bridge access-scope field. PAT scopes are
+  // explicitly tagged account IDs, never claims of GitHub App membership.
+  installation?: { id: number; account: string; kind?: 'pat-account' }; tokens?: Tokens; pending?: Pending;
   origins?: string[];
   hostedGrants?: HostedGrant[];
   recentNavigation?: { source: string; updatedAt: number; navigation: WorkspaceNavigation }[];
@@ -77,7 +81,7 @@ class ConnectionTransportError extends ConnectionError {}
 function publicConnection(record: ConnectionRecord) {
   const { id, name, appId, clientId, user, installation, tokens, pending } = record;
   return {
-    id, name, appId, clientId, user, installation, connected: Boolean(tokens), expiresAt: tokens?.expiresAt,
+    id, name, authType: record.authType, appId, clientId, user, installation, connected: Boolean(tokens), expiresAt: record.authType === 'pat' ? undefined : tokens?.expiresAt,
     refreshExpiresAt: tokens?.refreshExpiresAt,
     hostedGrants: hostedGrants(record),
     recentNavigation: (record.recentNavigation ?? []).map(({ source, navigation }) => ({ source, navigation })),
@@ -145,12 +149,12 @@ export class Connections {
       const approved = records.filter(record => hostedGrants(record).some(grant => matchesGrant(grant, source)));
       if (!approved.length) throw new ConnectionError('This document has no approved connections. Grant its origin and subpath access in connection settings and reload the page.');
       if (request.operation === 'discover') return { protocolVersion: 1, capabilities: ['connections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', 'agentGraphql', 'agentSnapshot', 'agentTree', 'agentBlob', 'commitCi', 's3Checkpoint', 's3Versions', 's3AllowMissing', 'beadsServingPacks', 'implicitWorkspaces', 'rememberNavigation', 'reviewWrite', 'reviewQueue', 'qrspiProcessReview', 'qrspiWorkflowProgress', 'actionsRead', ...(this.persistentCache ? ['persistedWorkspaceCache', 'documentSnapshots'] : [])] };
-      if (request.operation === 'connections') return approved.filter(record => record.tokens && record.installation).map(({ id, name, appId, user, installation }): HostedConnection => ({ id, name, appId, user, installation }));
+      if (request.operation === 'connections') return approved.filter(record => record.tokens && record.installation).map(({ id, name, authType, appId, user, installation }): HostedConnection => ({ id, name, authType, appId, user, installation }));
       if (request.operation === 'workflowScope') {
         const policy = this.canonicalWorkflow?.policy;
         if (!policy) throw new ConnectionError('Workflow deployment setup required');
-        const selected = approved.filter(r => r.appId === policy.appId && r.installation?.id === policy.installationId && r.tokens && r.user && policy.members.includes(r.user.id));
-        if (selected.length !== 1) throw new ConnectionError('Select exactly one configured workflow App USER connection');
+        const selected = approved.filter(r => (r.authType === 'pat' || r.appId === policy.appId && r.installation?.id === policy.installationId) && r.tokens && r.user && policy.members.includes(r.user.id));
+        if (selected.length !== 1) throw new ConnectionError('Select exactly one configured workflow user connection');
         const r = selected[0];
         return { id: r.id, userId: r.user!.id, installationId: policy.installationId, workspace: policy.workspace };
       }
@@ -187,19 +191,22 @@ export class Connections {
         const service = this.canonicalWorkflow;
         if (!service) throw new ConnectionError('Canonical workflow service is not configured; no legacy fallback');
         const policy = service.policy;
-        if (policy && (request.workspace !== policy.workspace || record.appId !== policy.appId || request.installationId !== policy.installationId || !policy.members.includes(request.userId))) throw new ConnectionError('Configured workflow workspace denied');
-        if (!record.tokens || record.user?.id !== request.userId || record.installation?.id !== request.installationId)
+        const pat = record.authType === 'pat';
+        if (pat && !policy) throw new ConnectionError('PAT workflows require a configured service workspace and member policy.');
+        if (policy && (request.workspace !== policy.workspace || !pat && record.appId !== policy.appId || request.installationId !== policy.installationId || !policy.members.includes(request.userId))) throw new ConnectionError('Configured workflow workspace denied');
+        if (!record.tokens || record.user?.id !== request.userId || !pat && record.installation?.id !== request.installationId)
           throw new ConnectionError('Workflow actor or installation changed');
         const installation = (await this.installations(record)).find(item => item.id === request.installationId);
         const repository = (await this.repositories(record)).find(item => item.full_name.toLowerCase() === service.repository.toLowerCase());
-        if (!installation || !repository || installation.permissions.actions !== 'write') throw new ConnectionError('App installation Actions write grant required');
+        if (!repository || !pat && (!installation || installation.permissions.actions !== 'write')) throw new ConnectionError('App installation Actions write grant required');
+        if (pat) await this.verifyPatRepository(record, service.repository, true);
         const user = z.object({ id: z.number().int().positive() }).parse(await this.api(record, '/user', maxMetadataBytes, 'none'));
         if (user.id !== request.userId) throw new ConnectionError('App USER token identity mismatch');
         const permission = z.object({ permission: z.enum(['write', 'maintain', 'admin', 'read', 'none']) }).parse(
           await this.api(record, `/repos/${service.repository}/collaborators/${encodeURIComponent(record.user.login)}/permission`, maxMetadataBytes, 'none'));
         if (!['write', 'maintain', 'admin'].includes(permission.permission)) throw new ConnectionError('Repository write role required');
         if (!isCurrent()) throw new ConnectionError('Connection grant changed');
-        return invokeCanonicalWorkflow(request, { actor: `github:${user.id}`, installationId: installation.id,
+        return invokeCanonicalWorkflow(request, { actor: `github:${user.id}`, installationId: request.installationId,
           repository: service.repository, workspace: policy?.workspace ?? request.workspace, role: permission.permission as 'write' | 'maintain' | 'admin', actions: 'write' },
           service, this.timeout(180000), await this.accessToken(record));
       }
@@ -212,10 +219,11 @@ export class Connections {
         if (!record.tokens || record.user?.id !== request.userId || record.installation?.id !== request.installationId) throw new ConnectionError('The workflow GitHub user or installation changed.');
         const installation = (await this.installations(record)).find(item => item.id === request.installationId);
         const repo = (await this.repositories(record)).find(item => item.full_name.toLowerCase() === developmentHost.repository.toLowerCase());
-        if (!repo || !installation || !['read', 'write'].includes(installation.permissions.actions ?? '')) throw new ConnectionError('Actions access to the configured workflow repository is required.');
+        if (!repo || record.authType !== 'pat' && (!installation || !['read', 'write'].includes(installation.permissions.actions ?? ''))) throw new ConnectionError('Actions access to the configured workflow repository is required.');
         const deliveries = record.workflowDeliveries ?? {};
         if (request.operation === 'workflowStart') {
-          if (installation.permissions.actions !== 'write') throw new ConnectionError('Starting a workflow requires Actions write permission.');
+          if (record.authType === 'pat') await this.verifyPatRepository(record, repo.full_name, true);
+          else if (installation!.permissions.actions !== 'write') throw new ConnectionError('Starting a workflow requires Actions write permission.');
           const identity = JSON.stringify([request.userId, request.installationId, request.workspace, request.request.thread, request.request.process]);
           const digest = bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([request.workspace, request.request, request.allowSourceEffects]))));
           const previous = deliveries[identity];
@@ -315,7 +323,7 @@ export class Connections {
         if (!record.user || !record.tokens || record.installation?.id !== request.installationId) throw new ConnectionError('Reconnect the selected Actions connection and installation.');
         const installation = (await this.installations(record)).find(item => item.id === request.installationId);
         const repo = (await this.repositories(record)).find(item => item.full_name.toLowerCase() === request.repository.toLowerCase());
-        if (!repo || !installation || !['read', 'write'].includes(installation.permissions.actions ?? '')) throw new ConnectionError('Actions read access is required on this repository.');
+        if (!repo || record.authType !== 'pat' && (!installation || !['read', 'write'].includes(installation.permissions.actions ?? ''))) throw new ConnectionError('Actions read access is required on this repository.');
         return actionResult(request, await this.api(record, actionPath(request), maxMetadataBytes, 'conditional'));
       }
       if (request.operation === 'sourceCompare') {
@@ -343,7 +351,7 @@ export class Connections {
         if (!source?.tokens || !source.user || source.user.id !== record.user.id || !source.installation) throw new ConnectionError('The same-reviewer source connection is required to read Actions progress.');
         const installation = (await this.installations(source)).find(item => item.id === source.installation!.id);
         const sourceRepo = (await this.repositories(source)).find(item => item.full_name.toLowerCase() === host.repository.toLowerCase());
-        if (!installation || !['read','write'].includes(installation.permissions.actions ?? '') || !sourceRepo) throw new ConnectionError('Actions read access is required on the trusted source repository.');
+        if (!sourceRepo || source.authType !== 'pat' && (!installation || !['read','write'].includes(installation.permissions.actions ?? ''))) throw new ConnectionError('Actions read access is required on the trusted source repository.');
         const runs: any[] = [];
         for (let page = 1; page <= 5; page++) {
           const listing = z.object({workflow_runs:z.array(z.unknown()).max(100)}).parse(await this.api(source, `/repos/${host.repository}/actions/workflows/${encodeURIComponent(host.workflow)}/runs?branch=${encodeURIComponent(host.ref)}&event=workflow_dispatch&per_page=100&page=${page}`, maxMetadataBytes, 'none'));
@@ -355,7 +363,8 @@ export class Connections {
       if (request.operation === 'reviewWrite') {
         if (!record.user || !record.tokens || record.installation?.id !== request.installationId) throw new ConnectionError('The authenticated reviewer or installation changed. Reconnect before saving.');
         const installation = (await this.installations(record)).find(item => item.id === request.installationId);
-        if (installation?.permissions.contents !== 'write') throw new ConnectionError('Saving review drafts and responses requires Contents: read and write on this GitHub App installation. Approve the updated permissions and select the installation again.');
+        if (record.authType === 'pat') await this.verifyPatRepository(record, request.repository, true);
+        else if (installation?.permissions.contents !== 'write') throw new ConnectionError('Saving review drafts and responses requires Contents: read and write on this GitHub App installation. Approve the updated permissions and select the installation again.');
         const repo = (await this.repositories(record)).find(repo => repo.full_name.toLowerCase() === request.repository.toLowerCase());
         if (!repo) throw new ConnectionError('Repository is not available through the selected installation and user.');
         const requireCurrent = () => { if (!isCurrent()) throw new ConnectionError('Document or connection access changed. Reconnect explicitly.'); };
@@ -447,7 +456,8 @@ export class Connections {
       if (!source?.tokens || !source.user || source.user.id !== storage.user?.id || !source.installation) throw new ConnectionError('Missing trusted source-App connection for this authenticated reviewer. Response is saved.');
       const installation = (await this.installations(source)).find(item => item.id === source.installation!.id);
       const repository = (await this.repositories(source)).find(item => item.full_name.toLowerCase() === host.repository.toLowerCase());
-      if (!installation || installation.permissions.actions !== 'write' || !repository) throw new ConnectionError('Missing installed-source Actions write route. Storage and source may use different Apps; configure the trusted source connection. Response is saved.');
+      if (!repository || source.authType !== 'pat' && (!installation || installation.permissions.actions !== 'write')) throw new ConnectionError('Missing source Actions write route. Configure the trusted source connection. Response is saved.');
+      if (source.authType === 'pat') await this.verifyPatRepository(source, host.repository, true);
       const process = review.process!;
       if (!isCurrent()) throw new ConnectionError('Document or connection access changed. Response is saved; reconnect before retrying delivery.');
       attempted = true;
@@ -546,6 +556,16 @@ export class Connections {
     await this.persistentCache?.clearConnection(record.id).catch(() => {});
   }
 
+  private async verifyPatRepository(record: ConnectionRecord, repository: string, write = false) {
+    const user = z.object({ id: z.number().int().positive() }).parse(await this.api(record, '/user', maxMetadataBytes, 'none'));
+    if (user.id !== record.user?.id) throw new ConnectionError('PAT account identity changed. Reconnect explicitly.');
+    const repo = z.object({ full_name: z.string(), permissions: z.object({ push: z.boolean() }).optional() }).parse(
+      await this.api(record, `/repos/${repository}`, maxMetadataBytes, 'none'));
+    if (repo.full_name.toLowerCase() !== repository.toLowerCase() || write && !repo.permissions?.push) throw new ConnectionError('PAT account needs repository write access.');
+    // User role is not proof of token Contents/Actions scope. GitHub enforces
+    // those scopes on the actual bounded read/write/dispatch endpoint.
+  }
+
   private async send(url: string, init: RequestInit) {
     let response: Response;
     try { response = await this.fetcher(url, { ...init, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: this.timeout(20000) }); }
@@ -623,6 +643,8 @@ export class Connections {
   }
 
   private async refresh(record: ConnectionRecord) {
+    if (record.authType === 'pat') throw new ConnectionError('PAT connections do not use OAuth refresh. Check the token or replace it if expired or revoked.');
+    if (!record.clientId) throw new ConnectionError('GitHub App Client ID is unavailable.');
     const tokens = record.tokens;
     if (!tokens?.refreshToken || !tokens.refreshExpiresAt || tokens.refreshExpiresAt <= this.now()) {
       throw new ConnectionError('Sign in again: no usable refresh token.');
@@ -658,11 +680,13 @@ export class Connections {
 
   private async accessToken(record: ConnectionRecord) {
     if (!record.tokens) throw new ConnectionError('Sign in to this connection first.');
+    if (record.authType === 'pat') return record.tokens.accessToken;
     if (record.tokens.expiresAt <= this.now() + 60000) await this.refresh(record);
     return record.tokens!.accessToken;
   }
 
   private async installations(record: ConnectionRecord) {
+    if (record.authType === 'pat') return [];
     const all: Installation[] = [];
     for (let page = 1; page <= 100; page++) {
       const data = z.object({ installations: z.array(installationSchema) }).parse(await this.api(record, `/user/installations?per_page=100&page=${page}`));
@@ -676,9 +700,11 @@ export class Connections {
     if (!record.installation) throw new ConnectionError('Select an installation first.');
     const all: Repository[] = [];
     for (let page = 1; page <= 100; page++) {
-      const data = z.object({ repositories: z.array(repoSchema) }).parse(await this.api(record, `/user/installations/${record.installation.id}/repositories?per_page=100&page=${page}`, maxMetadataBytes, 'conditional'));
-      all.push(...data.repositories);
-      if (data.repositories.length < 100) return all;
+      const rows = record.authType === 'pat'
+        ? z.array(repoSchema).parse(await this.api(record, `/user/repos?per_page=100&page=${page}&sort=full_name`, maxMetadataBytes, 'conditional'))
+        : z.object({ repositories: z.array(repoSchema) }).parse(await this.api(record, `/user/installations/${record.installation.id}/repositories?per_page=100&page=${page}`, maxMetadataBytes, 'conditional')).repositories;
+      all.push(...rows);
+      if (rows.length < 100) return all;
     }
     throw new ConnectionError('Repository list exceeded the prototype limit; narrow the installation for this proof.');
   }
@@ -692,6 +718,15 @@ export class Connections {
     if (request.operation === 'list') return (await this.store.all()).map(publicConnection);
     if (request.operation === 'add') {
       const record: ConnectionRecord = { id: this.newId(), name: request.name, appId: request.appId, clientId: request.clientId };
+      await this.store.put(record);
+      return publicConnection(record);
+    }
+    if (request.operation === 'addPat') {
+      const record: ConnectionRecord = { id: this.newId(), name: request.name, authType: 'pat', tokens: { accessToken: request.token, expiresAt: Number.MAX_SAFE_INTEGER } };
+      record.user = z.object({ login: z.string().min(1), id: z.number().int().positive() }).parse(await this.json('https://api.github.com/user', {
+        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${request.token}`, 'X-GitHub-Api-Version': '2022-11-28' },
+      }));
+      record.installation = { id: record.user.id, account: record.user.login, kind: 'pat-account' };
       await this.store.put(record);
       return publicConnection(record);
     }
@@ -721,6 +756,7 @@ export class Connections {
         delete record.origins;
         await this.retireCache(record); return publicConnection(record);
       case 'start': {
+        if (record.authType === 'pat' || !record.clientId) throw new ConnectionError('PAT connections do not use GitHub device sign-in. Add a replacement PAT connection.');
         if (record.tokens) throw new ConnectionError('Disconnect this connection before signing in again.');
         const data = z.object({ device_code: z.string().min(1), user_code: z.string().min(1), verification_uri: z.literal('https://github.com/login/device'), expires_in: z.number().positive(), interval: z.number().positive() })
           .parse(await this.oauth('device/code', { client_id: record.clientId, scope: 'offline_access' }));
@@ -728,6 +764,7 @@ export class Connections {
         await this.store.put(record); return publicConnection(record);
       }
       case 'poll': {
+        if (record.authType === 'pat' || !record.clientId) throw new ConnectionError('PAT connections do not use GitHub device sign-in.');
         const pending = record.pending;
         if (!pending) return publicConnection(record);
         if (pending.expiresAt <= this.now()) {
@@ -754,6 +791,12 @@ export class Connections {
         await this.store.put(record); return publicConnection(record);
       }
       case 'refresh': await this.refresh(record); return publicConnection(record);
+      case 'verifyPat': {
+        if (record.authType !== 'pat' || !record.user) throw new ConnectionError('Select a signed-in PAT connection.');
+        const user = z.object({ login: z.string(), id: z.number().int().positive() }).parse(await this.api(record, '/user', maxMetadataBytes, 'none'));
+        if (user.id !== record.user.id) throw new ConnectionError('PAT account identity changed. Add a new connection and grant it explicitly.');
+        return publicConnection(record);
+      }
       case 'installations': {
         if (!record.user) {
           record.user = z.object({ login: z.string(), id: z.number() }).parse(await this.api(record, '/user'));
@@ -762,6 +805,7 @@ export class Connections {
         return this.installations(record);
       }
       case 'selectInstallation': {
+        if (record.authType === 'pat') throw new ConnectionError('PAT access is scoped to its authenticated account, not an App installation.');
         const installation = (await this.installations(record)).find(i => i.id === request.installationId);
         if (!installation) throw new ConnectionError('Installation is not available through this App and user.');
         // Check actual approved permissions, not merely what the client claims.

@@ -14,7 +14,7 @@ const artifact = new URL('../vendor/workflow-service-conformance.mjs', import.me
 const provenance = JSON.parse(readFileSync(new URL('../vendor/workflow-service-conformance.mjs.provenance.json', import.meta.url), 'utf8'));
 expect(createHash('sha256').update(readFileSync(artifact)).digest('hex')).toBe(provenance.sha256);
 
-export async function productionWorkflowWitness(rendered: boolean) {
+export async function productionWorkflowWitness(rendered: boolean, pat = false) {
   const commit = 'a'.repeat(40), id = '12345678-1234-4234-8234-123456789abc';
   const runtime = { repository: 'owner/runtime', commit, path: '.github/workflows/workflow-dogfood.yml' };
   const profile: any = { execution: { version: 1, workspace: 'test', runtime, definition: { ...runtime, path: 'agent-workflows/development/workflow.yml' }, github: { installationId: 10 } },
@@ -25,15 +25,19 @@ export async function productionWorkflowWitness(rendered: boolean) {
     const row = { version: String(++version), value: decodeRecord(encodeRecord(value)) }; rows.set(key, row); return structuredClone(row);
   } });
   const external: typeof fetch = async (url, init) => {
-    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ghu_fixture');
+    expect(new Headers(init?.headers).get('authorization')).toBe(pat ? 'Bearer github_pat_fixture' : 'Bearer ghu_fixture');
     const path = new URL(String(url)).pathname;
+    if (pat) expect(path).not.toContain('/installations');
     if (path === '/user') return Response.json({ id: 20, login: 'user' });
+    if (pat && path === '/user/repos') return Response.json(['runtime', 'source'].map(name => ({ full_name: `owner/${name}`, private: true, default_branch: 'main' })));
+    if (pat && /^\/repos\/owner\/(runtime|source)$/.test(path)) return Response.json({ full_name: path.slice('/repos/'.length), permissions: { push: role === 'write' } });
+    if (pat && path.endsWith('/actions/workflows')) return Response.json({ workflows: [] });
     if (path === '/user/installations') return Response.json({ installations: [{ id: 10, app_id: 30, account: { login: 'owner' }, permissions: { actions } }] });
     if (path.endsWith('/repositories')) return Response.json({ repositories: ['runtime', 'source'].map(name => ({ full_name: `owner/${name}`, private: true, default_branch: 'main' })) });
     if (path.endsWith('/permission')) return Response.json({ permission: role });
     if (path.endsWith('/heads/runtime')) return Response.json({ object: { sha: commit } });
     if (path.endsWith('/heads/main')) { resolves++; return Response.json({ object: { sha: 'b'.repeat(40) } }); }
-    if (path.endsWith('/dispatches')) { dispatches++; return new Response(null, { status: 204 }); }
+    if (path.endsWith('/dispatches')) { if (actions !== 'write') return Response.json({}, { status: 403 }); dispatches++; return new Response(null, { status: 204 }); }
     throw Error(`Unexpected route ${path}`);
   };
   const handler = actionsService(profile, authority, external);
@@ -48,6 +52,11 @@ export async function productionWorkflowWitness(rendered: boolean) {
   };
   const service = createWorkflowService({ endpoint: 'https://service.example/v1/workflow', repository: 'owner/runtime', workspace: 'test', appId: 30, installationId: 10, members: [20], source: { member: 'source', repository: 'owner/source', branch: 'main' } }, transport);
   const record: ConnectionRecord = { id, name: 'App', appId: 30, clientId: 'client', user: { login: 'user', id: 20 }, installation: { id: 10, account: 'owner' }, tokens: { accessToken: 'ghu_fixture', expiresAt: Date.now() + 1e6 }, hostedGrants: [{ origin: 'https://example.test', subpath: '/app/' }] };
+  if (pat) {
+    record.authType = 'pat'; delete record.appId; delete record.clientId;
+    record.installation = { id: 20, account: 'user', kind: 'pat-account' };
+    record.tokens!.accessToken = 'github_pat_fixture';
+  }
   let revoked = false;
   const store = { async all() { return revoked ? [] : [structuredClone(record)]; }, async get() { return structuredClone(record); }, async put() {}, async remove() {} };
   const broker = new Connections(store, external, Date.now, () => crypto.randomUUID(), ms => AbortSignal.timeout(ms), undefined, undefined, undefined, service);
@@ -115,9 +124,9 @@ export async function productionWorkflowWitness(rendered: boolean) {
   for (const patch of [{ workspace: 'foreign' }, { installationId: 11 }, { userId: 21 }]) await expect(send({ operation: 'workflowCapability', ...scope, ...patch, tool: 'workflow_run', input })).rejects.toThrow();
   await expect(send({ operation: 'workflowCapability', ...scope, tool: 'workflow_run', input: { ...input, input: { ...input.input, branch: 'foreign' } } })).rejects.toThrow();
   role = 'read'; await expect(send({ operation: 'workflowCapability', ...scope, tool: 'workflow_run', input })).rejects.toThrow(); role = 'write';
-  actions = 'read'; await expect(send({ operation: 'workflowCapability', ...scope, tool: 'workflow_run', input })).rejects.toThrow(); actions = 'write';
+  actions = 'read'; await expect(send({ operation: 'workflowCapability', ...scope, tool: 'workflow_run', input: pat ? { ...input, key: 'denied-actions-write' } : input })).rejects.toThrow(); actions = 'write';
   profile.members = []; await expect(send({ operation: 'workflowCapability', ...scope, tool: 'workflow_run', input })).rejects.toThrow();
   revoked = true; await expect(send({ operation: 'workflowScope' })).rejects.toThrow();
   expect(dispatches).toBe(rendered ? 2 : 1);
 }
-test('production broker + Pi reach actual pinned authenticated service and deny scope revocation', () => productionWorkflowWitness(false), 30000);
+test.each([false, true])('production broker + Pi reach actual pinned authenticated service and deny scope revocation; PAT=%s', pat => productionWorkflowWitness(false, pat), 30000);

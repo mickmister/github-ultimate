@@ -1,42 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { AppState, Linking, StyleSheet } from 'react-native';
+import React from 'react';
+import { Linking, StyleSheet } from 'react-native';
 import { Button, Text, TextInput, View } from './Theme';
-import type { ConnectionRequest, Installation, PublicConnection, Repository } from '../src/connections';
+import type { Installation, Repository } from '../src/connections';
 import type { MobileGrant } from '../src/mobile-protocol';
-import { github } from './github';
 import { ConnectionDiagnostics } from './ConnectionDiagnostics';
+import { useGitHubConnections } from './GitHubConnections.hooks';
 
 export default function GitHubConnections({ grant }: { grant?: MobileGrant }) {
-  const [connections, setConnections] = useState<PublicConnection[]>([]);
-  const [name, setName] = useState(''), [appId, setAppId] = useState(''), [clientId, setClientId] = useState('');
-  const [installations, setInstallations] = useState<Record<string, Installation[]>>({});
-  const [repositories, setRepositories] = useState<Record<string, Repository[]>>({});
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [setupHelp, setSetupHelp] = useState(false);
-  const [active, setActive] = useState(AppState.currentState === 'active');
-  const reload = async () => setConnections(await github.settings({ operation: 'list' }) as PublicConnection[]);
-  useEffect(() => {
-    void reload().catch(() => setError('Native connection storage is unavailable. Unlock the device and retry.'));
-    const subscription = AppState.addEventListener('change', state => setActive(state === 'active'));
-    return () => subscription.remove();
-  }, []);
-  async function run(request: ConnectionRequest, receive?: (result: unknown) => void) {
-    setBusy(true); setError('');
-    try { const result = await github.settings(request); receive?.(result); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Connection operation failed. Retry explicitly.'); }
-    finally { try { await reload(); } catch { setError('Native connection storage is unavailable. Unlock the device and retry.'); } setBusy(false); }
-  }
-  useEffect(() => {
-    if (!active || busy || error) return;
-    const pending = connections.filter(record => record.pending).sort((a, b) => a.pending!.nextPollAt - b.pending!.nextPollAt)[0];
-    if (!pending) return;
-    const timer = setTimeout(() => { void run({ operation: 'poll', id: pending.id }); }, Math.max(1000, pending.pending!.nextPollAt - Date.now()));
-    return () => clearTimeout(timer);
-  }, [active, busy, connections, error]);
-  const action = (request: ConnectionRequest, receive?: (result: unknown) => void) => () => { void run(request, receive); };
+  const { connections, name, setName, appId, setAppId, clientId, setClientId, pat, setPat, installations, setInstallations, repositories, setRepositories, busy, error, setError, setupHelp, setSetupHelp, action } = useGitHubConnections();
   return <View style={styles.section}>
-    <Text accessibilityRole="header">GitHub App connections</Text>
+    <Text accessibilityRole="header">GitHub connections</Text>
     <TextInput accessibilityLabel="Connection name" placeholder="Connection name" value={name} onChangeText={setName} style={styles.input} />
+    <TextInput accessibilityLabel="Agent personal access token" placeholder="Agent personal access token" secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" value={pat} onChangeText={setPat} style={styles.input} />
+    <Button title="Add agent PAT connection" disabled={busy || !name.trim() || !/^(github_pat_|ghp_)/.test(pat.trim())} onPress={action({ operation: 'addPat', name: name.trim(), token: pat.trim() }, () => { setName(''); setPat(''); })} />
+    <Text>A personal access token (PAT) stays in native secure storage. Select the storage and source repositories in GitHub. Use Contents read/write for responses and Actions read/write for workflow delivery. Writes use the token account’s identity. If the token expires or is revoked, add a replacement connection.</Text>
+    <Text accessibilityRole="header">GitHub App device sign-in</Text>
     <TextInput accessibilityLabel="GitHub App ID" placeholder="GitHub App ID" keyboardType="number-pad" value={appId} onChangeText={setAppId} style={styles.input} />
     <TextInput accessibilityLabel="GitHub App client ID" placeholder="GitHub App client ID" autoCapitalize="none" autoCorrect={false} value={clientId} onChangeText={setClientId} style={styles.input} />
     <Button title="Add GitHub connection" disabled={busy || !name.trim() || !/^\d+$/.test(appId) || !clientId.trim()} onPress={action({ operation: 'add', name: name.trim(), appId: Number(appId), clientId: clientId.trim() }, () => { setName(''); setAppId(''); setClientId(''); })} />
@@ -46,11 +24,11 @@ export default function GitHubConnections({ grant }: { grant?: MobileGrant }) {
     {error ? <Text accessibilityRole="alert">{error}</Text> : null}
     {connections.length === 0 && <Text>No GitHub connections yet.</Text>}
     {connections.map(connection => <View key={connection.id} style={styles.connection}>
-      <Text accessibilityRole="header">{connection.name} · App {connection.appId}</Text>
+      <Text accessibilityRole="header">{connection.name} · {connection.authType === 'pat' ? 'Agent PAT' : `App ${connection.appId}`}</Text>
        <Text>{connection.connected ? `Signed in${connection.user ? ` as ${connection.user.login}` : ''}` : 'Not signed in'}</Text>
-       <Text selectable>Client ID: {connection.clientId}</Text>
+       {connection.authType !== 'pat' && <Text selectable>Client ID: {connection.clientId}</Text>}
        <ConnectionDiagnostics target={{ kind: 'github', connection }} grant={grant} />
-      {!connection.connected && <Button title="Start GitHub sign-in" disabled={busy} onPress={action({ operation: 'start', id: connection.id })} />}
+      {!connection.connected && connection.authType !== 'pat' && <Button title="Start GitHub sign-in" disabled={busy} onPress={action({ operation: 'start', id: connection.id })} />}
       {connection.pending && <>
         <Text selectable>GitHub code: {connection.pending.userCode}</Text>
         <Text>Expires {new Date(connection.pending.expiresAt).toLocaleTimeString()}. Waiting while Alohak is in the foreground.</Text>
@@ -58,16 +36,16 @@ export default function GitHubConnections({ grant }: { grant?: MobileGrant }) {
         <Button title="Check sign-in" disabled={busy} onPress={action({ operation: 'poll', id: connection.id })} />
       </>}
       {connection.connected && <>
-        <Button title="Load installations" disabled={busy} onPress={action({ operation: 'installations', id: connection.id }, value => setInstallations(current => ({ ...current, [connection.id]: value as Installation[] })))} />
-        {installations[connection.id]?.length === 0 && <Text>No installations found for this App and user. Install it on GitHub, then load again.</Text>}
+        {connection.authType !== 'pat' && <Button title="Load installations" disabled={busy} onPress={action({ operation: 'installations', id: connection.id }, value => setInstallations(current => ({ ...current, [connection.id]: value as Installation[] })))} />}
+        {connection.authType !== 'pat' && installations[connection.id]?.length === 0 && <Text>No installations found for this App and user. Install it on GitHub, then load again.</Text>}
         {installations[connection.id]?.map(installation => <Button key={installation.id} title={`Use ${installation.account.login} (${installation.id})`} disabled={busy} onPress={action({ operation: 'selectInstallation', id: connection.id, installationId: installation.id }, () => setRepositories(current => ({ ...current, [connection.id]: [] })))} />)}
-        <Text>Selected installation: {connection.installation?.account ?? 'none'}</Text>
+        <Text>{connection.authType === 'pat' ? 'PAT account' : 'Selected installation'}: {connection.installation?.account ?? 'none'}</Text>
         {connection.installation && <>
           <Button title="List repositories" disabled={busy} onPress={action({ operation: 'repositories', id: connection.id }, value => setRepositories(current => ({ ...current, [connection.id]: value as Repository[] })))} />
           {repositories[connection.id] && <Text>{repositories[connection.id].length} repositories: {repositories[connection.id].slice(0, 20).map(repo => repo.full_name).join(', ')}</Text>}
-          {grant && <><Text>Approve current deployment: {grant.origin}{grant.subpath}. This allows repository reads and review draft/submission operations through this connection, within its installed permissions.</Text><Button title="Grant this deployment GitHub access" disabled={busy} onPress={action({ operation: 'grantOrigin', id: connection.id, ...grant })} /></>}
+           {grant && <><Text>Approve current deployment: {grant.origin}{grant.subpath}. This allows repository reads and review draft/submission operations through this connection, within its GitHub permissions.</Text><Button title="Grant this deployment GitHub access" disabled={busy} onPress={action({ operation: 'grantOrigin', id: connection.id, ...grant })} /></>}
         </>}
-        <Button title="Refresh credentials" disabled={busy} onPress={action({ operation: 'refresh', id: connection.id })} />
+        <Button title={connection.authType === 'pat' ? 'Check PAT' : 'Refresh credentials'} disabled={busy} onPress={action({ operation: connection.authType === 'pat' ? 'verifyPat' : 'refresh', id: connection.id })} />
         {connection.expiresAt && <Text>Access token expires {new Date(connection.expiresAt).toLocaleString()}</Text>}
       </>}
       {connection.hostedGrants.map(approved => <View key={approved.origin + approved.subpath}><Text>{approved.origin}{approved.subpath}</Text><Button title="Revoke GitHub deployment access" disabled={busy} onPress={action({ operation: 'revokeOrigin', id: connection.id, ...approved })} /></View>)}

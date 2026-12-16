@@ -77,7 +77,7 @@ test('native device auth/restart/refresh/streaming works without browser crypto,
   expect(await broker.handle({ operation: 'chatgptPoll', id: connection.id })).toBeNull();
   await broker.handle({ operation: 'grantOrigin', id: connection.id, origin: 'https://agent.example', subpath: '/pi-web/' });
   vi.advanceTimersByTime(61000); // Force rotating refresh before inference.
-  const service = new MobilePi(new S3Connections({ all: async () => [], get: async () => undefined, put: async () => {}, remove: async () => {} }), broker);
+  const service = new MobilePi(new S3Connections({ all: async () => [], get: async () => undefined, put: async () => {}, remove: async () => {} }, undefined, undefined, undefined, randomUUID), broker);
   // The page-side SDK has browser crypto; the native side of every RPC does not.
   const browserCrypto = { randomUUID };
   vi.stubGlobal('crypto', browserCrypto);

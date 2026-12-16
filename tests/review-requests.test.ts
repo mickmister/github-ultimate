@@ -488,27 +488,44 @@ test('process binding rejects unknown config pins, mismatched threads and featur
   expect(f.git.mutations).toHaveLength(0);
 });
 
-test.each(['allowed', 'missing-actions', 'missing-source', 'different-user', 'separate-app', 'network'])('authenticated broker dispatch route: %s', async mode => {
+test.each(['allowed', 'missing-actions', 'missing-source', 'different-user', 'separate-app', 'network', 'pat', 'pat-separate', 'pat-missing-contents'])('authenticated broker dispatch route: %s', async mode => {
   const f = processFixture();
+  const pat = mode.startsWith('pat'), separate = mode === 'separate-app' || mode === 'pat-separate';
   const record: ConnectionRecord = { id: scope.id, name: 'Storage', appId: 7, clientId: 'client', user: { id: 1, login: 'reviewer' }, installation: { id: 1, account: 'owner' }, tokens: { accessToken: 'storage-token', expiresAt: Date.now() + 999999 }, hostedGrants: [{ origin: 'https://review.test', subpath: '/' }] };
   const source: ConnectionRecord = { ...structuredClone(record), id: 'a6075abf-226e-4c88-977c-e11404e59f33', appId: 8, tokens: { accessToken: 'source-token', expiresAt: Date.now() + 999999 }, user: { id: mode === 'different-user' ? 2 : 1, login: 'source' } };
+  if (pat) for (const connection of [record, source]) {
+    connection.authType = 'pat'; delete connection.appId; delete connection.clientId;
+    connection.installation = { id: 1, account: connection.user!.login, kind: 'pat-account' };
+    connection.tokens!.accessToken = `github_pat_${connection === record ? 'storage' : 'source'}`;
+  }
   const records = new Map([[record.id, record], [source.id, source]]);
   const dispatches: any[] = [];
   let fail = true;
   const fetcher = vi.fn(async (url: any, init: RequestInit = {}) => {
     const path = String(url).replace('https://api.github.com', '');
-    const isSource = (init.headers as any)?.Authorization === 'Bearer source-token';
+    const isSource = (init.headers as any)?.Authorization === `Bearer ${source.tokens!.accessToken}`;
+    if (pat) {
+      expect(path).not.toContain('/installations');
+      if (path === '/user') return Response.json(isSource ? source.user : record.user);
+      if (path.startsWith('/user/repos?')) return Response.json([{ full_name: scope.repository, private: true, default_branch: 'main' }, ...(separate && !isSource ? [] : [{ full_name: 'mickmister/gh-agentic-workflows', private: false, default_branch: 'main' }])]);
+      if (path === `/repos/${scope.repository}` || path === '/repos/mickmister/gh-agentic-workflows') return Response.json({ full_name: path.slice('/repos/'.length), permissions: { push: true } });
+    }
     if (path.includes('/user/installations?')) return Response.json({ installations: [{ id: 1, app_id: isSource ? 8 : 7, account: { login: 'owner' }, permissions: { contents: 'write', actions: mode === 'missing-actions' ? 'read' : 'write' } }] });
     if (path.includes('/user/installations/1/repositories?')) return Response.json({ repositories: [{ full_name: scope.repository, private: true, default_branch: 'main' }, ...(mode === 'missing-source' || mode === 'separate-app' && !isSource ? [] : [{ full_name: 'mickmister/gh-agentic-workflows', private: false, default_branch: 'main' }])] });
     if (path.endsWith('/dispatches')) { dispatches.push({ body: JSON.parse(String(init.body)), token: (init.headers as any).Authorization }); if (mode === 'network' && fail) throw new TypeError('Network disconnected; dispatch outcome unknown'); return fail ? Response.json({ message: 'unavailable' }, { status: 503 }) : new Response(null, { status: 204 }); }
     const route = path.split('/git/')[1];
-    if (init.method === 'POST' || init.method === 'PATCH') return Response.json(await f.git.mutate(path, init.method, JSON.parse(String(init.body))));
+    if (init.method === 'POST' || init.method === 'PATCH') return mode === 'pat-missing-contents' ? Response.json({}, { status: 403 }) : Response.json(await f.git.mutate(path, init.method, JSON.parse(String(init.body))));
     const operation = route.startsWith('matching-refs/') ? 'gitRefs' : route.startsWith('commits/') ? 'gitCommit' : route.startsWith('trees/') ? 'gitTree' : 'gitBlob';
     return Response.json(await f.git.read({ operation, prefix: route.slice('matching-refs/'.length), oid: route.split('/')[1]?.split('?')[0] } as any));
   }) as typeof fetch;
   const store = { all: async () => structuredClone([...records.values()]), get: async (id: string) => structuredClone(records.get(id)), put: async (r: ConnectionRecord) => { records.set(r.id, structuredClone(r)); }, remove: async (id: string) => { records.delete(id); } };
-  const broker = new Connections(store, fetcher, undefined, undefined, undefined, undefined, { repository: 'mickmister/gh-agentic-workflows', workflow: 'qrspi-process.yml', ref: 'vk/46e5-vd-multi-instanc', ...(mode === 'separate-app' || mode === 'different-user' ? { sourceConnectionId: source.id } : {}) });
+  const broker = new Connections(store, fetcher, undefined, undefined, undefined, undefined, { repository: 'mickmister/gh-agentic-workflows', workflow: 'qrspi-process.yml', ref: 'vk/46e5-vd-multi-instanc', ...(separate || mode === 'different-user' ? { sourceConnectionId: source.id } : {}) });
   expect(await broker.handleHosted('https://review.test/', { operation: 'discover' })).toMatchObject({ capabilities: expect.arrayContaining(['reviewWrite', 'qrspiProcessReview']) });
+  if (mode === 'pat-missing-contents') {
+    await expect(broker.handleHosted('https://review.test/', f.input())).rejects.toThrow('HTTP 403');
+    expect(f.git.mutations).toHaveLength(0); expect(dispatches).toHaveLength(0);
+    return;
+  }
   const first = await broker.handleHosted('https://review.test/', f.input()) as any;
   expect(first.dispatch.state).toBe(mode === 'network' ? 'unknown' : 'failed');
   const entries = f.git.trees.get(f.git.commits.get(f.git.head)!)!;
@@ -518,13 +535,13 @@ test.each(['allowed', 'missing-actions', 'missing-source', 'different-user', 'se
   fail = false;
   const second = await broker.handleHosted('https://review.test/', f.input()) as any;
   expect(f.git.mutations).toHaveLength(count);
-  if (mode === 'allowed' || mode === 'separate-app' || mode === 'network') {
+  if (mode === 'allowed' || separate || mode === 'network' || pat) {
     expect(second.dispatch.state).toBe('dispatched');
     expect(second.snapshot).toBe(first.snapshot);
     expect(dispatches).toHaveLength(2);
     const exact = { resource: first.resource, version: first.version, snapshot: first.snapshot, reviewer: first.reviewer };
     expect(dispatches[1].body).toEqual({ ref: 'vk/46e5-vd-multi-instanc', inputs: { workspace: scope.workspace, process: 'pilot', bead: 'task-review', response: JSON.stringify(exact) } });
-    expect(dispatches[1].token).toBe(mode === 'separate-app' ? 'Bearer source-token' : 'Bearer storage-token');
+    expect(dispatches[1].token).toBe(`Bearer ${separate ? source.tokens!.accessToken : record.tokens!.accessToken}`);
   } else { expect(dispatches).toHaveLength(0); expect(second.dispatch.message).toMatch(/source|reviewer/i); }
 });
 

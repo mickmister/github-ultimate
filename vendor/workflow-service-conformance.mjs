@@ -19810,18 +19810,44 @@ var stored = external_exports.strictObject({
   cancellationRequested: external_exports.boolean(),
   recovery: recovery.optional(),
   session: sessionHead.optional(),
-  launch: external_exports.strictObject({
-    kind: external_exports.literal("github-app-user"),
-    userId: external_exports.string().regex(/^\d+$/),
-    installationId: external_exports.number().int().positive(),
-    repository: external_exports.string().min(1),
-    workspace: external_exports.string().min(1),
-    role: external_exports.enum(["write", "maintain", "admin"]),
-    actions: external_exports.literal("write"),
-    policyDigest: hash2.optional(),
-    sourceEffects: external_exports.array(external_exports.string())
-  }).optional(),
-  completion: turnCompletion.optional()
+  launch: external_exports.union([
+    external_exports.strictObject({
+      kind: external_exports.literal("local-host"),
+      hostId: external_exports.string().uuid(),
+      installationId: external_exports.never().optional(),
+      userId: external_exports.never().optional(),
+      repository: external_exports.string().min(1),
+      workspace: external_exports.string().min(1),
+      policyDigest: hash2,
+      sourceEffects: external_exports.array(external_exports.string())
+    }),
+    external_exports.strictObject({
+      kind: external_exports.enum(["github-app-user", "github-pat-user"]),
+      userId: external_exports.string().regex(/^\d+$/),
+      installationId: external_exports.number().int().positive(),
+      repository: external_exports.string().min(1),
+      workspace: external_exports.string().min(1),
+      role: external_exports.enum(["write", "maintain", "admin"]),
+      actions: external_exports.literal("write"),
+      policyDigest: hash2.optional(),
+      sourceEffects: external_exports.array(external_exports.string())
+    })
+  ]).optional(),
+  completion: turnCompletion.optional(),
+  nativeAttempts: external_exports.strictObject({ origins: external_exports.array(hash2).max(16), runs: external_exports.array(external_exports.string().regex(/^[a-f0-9]{8}$/)).max(4) }).optional(),
+  // Independent host observations never rewrite completed native/delivery facts.
+  hostLifecycle: external_exports.strictObject({
+    stage: external_exports.enum(["bootstrap", "execution", "retention", "settled", "unresolved"]),
+    observedAt: external_exports.number().int().nonnegative().safe(),
+    execution: external_exports.enum(["not-started", "active", "settled", "unknown"]),
+    retention: external_exports.enum(["not-started", "partial", "unknown", "retained"]),
+    objects: external_exports.number().int().nonnegative().max(1024),
+    bytes: external_exports.number().int().nonnegative().max(24e6),
+    manifest: hash2.optional(),
+    manifestLocator: external_exports.string().max(2e3).optional(),
+    manifestVersion: external_exports.string().max(200).optional(),
+    reason: external_exports.string().max(200).optional()
+  }).optional()
 });
 function canonical(value) {
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
@@ -19836,7 +19862,7 @@ function decodeRecord(text) {
   const value = stored.parse(JSON.parse(text));
   const { workspace, key } = value.receipt.resolved.intent;
   if (value.receipt.workspace !== workspace || value.receipt.id !== digest([workspace, value.actor, key]) || value.digest !== digest(value.receipt.resolved)) throw new Error("Stored admission identity mismatch");
-  if (value.launch && (value.actor !== `github:${value.launch.userId}` || value.receipt.workspace !== value.launch.workspace)) throw new Error("Launch principal mismatch");
+  if (value.launch && (value.actor !== (value.launch.kind === "local-host" ? `local:${value.launch.hostId}` : `github:${value.launch.userId}`) || value.receipt.workspace !== value.launch.workspace)) throw new Error("Launch principal mismatch");
   if (value.recovery && (value.recovery.fence !== value.recovery.continuations + 1 || value.phase !== "acknowledged" || value.recovery.state !== "active" && !value.recovery.stoppedEvidence || value.recovery.state === "checkpointed" && !value.recovery.checkpoint)) throw new Error("Invalid recovery lifecycle");
   return value;
 }
@@ -19887,6 +19913,12 @@ var AdmissionAuthority = class {
   }
   async update(current, patch) {
     const value = { ...current.value, ...patch, generation: randomUUID() };
+    const beforeAttempts = current.value.nativeAttempts, afterAttempts = value.nativeAttempts;
+    if (beforeAttempts && (!afterAttempts || beforeAttempts.origins.some((id) => !afterAttempts.origins.includes(id)) || beforeAttempts.runs.some((id) => !afterAttempts.runs.includes(id)))) throw Error("Native attempt links are append-only");
+    const beforeHost = current.value.hostLifecycle, afterHost = value.hostLifecycle;
+    if (beforeHost && (!afterHost || afterHost.observedAt < beforeHost.observedAt || afterHost.objects < beforeHost.objects || afterHost.bytes < beforeHost.bytes || beforeHost.retention === "retained" && (afterHost.retention !== "retained" || afterHost.manifest !== beforeHost.manifest)))
+      throw Error("Host lifecycle facts cannot regress");
+    if (afterHost?.retention === "retained" && !afterHost.manifest) throw Error("Retained evidence requires verified manifest");
     const delivery = current.value.receipt.result?.delivery;
     if (delivery) {
       const next2 = value.receipt.result?.delivery;
@@ -20013,7 +20045,7 @@ function ansiFormatter(colors2) {
   };
 }
 
-// node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/nostics-InlX4tmd.mjs
+// node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/nostics-InlX4tmd.mjs
 function makeColor(open2, close) {
   const o = `\x1B[${open2}m`;
   const c = `\x1B[${close}m`;
@@ -20053,7 +20085,7 @@ function defineDiagnostics$1(options) {
   });
 }
 
-// node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/serialization-iiTQ7n21.mjs
+// node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/serialization-iiTQ7n21.mjs
 var diagnostics = defineDiagnostics$1({
   docsBase: "https://devfra.me/errors",
   codes: {
@@ -20090,13 +20122,13 @@ var diagnostics = defineDiagnostics$1({
   }
 });
 
-// node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/validation-Cjy1P58H.mjs
+// node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/validation-Cjy1P58H.mjs
 function ensureAgentJsonSerializable(fnDef) {
   if (fnDef.agent && fnDef.jsonSerializable === false) throw diagnostics.DF0019({ name: fnDef.name });
   if (fnDef.agent && !fnDef.jsonSerializable) fnDef.jsonSerializable = true;
 }
 
-// node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/handler-DkLlj3-B.mjs
+// node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/handler-DkLlj3-B.mjs
 async function runStandardSchema(schema, value) {
   const result = schema["~standard"].validate(value);
   return result instanceof Promise ? await result : result;
@@ -20174,14 +20206,14 @@ async function getRpcHandler(definition, context) {
   return validating;
 }
 
-// node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/define-C8h-fyD3.mjs
+// node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/define-C8h-fyD3.mjs
 function createDefineWrapperWithContext() {
   return function defineRpcFunctionWithContext(definition) {
     return definition;
   };
 }
 
-// node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/rpc/index.mjs
+// node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/rpc/index.mjs
 var RpcFunctionsCollectorBase = class {
   context;
   definitions = /* @__PURE__ */ new Map();
@@ -20431,8 +20463,13 @@ async function invoke(context, tool, raw) {
 function workflowServices(authority, host) {
   async function principal(context, workspace) {
     const value = await host.principal();
-    if (value.kind !== "github-app-user" || !/^\d+$/.test(value.userId) || !Number.isSafeInteger(value.installationId) || value.installationId <= 0 || !["write", "maintain", "admin"].includes(value.role) || value.actions !== "write" || context.actor !== `github:${value.userId}` || workspace !== void 0 && workspace !== value.workspace)
-      throw new CapabilityError("Verified App user, installation, role and workspace required");
+    if (value.kind === "local-host") {
+      if (!external_exports.string().uuid().safeParse(value.hostId).success || !/^[a-f0-9]{64}$/.test(value.policyDigest) || context.actor !== `local:${value.hostId}` || workspace !== void 0 && workspace !== value.workspace)
+        throw new CapabilityError("Trusted local host and workspace required");
+      return value;
+    }
+    if (!["github-app-user", "github-pat-user"].includes(value.kind) || !/^\d+$/.test(value.userId) || !Number.isSafeInteger(value.installationId) || value.installationId <= 0 || !["write", "maintain", "admin"].includes(value.role) || value.actions !== "write" || context.actor !== `github:${value.userId}` || workspace !== void 0 && workspace !== value.workspace)
+      throw new CapabilityError("Verified GitHub user, configured scope, role and workspace required");
     return value;
   }
   async function owned(input2, context) {
@@ -20472,6 +20509,8 @@ function workflowServices(authority, host) {
           throw new CapabilityError("Intent key conflict");
         return existing.value.receipt;
       }
+      context.signal.throwIfAborted();
+      await context.authorize("workflow_run", input2);
       const pins = await resolve(input2, p);
       let admitted;
       try {
@@ -20510,7 +20549,8 @@ function actionsService(profile, authority, fetcher = fetch) {
     try {
       if (new URL(request.url).pathname !== "/v1/workflow" || request.method !== "POST") return new Response("Not found", { status: 404 });
       const bearer = request.headers.get("authorization");
-      if (!bearer || !/^Bearer ghu_[A-Za-z0-9_]+$/.test(bearer)) throw Error("GitHub App USER token required");
+      if (!bearer || bearer.length > 1100 || !/^Bearer (?:ghu_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+)$/.test(bearer)) throw Error("GitHub user token required");
+      const pat = !bearer.startsWith("Bearer ghu_");
       const text = await request.text();
       if (Buffer.byteLength(text) > 32e3) throw Error("Request exceeds bound");
       const input2 = requestSchema.parse(JSON.parse(text));
@@ -20529,17 +20569,25 @@ function actionsService(profile, authority, fetcher = fetch) {
       };
       const user = await api("/user");
       if (!profile.members.includes(String(user.id)) || typeof user.login !== "string") throw Error("Workspace member denied");
-      const installs = await api("/user/installations?per_page=100");
-      const install = installs.installations?.find((i) => i.id === input2.installationId && i.app_id === profile.appId);
-      if (install?.permissions?.actions !== "write") throw Error("App installation Actions grant denied");
-      const repos = await api(`/user/installations/${input2.installationId}/repositories?per_page=100`);
+      let repos;
+      if (!pat) {
+        const installs = await api("/user/installations?per_page=100");
+        const install = installs.installations?.find((i) => i.id === input2.installationId && i.app_id === profile.appId);
+        if (install?.permissions?.actions !== "write") throw Error("App installation Actions grant denied");
+        repos = await api(`/user/installations/${input2.installationId}/repositories?per_page=100`);
+      }
       for (const repository2 of /* @__PURE__ */ new Set([p.runtime.repository, profile.source.repository])) {
-        if (!repos.repositories?.some((r) => r.full_name === repository2)) throw Error("Installation repository denied");
+        if (!pat && !repos.repositories?.some((r) => r.full_name === repository2)) throw Error("Installation repository denied");
+        if (pat) {
+          const visible = await api(`/repos/${repository2}`);
+          if (visible.full_name !== repository2) throw Error("PAT repository denied");
+          await api(`/repos/${repository2}/actions/workflows?per_page=1`);
+        }
         const permission = await api(`/repos/${repository2}/collaborators/${encodeURIComponent(user.login)}/permission`);
         if (!["write", "maintain", "admin"].includes(permission.permission)) throw Error("Repository role denied");
       }
       const principal = {
-        kind: "github-app-user",
+        kind: pat ? "github-pat-user" : "github-app-user",
         userId: String(user.id),
         installationId: input2.installationId,
         repository: p.runtime.repository,

@@ -1,6 +1,6 @@
 {
   "purpose": "Private deterministic actual service conformance artifact; Node test only",
-  "sha256": "a4840518077f08fc094a65dbb5f159684fcdb21f1fd7520e0457508b643bc0cd",
+  "sha256": "1825b91e0ef4a400c196ddf050fd58c234ce6164393ad846ff8a5ddb5665ceee",
   "sources": {
     "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js": "bb08133b11b478c8e715038fff26ebea204d7fd5443fba31fe138b142d202efb",
     "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/core.js": "c7ce485c97263e42568d16b11bb4a90133221c7e807498a9273d70f41ba16ef6",
@@ -98,20 +98,20 @@
     "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/external.js": "c6b584ae70ba4e7132b2cd78c23ea4ecedc9828abf999edee312372e1fb453d6",
     "node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js": "32e7efd49a94a765f6d10a1a0a3c02c50c246def17c80c6f0225f85525d98505",
     "packages/workflow-tools/src/contracts.ts": "430ab6e35228714a4827301f67d014244f2b088273061d08fe0bb1905aa01286",
-    "packages/workflow-tools/src/admission.ts": "d63c0e5b06876b5dd73e59bbde0cd7b1953f1327975f615461596434235655e6",
+    "packages/workflow-tools/src/admission.ts": "ea31a80dc7b7a45b4133e59c1987e0b7e12d3ec18927c26f14ae59d16ce7bcdb",
     "node_modules/.pnpm/nostics@1.4.0/node_modules/nostics/dist/index.mjs": "3fc0bc55e251b3815030e0c8399653bc462cc34cefa3b0ac4b3dded3f2c1ebd0",
     "node_modules/.pnpm/nostics@1.4.0/node_modules/nostics/dist/formatters/ansi.mjs": "4397bf3a3f28ccbfbba54f3be270e89fb1318a149938db58539431703f302728",
-    "node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/nostics-InlX4tmd.mjs": "c5594419c88912be9f454877d2ee133a8ff822f0c4a9a7839c0c06789d22d2fc",
-    "node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/serialization-iiTQ7n21.mjs": "411c9ba0e7c59a68309c6b5ce799b62e67d6704ab543386f1981a153c77bd53d",
-    "node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/validation-Cjy1P58H.mjs": "197d42c4610a92b3fc6114bc1b75ba8486231bda480e32d9015337a3a895f9d0",
-    "node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/handler-DkLlj3-B.mjs": "b5936bfa8e5dff53fa737fe1cb37f0f5beb6fda55b7e61f419506482b6f33206",
-    "node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/define-C8h-fyD3.mjs": "ffdcc61d1228def3e4f484228f974a344fb172c32d18313f73a4cbe72eac86ff",
-    "node_modules/.pnpm/devframe@1.4.0_srvx@1.0.8/node_modules/devframe/dist/rpc/index.mjs": "38255bf87d9db1dfd62b8b345c51995e5a66f8ac59202ce6c3bef722e06ee857",
+    "node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/nostics-InlX4tmd.mjs": "c5594419c88912be9f454877d2ee133a8ff822f0c4a9a7839c0c06789d22d2fc",
+    "node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/serialization-iiTQ7n21.mjs": "411c9ba0e7c59a68309c6b5ce799b62e67d6704ab543386f1981a153c77bd53d",
+    "node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/validation-Cjy1P58H.mjs": "197d42c4610a92b3fc6114bc1b75ba8486231bda480e32d9015337a3a895f9d0",
+    "node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/handler-DkLlj3-B.mjs": "b5936bfa8e5dff53fa737fe1cb37f0f5beb6fda55b7e61f419506482b6f33206",
+    "node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/define-C8h-fyD3.mjs": "ffdcc61d1228def3e4f484228f974a344fb172c32d18313f73a4cbe72eac86ff",
+    "node_modules/.pnpm/devframe@1.4.0_@devframes+agentic@1.4.0_srvx@1.0.8/node_modules/devframe/dist/rpc/index.mjs": "38255bf87d9db1dfd62b8b345c51995e5a66f8ac59202ce6c3bef722e06ee857",
     "packages/workflow-tools/src/agent-result.ts": "2cfcd5cf930514f3bd0ca3d7c5c8a1459aa71ad90d2cc090ecd27815ba952ee0",
     "packages/workflow-tools/src/agent-invocation-contract.ts": "d805871aab5532452c50193082fc524353c9249f88513c5c4894c91923c566fd",
     "packages/workflow-tools/src/definitions.ts": "3eb27ca36f4efc7fecc7019ad03fc2ec162cc4b05cf28a70a3532bd8d68f576a",
-    "packages/workflow-tools/src/workflow-services.ts": "ecd35e0ad79957c36077f34a49399f72a0c8f13a03a6af3ff91ea2b417144201",
-    "packages/workflow-runtime/src/actions-service.ts": "86855c7a43e0b9bce697690f0ef526a8568f3dec760dacedfb5151d091086be0",
+    "packages/workflow-tools/src/workflow-services.ts": "cd82c4cf55d919a2106a29e6f0b0699d8dd8de7e014275b2da61c73392a54f69",
+    "packages/workflow-runtime/src/actions-service.ts": "cc6d96e993d26008f71a9eaaf5681f92405381ef5f8c982045be24a16e572dba",
     "packages/workflow-runtime/test/service-artifact.ts": "e8e2979b1d13c75d1bad0dbb9a19829344a2833eabdb17973051c13e9b3c8b21"
   }
 }
