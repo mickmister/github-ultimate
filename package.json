@@ -10,6 +10,7 @@
     "github-ultimate-form": "bin/github-ultimate-form"
   },
   "scripts": {
+    "lint:eas-preview": "oxlint scripts/eas-preview.mts",
     "lint:ui": "ol check --policy-dir .github/openlint --preset ui-mobile-first --target . src hosted webapp/src",
     "lint:ui:changed": "ol check --policy-dir .github/openlint --preset ui-mobile-first --changed --target .",
     "test:ui-policy": "vitest run tests/ui-policy.test.ts tests/presentation-geometry.test.ts",
@@ -90,6 +91,7 @@
     "@mickmister/openlint": "0.1.0",
     "@playwright/test": "^1.56.1",
     "@storybook/html-vite": "^10.6.6",
+    "@stylistic/eslint-plugin": "6.1.0",
     "@tsrs/wasm": "7.1.0-beta.tsrs5",
     "@types/chrome": "^0.1.24",
     "@types/node": "^22.19.0",
@@ -98,6 +100,7 @@
     "fake-indexeddb": "^6.2.8",
     "hyparquet": "1.34.1",
     "isomorphic-git": "1.45.7",
+    "oxlint": "1.56.0",
     "storybook": "^10.6.6",
     "typescript": "^5.9.3",
     "vite": "^7.3.7",
