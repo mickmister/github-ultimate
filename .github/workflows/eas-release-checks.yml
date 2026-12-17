@@ -1,0 +1,57 @@
+name: Offline EAS release checks
+# Covers both installed dependency closures, public config/plugin assets, and
+# mobile fingerprint inputs. UI application/browser behavior stays in UI CI;
+# these offline release tests do not bundle or execute UI application sources.
+on:
+  push:
+    paths: &release-paths
+      - '.github/workflows/*eas*.yml'
+      - '.github/workflows/mobile-build-local.yml'
+      - 'scripts/*eas*'
+      - 'scripts/*native*'
+      - 'scripts/portable-devframe.mjs'
+      - 'mobile/**'
+      - 'ui/app.config.*'
+      - 'ui/app.json'
+      - 'ui/assets/**'
+      - 'ui/plugins/**'
+      - 'ui/eas.json'
+      - 'ui/package.json'
+      - 'ui/pnpm-lock.yaml'
+      - 'ui/pnpm-workspace.yaml'
+      - 'ui/.npmrc'
+      - 'ui/tests/release.test.mts'
+      - 'ui/tests/update.test.mts'
+      - 'ui/tests/eas-cli-contract.test.mts'
+      - 'ui/tests/tsconfig.json'
+      - 'tests/release-tests/**'
+      - 'tests/eas-diagnostics.test.mjs'
+      - 'package.json'
+      # Root frozen install includes the webapp workspace, not its app sources.
+      - 'webapp/package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.gitignore'
+      - '.gitattributes'
+      - 'patches/**'
+      - 'vendor/**'
+  pull_request:
+    paths: *release-paths
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.0'
+      - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ui install --frozen-lockfile --ignore-scripts
+      - run: pnpm run test:release

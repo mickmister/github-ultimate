@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -89,30 +89,59 @@ r=call([]); console.log(r.stdout); console.error(r.stderr); process.exit(r.statu
     try { calls = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line)); } catch { /* branch guard can run no commands */ }
     const output = result.stdout + result.stderr;
     assert.doesNotMatch(output, /TOKEN|provisioning-device|secret-raw-data/);
-    return { ...result, output, calls };
+    return { ...result, output, calls, injected: existsSync(join(dir, 'injected')) };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const publishes = (result: ReturnType<typeof fixture>) => result.calls.filter(call => call.args[4] === 'update');
-test('publishes exact UI/preview/all command and reports runtime with matching binary, not delivery', () => {
+// Compare command identity and option values without coupling to option order.
+function assertCommand(args: string[] | undefined, target: string, command: string, options: Record<string, string | true>, positionals: string[] = []) {
+  assert.ok(args);
+  assert.deepEqual(args.slice(0, 5), ['--dir', target, 'exec', 'eas', command]);
+  const actual: Record<string, string | true> = {};
+  const remaining: string[] = [];
+  for (let i = 5; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.startsWith('--')) { remaining.push(arg); continue; }
+    assert.ok(!(arg in actual), `duplicate option ${arg}`);
+    actual[arg] = args[i + 1] !== undefined && !args[i + 1].startsWith('--') ? args[++i] : true;
+  }
+  assert.deepEqual(actual, options);
+  assert.deepEqual(remaining, positionals);
+}
+test('publishes UI preview to all platforms and reports matching binary, not delivery', () => {
   const result = fixture({ MATCH: 'yes' });
   assert.equal(result.status, 0, result.output);
-  assert.deepEqual(publishes(result).map(call => call.args), [[
-    '--dir', 'ui', 'exec', 'eas', 'update', '--platform', 'all', '--branch', 'approved-preview', '--environment', 'preview',
-    '--message', `ui ${sha}`, '--non-interactive', '--json',
-  ]]);
-  assert.deepEqual(result.calls.find(call => call.args[4] === 'env:exec')?.args,
-    ['--dir', 'ui', 'exec', 'eas', 'env:exec', 'preview', 'pnpm exec expo config --type public --json', '--non-interactive']);
+  assert.equal(publishes(result).length, 1);
+  assertCommand(publishes(result)[0].args, 'ui', 'update', {
+    '--platform': 'all', '--branch': 'approved-preview', '--environment': 'preview',
+    '--message': `ui ${sha}`, '--non-interactive': true, '--json': true,
+  });
+  assertCommand(result.calls.find(call => call.args[4] === 'env:exec')?.args, 'ui', 'env:exec',
+    { '--non-interactive': true }, ['preview', 'pnpm exec expo config --type public --json']);
   assert.match(result.output, new RegExp(sha));
   assert.match(result.output, new RegExp(runtime));
   assert.match(result.output, /matching-build-available/);
   assert.match(result.output, /device delivery is not verified/);
   for (const platform of ['ios', 'android']) {
-    assert.ok(result.calls.some(call => JSON.stringify(call.args) === JSON.stringify([
-      '--dir', 'ui', 'exec', 'eas', 'build:list', '--platform', platform, '--channel', 'v3-preview',
-      '--runtime-version', runtime, '--status', 'finished', '--distribution', 'internal',
-      '--app-identifier', 'dev.alohak.mobile.v3', '--limit', '1', '--non-interactive', '--json',
-    ])));
+    const call = result.calls.find(call => call.args[4] === 'build:list' && call.args[call.args.indexOf('--platform') + 1] === platform);
+    assertCommand(call?.args, 'ui', 'build:list', {
+      '--platform': platform, '--channel': 'v3-preview', '--runtime-version': runtime,
+      '--status': 'finished', '--distribution': 'internal', '--app-identifier': 'dev.alohak.mobile.v3',
+      '--limit': '1', '--non-interactive': true, '--json': true,
+    });
   }
+});
+test('mobile publisher passes shell-sensitive MESSAGE literally without executing it', () => {
+  // Shell builtins make the sentinel effective even with the fixture's restricted PATH.
+  const message = 'release with spaces "double" \'single\' $(: > injected) `: > injected` ; : > injected # & | *';
+  const result = fixture({ LEGACY: '1', MESSAGE: message });
+  assert.equal(result.status, 0, result.output);
+  assert.equal(publishes(result).length, 1);
+  const args = publishes(result)[0].args;
+  const index = args.indexOf('--message');
+  assert.notEqual(index, -1);
+  assert.equal(args[index + 1], message);
+  assert.equal(result.injected, false, 'MESSAGE must not execute shell commands');
 });
 test('new fingerprint publishes but requires explicit new binary, never starts build', () => {
   const result = fixture();
@@ -175,9 +204,10 @@ test('legacy preview permits approved push/manual source only, with both freshne
     assert.equal(denied.calls.length, 0);
     const allowed = fixture({LEGACY: '1', GITHUB_EVENT_NAME});
     assert.equal(allowed.status, 0, allowed.output);
-    assert.deepEqual(publishes(allowed)[0].args, ['--dir', 'mobile', 'exec', 'eas', 'update',
-      '--platform', 'ios', '--branch', 'approved-preview', '--environment', 'preview',
-      '--message', `Alohak ${sha}`, '--non-interactive', '--json']);
+    assertCommand(publishes(allowed)[0].args, 'mobile', 'update', {
+      '--platform': 'ios', '--branch': 'approved-preview', '--environment': 'preview',
+      '--message': `Alohak ${sha}`, '--non-interactive': true, '--json': true,
+    });
     for (const STALE of ['1', 'late']) {
       const stale = fixture({LEGACY: '1', GITHUB_EVENT_NAME, STALE});
       assert.equal(stale.status, 0);

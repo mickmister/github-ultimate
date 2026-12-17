@@ -28,7 +28,7 @@ jobs:
       - run: pnpm exec vitest run tests/mobile-*.test.ts
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui run check
-      - run: node --experimental-strip-types --test ui/tests/update.test.mts ui/tests/eas-cli-contract.test.mts
+      - run: pnpm run test:release
       - name: Publish fingerprint-scoped preview update
         run: node --experimental-strip-types scripts/eas-preview.mts
         env:

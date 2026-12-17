@@ -43,6 +43,7 @@
     "test:mobile": "playwright test --config playwright.mobile.config.ts",
     "check": "tsc --noEmit && pnpm run check:workflow-package",
     "test": "vitest run",
+    "test:release": "node --experimental-strip-types --test tests/release-tests/*.test.mjs tests/eas-diagnostics.test.mjs ui/tests/release.test.mts ui/tests/update.test.mts ui/tests/eas-cli-contract.test.mts",
     "test:browser": "playwright test",
     "check:workflow-package": "tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --skipLibCheck false tests/fixtures/workflow-package-types.mts",
     "test:tsrs": "playwright test --config playwright.tsrs.config.ts",
