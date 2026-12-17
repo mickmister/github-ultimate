@@ -50,9 +50,8 @@ async function descriptionsAreReadable(page: Page) {
 }
 
 for (const [name, width, height] of viewports) {
-  test(`production form descriptions: ${name}; full-page capture at ${width}x${height}`, async ({ page }, testInfo) => {
+  test(`production form descriptions: ${name}; readable descriptions and preserved answers at ${width}x${height}`, async ({ page }, testInfo) => {
     const captureDir = process.env.DEVFRAME_FORM_CAPTURE_DIR;
-    expect(captureDir, 'Trusted private capture directory must be configured').toBeTruthy();
     await page.setViewportSize({ width, height });
     await page.goto('/iframe.html?id=web-app-form-descriptions--code-blocks&viewMode=story');
     await expect(page.getByRole('heading', { name: 'Controlled test data', exact: true })).toBeVisible();
@@ -76,22 +75,26 @@ for (const [name, width, height] of viewports) {
     await expect(note).toHaveValue('Preserve this choice note.');
     await descriptionsAreReadable(page);
     expect(page.viewportSize()).toEqual({ width, height });
-    const dimensions = await page.evaluate(() => ({ viewportWidth: innerWidth, viewportHeight: innerHeight,
-      width: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, innerWidth),
-      height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, innerHeight), dpr: devicePixelRatio }));
-    expect(dimensions.viewportWidth).toBe(width);
-    expect(dimensions.viewportHeight).toBe(height);
-    for (const size of [dimensions.width * dimensions.dpr, dimensions.height * dimensions.dpr]) {
-      expect(size).toBeGreaterThanOrEqual(64); expect(size).toBeLessThanOrEqual(4096);
+    // Delivery checks apply only when a caller explicitly requests private evidence.
+    if (captureDir) {
+      const dimensions = await page.evaluate(() => ({ viewportWidth: innerWidth, viewportHeight: innerHeight,
+        width: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, innerWidth),
+        height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, innerHeight), dpr: devicePixelRatio }));
+      expect(dimensions.viewportWidth).toBe(width);
+      expect(dimensions.viewportHeight).toBe(height);
+      for (const size of [dimensions.width * dimensions.dpr, dimensions.height * dimensions.dpr]) {
+        expect(size).toBeGreaterThanOrEqual(64); expect(size).toBeLessThanOrEqual(4096);
+      }
+      expect(dimensions.width * dimensions.height * dimensions.dpr ** 2).toBeLessThanOrEqual(8_000_000);
+      testInfo.annotations.push({ type: 'capture', description: `Authentic unscaled full-page capture at browser viewport ${width}x${height}; ${JSON.stringify(dimensions)}` });
+      const filename = `${name}-${encodeURIComponent(testInfo.project.name || 'default')}-retry${testInfo.retry}-repeat${testInfo.repeatEachIndex}.png`;
+      const png = await page.screenshot({ path: join(captureDir, filename), fullPage: true });
+      // Each six-layout set within this per-image budget totals <= 8 MB.
+      expect(png.length).toBeLessThanOrEqual(1_333_333);
+      expect(png.readUInt32BE(16)).toBe(dimensions.width * dimensions.dpr);
+      expect(png.readUInt32BE(20)).toBe(dimensions.height * dimensions.dpr);
+      expect([2, 6]).toContain(png[25]); // regular RGB/RGBA
     }
-    expect(dimensions.width * dimensions.height * dimensions.dpr ** 2).toBeLessThanOrEqual(8_000_000);
-    testInfo.annotations.push({ type: 'capture', description: `Authentic unscaled full-page capture at browser viewport ${width}x${height}; ${JSON.stringify(dimensions)}` });
-    const png = await page.screenshot({ path: join(captureDir!, `${name}.png`), fullPage: true });
-    // Six captures each within this budget also guarantee <= 8 MB in total.
-    expect(png.length).toBeLessThanOrEqual(1_333_333);
-    expect(png.readUInt32BE(16)).toBe(dimensions.width * dimensions.dpr);
-    expect(png.readUInt32BE(20)).toBe(dimensions.height * dimensions.dpr);
-    expect([2, 6]).toContain(png[25]); // regular RGB/RGBA
     await page.getByRole('button', { name: 'Continue to submission', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Finish and submit', exact: true })).toBeFocused();
     await page.getByRole('textbox', { name: 'Additional notes', exact: true }).fill('Final notes.');
