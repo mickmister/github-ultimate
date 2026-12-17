@@ -1,98 +1,92 @@
-# Combined Alohak preview OTA
+# Explicit EAS updates
 
-`ui-update-eas.yml` is the **only preview publishing workflow**. It accepts every
-push to Git branch `vk/46e5-vd-multi-instanc` and manual dispatch on that branch.
-Manual preview must use this workflow, not `mobile-update-eas.yml`; the latter
-has no push trigger and accepts only explicit development/production operations.
-Binary workflows and the shared EAS shell helper remain unchanged. The integrated
-Pages changes are described separately in `ui-preview-delivery.md`.
+`.github/workflows/ui-update-eas.yml` is the single serialized latest-source
+operation for `vk/46e5-vd-multi-instanc`. It intentionally has no path filter.
+Pushes and manual reruns (including old event SHAs) fetch and detach the latest
+approved branch before installing dependencies and running checks. Every mutation
+checks both HEAD and the current remote branch tip again immediately beforehand.
+A stale target fails closed; a later source move cannot retroactively undo an
+already completed publication.
 
-## Source binding and concurrency
+## Approved destinations
 
-The one non-cancelling `eas-update-preview` group may coalesce pending runs.
-Every surviving operation publishes **both UI and legacy**, always UI first;
-there is no target-specific pending work to lose. All-path triggers conservatively
-include source/assets/config/locks, root `src`, `hosted`, and future shared-core
-imports. Currently UI resolves its own `ui/src` tree via `ui/metro.config.js`.
-Docs-only/server-only changes are intentional false positives for both targets.
+| Order | App | Channel | EAS branch | Expo environment | Native identity |
+| --- | --- | --- | --- | --- | --- |
+| 1 | UI | `v3-development` | `v3-development` | `development` | `dev.alohak.mobile.v3` |
+| 2 | Legacy | `preview` | `preview` | `preview` | `dev.alohak.mobile` |
 
-After the serialized operation starts, `scripts/eas-preview.mts bind` fetches the
-approved remote branch and detaches checkout at that tip. This is a local checkout,
-not a force push or remote history edit. Binding occurs **before frozen installs
-and checks**. The original event SHA and selected source SHA are recorded separately.
-An old rerun/manual invocation replacing a newer pending event therefore still
-covers the latest branch tip, rather than skipping the old event SHA and losing
-all pending publication. Both app publishers receive the same bound SHA.
+The delivered UI development binary listens on `v3-development`. There is no
+`v3-preview` auto-update destination. The `v3-preview` profile remains in
+`ui/eas.json` for separately requested build work. Auto destinations are checked-in
+workflow literals, not GitHub repository variables. During migration,
+`EAS_PREVIEW_BRANCH` was removed and `EAS_V3_PREVIEW_BRANCH` was already absent. Expo token,
+owner and project remain secrets. The required project is
+`c198f19d-590b-4362-85f8-9e48c34db45a`.
 
-Freshness is rechecked before the combined operation and twice in each target.
-A newer push arriving during work queues another latest-tip operation. Superseded
-required targets fail the combined operation rather than claiming success. UI
-failure prevents legacy publication. Legacy failure after UI success is a partial
-effect, not a rollback. There are no automatic retries: inspect Expo before rerunning
-an uncertain publication. Existing GitHub reruns use their original workflow
-revision; retire pre-migration publisher runs before activation.
+## Visible commands and safety
 
-## Routing, identity and runtime
+Actual `eas config`, `channel:view`, paginated `channel:list`, `update`, and
+`build:list` commands are in named YAML steps. No helper publishes. The small
+`scripts/eas-update-check.mts` helper binds/checks Git source and validates JSON.
+It never invokes EAS. Build workflows continue to use `scripts/eas-release.sh`;
+its separate raw-build-output policy is unchanged.
 
-The user confirmed EAS branch **preview** and channel **preview**. Set repository
-variable `EAS_PREVIEW_BRANCH=preview`; this is the existing EAS branch, distinct
-from the Git source branch. Remote mapping exclusivity remains unverified.
-The explicit configured routing guard is retained; missing configuration fails
-closed. Shared policy checks `channel:view preview`, requiring an active, single,
-unconditional version-0 mapping to that exact EAS branch. It enumerates
-`channel:list` in supported 25-item pages until an empty page, bounded at 10,000
-channels, rejecting any other channel sharing the branch ID (including production).
-Malformed/unsupported/multibranch/rollout mappings and provider errors refuse
-publication. Actual pinned eas-cli 27.7.2 contracts are in `channel/queries.js`,
-`commands/channel/list.js`, and `graphql/queries/ChannelQuery.js`:
-`{currentPage: channel}` for view, `{currentPage: Channel[]}` for list, and
-`branchMapping` is a JSON string with `{version:0,data:[{branchId,branchMappingLogic:'true'}]}`.
+Before any EAS command, local checks require nonempty `EXPO_TOKEN`, a valid
+`EXPO_OWNER` slug and the exact approved `EXPO_PROJECT_ID`, with named errors
+and no secret values. Each target then uses direct `eas config --platform ios
+--profile ... --non-interactive --json`, writing stdout to a runner-private file.
+Profiles are UI `v3-development`, automatic legacy `preview`, and manual legacy
+`$PROFILE`. The pinned Config command queries server variables and propagates
+environment-query failures visibly with a nonzero exit under CI; no PTY or
+interactive authentication mode is used. Checks validate its `{buildProfile,
+appConfig}` response, exact resolved environment, app identity and fingerprint
+policy. Since profile env overrides server values in Config but not EAS Update,
+all profile overrides are rejected except mobile's known build-only
+`OPENLINT_SKIP_NATIVE_BUILD=1`, which mobile app config does not read. Raw profile
+env values are never printed. Offline real Config tests cover inherited profiles,
+server/profile precedence and query failures in both installed CLI closures.
+`channel:view` supports
+`--non-interactive`; its `--json` already implies noninteractive operation.
+CLI diagnostics are visible, subject to GitHub secret masking; do not
+print private credentials, signing/device responses or arbitrary receipt JSON.
 
-Both publication commands use `--branch <approved-EAS-branch> --environment preview`,
-not mutable `--channel` routing. UI and legacy publish all platforms with the
-bound source SHA. Remote checks are not atomic: operators must restrict external
-channel edits and branch deletion/recreation while publishing. No mappings are
-created or modified by the guard. Environment/identity reads are also separate
-provider operations; preview variables must remain stable and must not override
-credentials or the selected Alohak identity.
+For the combined auto operation, routing must be a single unpaused, nonrollout branch mapping. Inventory pagination
+continues through an empty page, including all other channels, and rejects shared
+branches and changed mappings. No channel creation or routing mutation is done.
+Fingerprint policy and environment-specific project/app identity are required.
 
-UI and legacy preview validate project `c198f19d-590b-4362-85f8-9e48c34db45a`,
-configured owner, Alohak slug/scheme, native identifiers, update URL and fingerprint
-policy. UI pins EAS CLI 27.7.2, Node 22.23.0 and pnpm 12.18.0 in its isolated
-workspace. No native runtime override or automatic paid binary build occurs.
+UI runs first. Any UI validation, publication, receipt or compatibility-query
+failure blocks legacy. There are no automatic retries. A failed update call may
+already have published; inspect Expo before a manual retry. After a successful
+update command the log explicitly says **published**, even if later parsing or
+compatibility reporting fails. It cannot roll back the UI when legacy fails.
 
-`expo-updates` 56.0.28 was missing as a UI dependency and is now explicitly pinned.
-Do not assume the existing finished binary is OTA-capable. Request a new binary
-explicitly after review. Matching-runtime installed preview binaries can receive
-compatible JS/assets; a native/plugin/fingerprint change cannot upgrade native code.
-UI receipts record platform, group, source and fingerprint runtime. Filtered EAS
-build queries report `matching-build-available` (not proof of installation/delivery)
-or `needs-new-binary` (no finished matching internal preview build found). Build
-history is not an installed-device inventory. Nonmatching binaries never receive
-the new runtime. Build-query failure after publication leaves delivery unknown.
+Receipts validate the pinned CLI adapter's array shape (`branch` string,
+`runtimeVersion` string, `group`, `platform`, `gitCommitHash`). Reports identify
+bound source, channel/branch/environment, runtime, and direct Expo update-group
+links. Matching-runtime build queries observe finished eligible binaries, not
+installation or device delivery. A missing match requires an explicitly requested
+new binary; no build starts automatically.
 
-Raw provider stdout/stderr and arbitrary error/receipt data remain private; only
-allowlisted receipts are rendered. The legacy path preserves the delivered shell
-helper's public-config restoration and safe summary. No artifacts are uploaded.
-No browser/export/tests were added to binary workflows.
+## Manual legacy update
 
-## Qualification and operator setup
+`.github/workflows/mobile-update-eas.yml` accepts explicit manual `development`
+or `production` only. Direct `eas update --channel "$PROFILE"` uses the selected
+channel's **existing mapping**, without requiring a same-named or exclusive branch.
+Config uses the selected Expo environment. Platform is retained and MESSAGE is
+passed as a literal quoted environment value, never shell source. Explicit manual
+dispatch may select a tag/source; it does not impose the auto branch-tip gate.
+Receipts validate source/platform and report the actual branch from EAS's response
+with direct update links. Manual reporting does not query matching builds or
+infer that a production store build needs replacing. Installation/delivery remain
+unknown.
 
-- Confirm `EAS_PREVIEW_BRANCH`, preview mapping exclusivity, and existing
-  `EXPO_TOKEN`, `EXPO_PROJECT_ID`, `EXPO_OWNER` secrets. Token needs preview env,
-  channel inventory, update publish and build-list access. GitHub needs contents
-  read and authenticated fetch. Preserve optional legacy entry URL secret.
-- Restrict external publishers/channel editors and retire old workflow runs.
-- Fresh frozen root/UI installs and local static checks passed in the integrated
-  worktree using an existing pnpm store (not a clean cache); see
-  `ui-integration-qualification.md`. CI/provider/device delivery remains separate
-  qualification. No provider call or device-delivery test is part of offline proof.
-- Explicitly authorize/build/install an OTA-enabled binary, then verify actual
-  matching-runtime receipt on device. Never infer delivery from publication alone.
+## Offline verification and provider unknowns
 
-Offline tests execute the actual orchestration and app entrypoints with fake
-provider/git processes, including old-event latest-tip binding, both targets,
-manual/source policy, partial failure, freshness, routing, privacy and runtimes.
-`ui/tests/eas-cli-contract.test.mts` loads installed eas-cli 27.7.2's real flag
-parser and proves page size 25 is accepted and 100 rejected without network.
-Run `node --experimental-strip-types --test ui/tests/update.test.mts ui/tests/eas-cli-contract.test.mts`.
+Run fresh pinned pnpm installs with `--frozen-lockfile --ignore-scripts` at root
+and in `ui`, then `pnpm run test:release`. The release suite executes actual named
+workflow shell blocks with controlled Git/EAS executables and checks real installed
+CLI parser execution, real Config failure paths and JSON adapter output without authentication or network.
+These checks do not establish current provider routing, environment values,
+published compatibility, installation or device delivery. Verify those separately
+under authorized provider access; never infer them from offline fixtures.

@@ -237,7 +237,7 @@ same-run/attempt capacity. Re-run all jobs to produce current-attempt artifacts;
 consumer-only reruns fail closed rather than using older inputs.
 
 The primary operator prerequisite is Expo authentication and the explicit
-`EAS_PREVIEW_BRANCH=preview` guard. EAS branch **preview** and channel **preview**
+checked-in legacy `preview` destination guard. EAS branch **preview** and channel **preview**
 are user-confirmed; remote routing exclusivity remains unverified. No OTA/provider
 mapping changes were made. Actual CI handoffs/readback, device keyboard
 behavior, WebKit, a separately

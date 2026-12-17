@@ -3,7 +3,7 @@
   "jsPlugins": ["@stylistic/eslint-plugin"],
   "overrides": [
     {
-      "files": ["scripts/eas-preview.mts"],
+      "files": ["scripts/eas-update-check.mts"],
       "rules": {
         "@stylistic/padding-line-between-statements": [
           "error",

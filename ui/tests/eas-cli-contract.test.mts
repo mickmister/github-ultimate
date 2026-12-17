@@ -1,46 +1,112 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-const require = createRequire(new URL('../package.json', import.meta.url));
 
-test('actual preview inventory pagination is accepted by the installed CLI offline', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'eas-cli-contract-'));
+const require = createRequire(new URL('../package.json', import.meta.url));
+const closures = [new URL('../package.json', import.meta.url), new URL('../../mobile/package.json', import.meta.url)];
+
+test('both pinned oclif parsers execute workflow flag/value contracts under CI', async () => {
+  const previous = process.env.CI;
+  process.env.CI = '1';
   try {
-    // Validate production options with the real installed parser, but return only
-    // fixture channel data: no CLI execution/authentication/provider requests.
-    const commandPath = require.resolve('eas-cli/build/commands/channel/list.js');
-    writeFileSync(join(dir, 'pnpm'), `#!${process.execPath}
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-const channel = { id: 'channel', name: 'v3-preview', isPaused: false,
-  branchMapping: JSON.stringify({version: 0, data: [{branchId: 'branch', branchMappingLogic: 'true'}]}),
-  updateBranches: [{id: 'branch', name: 'approved-preview'}] };
-(async () => {
-  if (args[4] === 'channel:view') return console.log(JSON.stringify({currentPage: channel}));
-  if (args[4] !== 'channel:list') process.exit(98);
-  const command = require(${JSON.stringify(commandPath)}).default;
-  const limit = await command.flags.limit.parse(args[args.indexOf('--limit') + 1]);
-  const offset = Number(args[args.indexOf('--offset') + 1]);
-  fs.appendFileSync(${JSON.stringify(join(dir, 'pages'))}, JSON.stringify({limit, offset}) + '\\n');
-  console.log(JSON.stringify({currentPage: offset === 0 ? [channel] : []}));
-})().catch(() => process.exit(17));
-`, { mode: 0o755 });
-    const policy = new URL('../../scripts/eas-preview-policy.mts', import.meta.url).href;
-    const result = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e',
-      `import { previewDestination } from ${JSON.stringify(policy)}; console.log(previewDestination('ui'));`], {
-      encoding: 'utf8', env: { ...process.env, PATH: dir, EAS_V3_PREVIEW_BRANCH: 'approved-preview' },
+    for (const url of closures) {
+      const closure = createRequire(url);
+      assert.equal(closure('eas-cli/package.json').version, '27.7.2');
+      const { Parser } = closure(closure.resolve('@oclif/core', { paths: [closure.resolve('eas-cli/package.json')] }));
+      const cases: [string, string[], Record<string, unknown>][] = [
+        ['config', ['--platform', 'ios', '--profile', 'v3-development', '--non-interactive', '--json'], { platform: 'ios', profile: 'v3-development', 'non-interactive': true, json: true }],
+        ['channel/view', ['v3-development', '--json'], { json: true, 'non-interactive': true }],
+        ['channel/view', ['preview', '--json', '--non-interactive'], { json: true, 'non-interactive': true }],
+        ['channel/list', ['--limit', '25', '--offset', '50', '--non-interactive', '--json'], { limit: 25, offset: 50, json: true }],
+        ['update/index', ['--platform', 'all', '--branch', 'v3-development', '--environment', 'development', '--message', 'literal $text', '--non-interactive', '--json'], { platform: 'all', branch: 'v3-development', environment: 'development', message: 'literal $text', json: true }],
+        ['update/index', ['--platform', 'android', '--channel', 'production', '--environment', 'production', '--message', 'literal $text', '--non-interactive', '--json'], { platform: 'android', channel: 'production', environment: 'production', message: 'literal $text', json: true }],
+        ['build/list', ['--platform', 'ios', '--channel', 'preview', '--runtime-version', 'abc', '--status', 'finished', '--distribution', 'internal', '--app-identifier', 'dev.alohak.mobile', '--limit', '1', '--non-interactive', '--json'], { platform: 'ios', channel: 'preview', 'runtime-version': 'abc', status: 'finished', distribution: 'internal', 'app-identifier': 'dev.alohak.mobile', limit: 1, json: true }],
+      ];
+      for (const [path, argv, expected] of cases) {
+        const command = closure(`eas-cli/build/commands/${path}.js`).default;
+        const parsed = await Parser.parse(argv, command);
+        for (const [key, value] of Object.entries(expected)) assert.equal(parsed.flags[key], value, `${path} --${key}`);
+      }
+    }
+  } finally {
+    if (previous === undefined) delete process.env.CI;
+    else process.env.CI = previous;
+  }
+});
+
+test('real Config resolves selected server environment, JSON shape and profile precedence under CI; query failure is visible and nonzero', () => {
+  for (const url of closures) for (const profile of (url.pathname.includes('/mobile/') ? ['development', 'preview', 'production'] : ['v3-development'])) for (const mode of ['query', 'success', 'precedence']) {
+    // Real Config parser, eas.json inheritance, evaluator, JSON renderer and catch.
+    // Substitute only dynamic context and the provider query; no terminal or network.
+    const code = `
+      const {createRequire}=require('node:module');
+      const r=createRequire(${JSON.stringify(url.pathname)});
+      const assert=require('node:assert/strict');
+      const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+      const deny=()=>{throw new Error('Network forbidden in offline Config test')};
+      require('node:http').request=deny;require('node:https').request=deny;global.fetch=deny;
+      const C=r('eas-cli/build/commands/config.js').default;
+      const {Parser}=r(r.resolve('@oclif/core',{paths:[r.resolve('eas-cli/package.json')]}));
+      const {EnvironmentVariablesQuery}=r('eas-cli/build/graphql/queries/EnvironmentVariablesQuery.js');
+      const mode=${JSON.stringify(mode)},profile=${JSON.stringify(profile)};
+      const environment=profile==='v3-development'?'development':profile;
+      const projectId='c198f19d-590b-4362-85f8-9e48c34db45a';
+      const projectDir=fs.mkdtempSync(path.join(os.tmpdir(),'eas-config-contract-'));
+      const eas=JSON.parse(fs.readFileSync(path.join(path.dirname(${JSON.stringify(url.pathname)}),'eas.json'),'utf8'));
+      if(mode==='precedence')eas.build[profile].env={CONFIG_PROBE:'profile-value'};
+      fs.writeFileSync(path.join(projectDir,'eas.json'),JSON.stringify(eas));
+      const c=new C([],{});let queried=false,calls=0;
+      c.parse=()=>Parser.parse(['--platform','ios','--profile',profile,'--non-interactive','--json'],C);
+      c.getContextAsync=async(_,options)=>{
+        assert.equal(options.nonInteractive,true);
+        assert.equal(options.withServerSideEnvironment,null);
+        return {projectDir,getDynamicLoggedInAsync:async()=>({graphqlClient:{}}),
+          getDynamicPublicProjectConfigAsync:async opts=>{
+            calls++;
+            if(queried)assert.equal(opts.env.CONFIG_PROBE,mode==='precedence'?'profile-value':'server-value');
+            return {projectId,exp:{name:'offline-app',extra:{probe:opts.env?.CONFIG_PROBE}}};
+          }};
+      };
+      EnvironmentVariablesQuery.byAppIdWithSensitiveAsync=async(_,args)=>{
+        assert.equal(args.appId,projectId);assert.equal(args.environment,environment);
+        queried=true;
+        if(mode==='query')throw new Error('underlying environment query denied');
+        return [{name:'CONFIG_PROBE',value:'server-value'}];
+      };
+      (async()=>{
+        try{await c.runAsync();assert.equal(calls,2);assert.equal(queried,true)}
+        catch(e){try{await c.catch(e)}catch{process.exitCode=1}}
+        finally{fs.rmSync(projectDir,{recursive:true,force:true})}
+      })();
+    `;
+    const result = spawnSync(process.execPath, ['-e', code], {
+      env: { ...process.env, CI: '1', EXPO_TOKEN: 'offline-token', EXPO_NO_TELEMETRY: '1', SENTRY_DSN: '' },
+      encoding: 'utf8', timeout: 15000,
     });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), 'approved-preview');
-    const pages: {limit: number; offset: number}[] = readFileSync(join(dir, 'pages'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    assert.equal(pages.length, 2, 'read until an empty page');
-    assert.equal(pages[0].offset, 0);
-    assert.equal(pages[1].offset, pages[0].limit, 'advance by the accepted page size');
-    const command = require('eas-cli/build/commands/channel/list.js').default;
-    await assert.rejects(() => command.flags.limit.parse('100'), /between 1 and 25/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    const output = result.stdout + result.stderr;
+    assert.equal(result.error, undefined, output);
+    if (mode === 'query') {
+      assert.notEqual(result.status, 0, output);
+      assert.match(output, /underlying environment query denied/);
+      assert.match(output, new RegExp(`Failed to pull env variables for environment ${profile === 'v3-development' ? 'development' : profile}`));
+      assert.equal(result.stdout.trim(), '');
+    } else {
+      assert.equal(result.status, 0, output);
+      const config = JSON.parse(result.stdout);
+      assert.equal(config.buildProfile.environment, profile === 'v3-development' ? 'development' : profile);
+      assert.equal(config.appConfig.extra.probe, mode === 'precedence' ? 'profile-value' : 'server-value');
+      assert.equal(config.appConfig.name, 'offline-app');
+      if (url.pathname.includes('/mobile/')) assert.equal(config.buildProfile.env.OPENLINT_SKIP_NATIVE_BUILD, '1');
+    }
+  }
+});
+
+test('pinned CLI update JSON adapter yields actual branch/runtime/source receipt fields', () => {
+  const { getUpdateJsonInfosForUpdates } = require('eas-cli/build/update/utils.js');
+  const [receipt] = getUpdateJsonInfosForUpdates([{id:'update-id',group:'group-id',branch:{name:'v3-development'},runtime:{version:'fingerprint'},platform:'ios',gitCommitHash:'source'}]);
+  assert.equal(receipt.branch,'v3-development');
+  assert.equal(receipt.runtimeVersion,'fingerprint');
+  assert.equal(receipt.gitCommitHash,'source');
+  assert.equal(receipt.group,'group-id');
 });

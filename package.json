@@ -10,7 +10,7 @@
     "github-ultimate-form": "bin/github-ultimate-form"
   },
   "scripts": {
-    "lint:eas-preview": "oxlint scripts/eas-preview.mts",
+    "lint:eas-preview": "oxlint scripts/eas-update-check.mts",
     "lint:ui": "ol check --policy-dir .github/openlint --preset ui-mobile-first --target . src hosted webapp/src",
     "lint:ui:changed": "ol check --policy-dir .github/openlint --preset ui-mobile-first --changed --target .",
     "test:ui-policy": "vitest run tests/ui-policy.test.ts tests/presentation-geometry.test.ts",

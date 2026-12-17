@@ -31,7 +31,7 @@ Ordinary Playwright debug traces/reports/screenshots remain allowed browser-test
 artifacts, including their browser request events.
 
 Parent coordinates source integration/push and live CI/Pages verification. Expo
-authentication and the explicit `EAS_PREVIEW_BRANCH=preview` routing guard remain
+authentication and the explicit checked-in legacy `preview` destination routing guard remain
 operator concerns for OTA, not Pages. The user confirmed EAS branch **preview**
 and channel **preview**; remote routing exclusivity remains unverified. No provider
 mapping or OTA behavior is changed here.
