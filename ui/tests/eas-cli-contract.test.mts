@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 const require = createRequire(new URL('../package.json', import.meta.url));
 const closures = [new URL('../package.json', import.meta.url), new URL('../../mobile/package.json', import.meta.url)];
 
-test('both pinned oclif parsers execute workflow flag/value contracts under CI', async () => {
+void test('both pinned oclif parsers execute workflow flag/value contracts under CI', async () => {
   const previous = process.env.CI;
   process.env.CI = '1';
   try {
@@ -35,7 +35,7 @@ test('both pinned oclif parsers execute workflow flag/value contracts under CI',
   }
 });
 
-test('real Config resolves selected server environment, JSON shape and profile precedence under CI; query failure is visible and nonzero', () => {
+void test('real Config resolves selected server environment, JSON shape and profile precedence under CI; query failure is visible and nonzero', () => {
   for (const url of closures) for (const profile of (url.pathname.includes('/mobile/') ? ['development', 'preview', 'production'] : ['v3-development'])) for (const mode of ['query', 'success', 'precedence']) {
     // Real Config parser, eas.json inheritance, evaluator, JSON renderer and catch.
     // Substitute only dynamic context and the provider query; no terminal or network.
@@ -102,7 +102,7 @@ test('real Config resolves selected server environment, JSON shape and profile p
   }
 });
 
-test('pinned CLI update JSON adapter yields actual branch/runtime/source receipt fields', () => {
+void test('pinned CLI update JSON adapter yields actual branch/runtime/source receipt fields', () => {
   const { getUpdateJsonInfosForUpdates } = require('eas-cli/build/update/utils.js');
   const [receipt] = getUpdateJsonInfosForUpdates([{id:'update-id',group:'group-id',branch:{name:'v3-development'},runtime:{version:'fingerprint'},platform:'ios',gitCommitHash:'source'}]);
   assert.equal(receipt.branch,'v3-development');

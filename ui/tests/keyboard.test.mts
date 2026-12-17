@@ -63,7 +63,7 @@ function harness() {
 // actual controller in conversations.test.mts; these tests cover composer focus.
 
 for (const platform of ['native', 'web']) {
-  test(`${platform}: real provider and composer route accepted/rejected sends and share input ref`, () => {
+  void test(`${platform}: real provider and composer route accepted/rejected sends and share input ref`, () => {
     const h = harness();
     const { ChatProvider } = h.load('../src/components/chat/chat-context.tsx');
     let accepted = false;

@@ -4,7 +4,7 @@ import { ForegroundAccess } from '../src/chat/app-state.ts';
 import { mountConversation } from '../src/chat/provider-lifecycle.ts';
 import { fixture, deferred } from './conversations.test.mts';
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
-test('actual provider wiring fences AppState pending refresh, suspends polls, retains selection on resume and clears true revocation', async () => {
+void test('actual provider wiring fences AppState pending refresh, suspends polls, retains selection on resume and clears true revocation', async () => {
   const f = fixture(); await f.setup();
   let change!: (state: string) => void, calls = 0;
   const access = new ForegroundAccess('active');

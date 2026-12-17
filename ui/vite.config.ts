@@ -19,11 +19,6 @@ export default defineConfig({
         files: ['src/components/drawer-layout.tsx'],
         rules: { 'react/refs': 'off' },
       },
-      {
-        files: ['tests/*.test.mts'],
-        // node:test owns execution and reports async test failures itself.
-        rules: { 'typescript/no-floating-promises': ['warn', { allowForKnownSafeCalls: [{ from: 'package', name: 'test', package: 'node' }] }] },
-      },
     ],
   },
 });

@@ -27,7 +27,7 @@ export function fixture() {
   const setup = async () => { await controller.start(runtime); await controller.selectConnections(inference, storage, workspace); await new Promise(r => setTimeout(r, 0)); };
   return { controller, runtime, inference, storage, chats, handles, data, persistence, setup };
 }
-test('two real handle lifecycles: synchronous acceptance, isolated drafts/work/errors, switch during sends', async () => {
+void test('two real handle lifecycles: synchronous acceptance, isolated drafts/work/errors, switch during sends', async () => {
   const f = fixture(); await f.setup(); const c = f.controller;
   c.setDraft(' hello A '); assert.equal(c.send(), true); assert.equal(c.send(), false); assert.equal(c.current()!.draft, '');
   c.setDraft('A next'); await c.open(f.chats[1]); c.setDraft('hello B'); assert.equal(c.send(), true);
@@ -39,7 +39,7 @@ test('two real handle lifecycles: synchronous acceptance, isolated drafts/work/e
   await c.open(f.chats[0]); assert.equal(c.current()!.draft, 'A next'); assert.equal(c.current()!.messages.at(-1)!.content, 'Reply A');
   f.handles.get('B')!.completion.resolve(); c.dispose();
 });
-test('cold restart paints last opened cached window before delayed list and restore; cannot send preview', async () => {
+void test('cold restart paints last opened cached window before delayed list and restore; cannot send preview', async () => {
   const f = fixture(); await f.setup(); await f.controller.open(f.chats[1]); f.controller.setDraft('B draft'); f.controller.dispose();
   const list = deferred<{ chats: SavedChat[] }>(); const restore = deferred<Handle>();
   f.runtime.list = () => list.promise; f.runtime.restore = () => restore.promise;
@@ -49,7 +49,7 @@ test('cold restart paints last opened cached window before delayed list and rest
   restore.resolve(f.handles.get('B')!.handle); list.resolve({ chats: f.chats }); await starting;
   await settle(); assert.equal(c.current()!.stale, false); c.dispose();
 });
-test('scope revisions reject old restore and subscriptions and purge revoked selection', async () => {
+void test('scope revisions reject old restore and subscriptions and purge revoked selection', async () => {
   const f = fixture(); await f.setup();
   const pending = deferred<Handle>(); f.runtime.restore = () => pending.promise;
   const opening = f.controller.open(f.chats[1]);
@@ -58,7 +58,7 @@ test('scope revisions reject old restore and subscriptions and purge revoked sel
   f.handles.get('A')!.snapshot.messages.push({ role: 'assistant', content: 'late secret' }); f.handles.get('A')!.emit();
   assert.equal(f.controller.selected, undefined); assert.equal(f.controller.entries.size, 0); assert.equal(f.data.has(CACHE_KEY), false); assert.equal(f.data.has(SELECTION_KEY), false); f.controller.dispose();
 });
-test('corruption, huge payloads, bounded windows/catalog and local eviction never mutate canonical history', async () => {
+void test('corruption, huge payloads, bounded windows/catalog and local eviction never mutate canonical history', async () => {
   assert.equal(decodeCache('{bad', 's'), undefined); assert.equal(decodeCache('x'.repeat(LIMITS.bytes + 1), 's'), undefined);
   const f = fixture(); await f.setup();
   const h = f.handles.get('A')!; h.snapshot.messages = Array.from({ length: 300 }, () => ({ role: 'toolResult', content: [{ type: 'text', text: '😀'.repeat(20000) }] })); h.emit();
@@ -70,7 +70,7 @@ test('corruption, huge payloads, bounded windows/catalog and local eviction neve
   f.controller.loadOlderChats(); assert.equal(f.controller.catalog.length, 80);
   assert.equal(decodeCache(raw, 'different account'), undefined); f.controller.dispose();
 });
-test('delayed checkpoint refresh cannot steal selection from another chat', async () => {
+void test('delayed checkpoint refresh cannot steal selection from another chat', async () => {
   const f = fixture(); await f.setup();
   f.controller.flush(); f.controller.dispose();
   const slow = deferred<Handle>();
@@ -81,12 +81,12 @@ test('delayed checkpoint refresh cannot steal selection from another chat', asyn
   await c.open(f.chats[1]); slow.resolve(f.handles.get('A')!.handle);
   await new Promise(r => setTimeout(r, 0)); assert.equal(c.selected, 'B'); c.dispose();
 });
-test('deleted catalog entry disables sending even after a successful cached restore', async () => {
+void test('deleted catalog entry disables sending even after a successful cached restore', async () => {
   const f = fixture(); await f.setup(); f.runtime.list = async () => ({ chats: [] });
   await f.controller.refreshCatalog(); f.controller.setDraft('must not send');
   assert.equal(f.controller.send(), false); assert.match(f.controller.current()!.error!, /missing, inaccessible/); f.controller.dispose();
 });
-test('catalog-before-restore rejects missing chat and late handle emissions, retry never saves', async () => {
+void test('catalog-before-restore rejects missing chat and late handle emissions, retry never saves', async () => {
   const f = fixture(); await f.setup(); f.controller.dispose();
   const restore = deferred<Handle>(); f.runtime.restore = () => restore.promise; f.runtime.list = async () => ({ chats: [] });
   let saves = 0; f.handles.get('A')!.handle.retrySave = async () => { saves++; };
@@ -96,7 +96,7 @@ test('catalog-before-restore rejects missing chat and late handle emissions, ret
   assert.equal(c.send(), false); assert.equal(c.current()!.validation, 'missing');
   await c.retryRestore(); await c.retrySave(); assert.equal(saves, 0); c.dispose();
 });
-test('unconfirmed cache survives older canonical attach, including in-flight submission markers', async () => {
+void test('unconfirmed cache survives older canonical attach, including in-flight submission markers', async () => {
   const f = fixture(); await f.setup(); const h = f.handles.get('A')!;
   h.snapshot.messages.push({ role: 'assistant', content: 'UNSAVED REPLY' }); h.snapshot.dirty = true; h.snapshot.saveError = 'upload failed'; h.emit();
   f.controller.flush(); f.controller.dispose();
@@ -107,7 +107,7 @@ test('unconfirmed cache survives older canonical attach, including in-flight sub
   c.setDraft('in flight'); c.send(); c.flush();
   assert.match(f.data.get(CACHE_KEY)!, /in flight/); assert.match(f.data.get(CACHE_KEY)!, /UNSAVED REPLY/); c.dispose();
 });
-test('successive failed-save restarts merge newest previews, rotate old evidence and keep flush idempotent', async () => {
+void test('successive failed-save restarts merge newest previews, rotate old evidence and keep flush idempotent', async () => {
   const f = fixture(); await f.setup(); const h = f.handles.get('A')!;
   const saved = [...h.snapshot.messages];
   const fail = (text: string) => { h.snapshot.messages = [...saved, { role: 'assistant', content: text }]; h.snapshot.dirty = true; h.snapshot.saveError = `save failed: ${text}`; h.emit(); };
@@ -127,7 +127,7 @@ test('successive failed-save restarts merge newest previews, rotate old evidence
   third.setDraft('latest in-flight'); assert.equal(third.send(), true); third.flush();
   assert.equal(decodeCache(f.data.get(CACHE_KEY)!, third.scope)!.windows[0].recovery!.submission, 'latest in-flight'); third.dispose();
 });
-for (const result of ['removal', 'reassignment', 'list failure'] as const) test(`newly durable local chat loses exemption on ${result}, including late events and save retry`, async () => {
+for (const result of ['removal', 'reassignment', 'list failure'] as const) void test(`newly durable local chat loses exemption on ${result}, including late events and save retry`, async () => {
   const f = fixture(); await f.setup(); f.controller.create(); const h = f.handles.get('C')!;
   assert.equal(f.controller.current()!.validation, 'local'); assert.equal(f.controller.current()!.stale, false);
   let saves = 0; h.handle.retrySave = async () => { saves++; };
@@ -145,7 +145,7 @@ for (const result of ['removal', 'reassignment', 'list failure'] as const) test(
   f.controller.flush(); const recovery = decodeCache(f.data.get(CACHE_KEY)!, f.controller.scope)!.windows[0].recovery!;
   assert.ok(recovery.messages.some(m => m.content === 'LOCAL UNSAVED')); assert.ok(!f.controller.catalog.some(c => c.sessionId === 'C') || result === 'list failure'); f.controller.dispose();
 });
-test('drafts are intact, failed admission recovers without replacing newer draft, interrupted text is rejected', async () => {
+void test('drafts are intact, failed admission recovers without replacing newer draft, interrupted text is rejected', async () => {
   const f = fixture(); await f.setup(); const c = f.controller;
   c.setDraft('x'.repeat(10000)); assert.equal(c.current()!.draft.length, 10000); c.flush();
   const cached = decodeCache(f.data.get(CACHE_KEY)!, c.scope)!; assert.equal(cached.windows[0].draft.length, LIMITS.draft); assert.match(cached.windows[0].draftNotice!, /8192/);
@@ -154,7 +154,7 @@ test('drafts are intact, failed admission recovers without replacing newer draft
   assert.equal(c.send(), true); await settle(); assert.equal(c.current()!.draft, 'next');
   assert.equal(c.send(), true); c.setDraft('newer'); await settle(); assert.equal(c.current()!.draft, 'newer'); assert.equal(c.current()!.recovery!.submission, 'next'); c.dispose();
 });
-test('stream notifications and snapshot reads are coalesced; navigation does not rerender per token', async () => {
+void test('stream notifications and snapshot reads are coalesced; navigation does not rerender per token', async () => {
   const f = fixture(); await f.setup(); const h = f.handles.get('A')!;
   let reads = 0, updates = 0, navigation = 0;
   const original = h.handle.snapshot.bind(h.handle); h.handle.snapshot = () => { reads++; return original(); };
@@ -169,14 +169,14 @@ test('stream notifications and snapshot reads are coalesced; navigation does not
   f.controller.reveal('A:0'); assert.equal(f.controller.current()!.messages[0].content.length, 8000);
   f.controller.flush(); assert.ok(new TextEncoder().encode(f.data.get(CACHE_KEY)!).length <= LIMITS.bytes); f.controller.dispose();
 });
-test('workspace switch rejects late restore and isolates last-opened identity', async () => {
+void test('workspace switch rejects late restore and isolates last-opened identity', async () => {
   const f = fixture(); await f.setup(); const slow = deferred<Handle>(); f.runtime.restore = () => slow.promise;
   const opening = f.controller.open(f.chats[1]);
   await f.controller.selectConnections(f.inference, f.storage, { repository: 'owner/other', workspace: 'other' });
   slow.resolve(f.handles.get('B')!.handle); await opening;
   assert.equal(f.controller.selected, undefined); assert.equal(f.controller.entries.size, 0); assert.equal(f.controller.catalog.length, 0); f.controller.dispose();
 });
-test('missing chat and restore failure stay explicit, never create a fabricated session', async () => {
+void test('missing chat and restore failure stay explicit, never create a fabricated session', async () => {
   const f = fixture(); await f.setup(); f.runtime.restore = async () => { throw Error('access denied'); };
   await f.controller.open(f.chats[1]); assert.match(f.controller.current()!.error!, /access denied/); assert.equal(f.controller.send(), false); assert.equal(f.handles.has('C'), false); f.controller.dispose();
 });

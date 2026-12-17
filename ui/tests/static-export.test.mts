@@ -9,7 +9,7 @@ import { staticPreview } from '../scripts/static-preview.mts';
 
 const prefix = '/github-ultimate/previews/b-shell-test-0123456789abcdef/ui';
 const shell = (base: string) => `<html><div id="root"></div><script src="${base}/_expo/app.js"></script></html>`;
-test('Expo inventory selects web, collapses groups/index, expands arrays and ignores non-screens', () => {
+void test('Expo inventory selects web, collapses groups/index, expands arrays and ignores non-screens', () => {
   assert.deepEqual(discoverRoutes([
     './_layout.tsx', './_layout.web.tsx', './index.tsx', './index.web.tsx',
     './native.ios.tsx', './native.android.tsx', './native.native.tsx',
@@ -21,23 +21,23 @@ test('Expo inventory selects web, collapses groups/index, expands arrays and ign
   assert.throws(() => discoverRoutes(['./index.tsx', './only.web.tsx']), /fallback sibling/);
   assert.deepEqual(discoverRoutes(['./index.tsx', './chats.tsx', './chats.js']), ['/', '/chats']);
 });
-test('only a whole terminal index segment is removed, never an ordinary name suffix', () => {
+void test('only a whole terminal index segment is removed, never an ordinary name suffix', () => {
   assert.deepEqual(discoverRoutes([
     './index.tsx', './codeindex.tsx', './nested/codeindex.tsx', './nested/index.tsx',
     './(group)/index.tsx', './(group)/grouped/index.tsx', './(group)/codeindex.tsx',
   ]), ['/', '/codeindex', '/grouped', '/nested', '/nested/codeindex']);
 });
-test('dynamic routes and unsafe names fail explicitly, including dynamic layout parents', () => {
+void test('dynamic routes and unsafe names fail explicitly, including dynamic layout parents', () => {
   for (const file of ['./[id].tsx', './[...all].tsx', './[id]/_layout.tsx']) {
     assert.throws(() => discoverRoutes(['./index.tsx', file, './[id]/child.tsx']), /Dynamic route.*enumerated/);
   }
   assert.throws(() => discoverRoutes(['./index.tsx', './bad%20name.tsx']), /Unsafe route/);
   assert.throws(() => discoverRoutes(['./index.tsx', './(' + Array(2002).fill('x').join(',') + ')/x.tsx']), /expansion/);
 });
-test('repository inventory is discovered without loading TSX', async () => {
+void test('repository inventory is discovered without loading TSX', async () => {
   assert.deepEqual(discoverRoutes(await routeFiles(fileURLToPath(new URL('../src/app', import.meta.url)))), ['/', '/attachments', '/capabilities', '/chats', '/connections', '/model-picker', '/settings']);
 });
-test('shells are identical/idempotent; unsafe, reserved and asset collisions fail before writes', async () => {
+void test('shells are identical/idempotent; unsafe, reserved and asset collisions fail before writes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'shell-test-'));
   try {
     await mkdir(join(dir, '_expo')); await writeFile(join(dir, '_expo/app.js'), 'app');
@@ -56,7 +56,7 @@ test('shells are identical/idempotent; unsafe, reserved and asset collisions fai
     await assert.rejects(generateShells(dir, routes, prefix), /overwrites/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
-test('real static server uses directory indexes, retains query on redirect and never falls back', async () => {
+void test('real static server uses directory indexes, retains query on redirect and never falls back', async () => {
   for (const base of ['', prefix]) {
     const dir = await mkdtemp(join(tmpdir(), 'server-test-'));
     await writeFile(join(dir, 'index.html'), shell(base));

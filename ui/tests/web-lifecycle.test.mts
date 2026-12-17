@@ -11,10 +11,10 @@ function browser(visibilityState: DocumentVisibilityState = 'visible') {
   const win = new EventTarget();
   return { doc, win, visibility(state: DocumentVisibilityState) { doc.visibilityState = state; doc.dispatchEvent(new Event('visibilitychange')); }, page(type: 'pagehide' | 'pageshow') { win.dispatchEvent(new Event(type)); } };
 }
-test('production web platform exports the tested lifecycle adapter', () => {
+void test('production web platform exports the tested lifecycle adapter', () => {
   assert.match(readFileSync(new URL('../src/chat/platform.web.ts', import.meta.url), 'utf8'), /export \{ onBackground \} from '\.\/web-lifecycle'/);
 });
-test('browser adapter pairs and deduplicates visibility/page events, initializes hidden and removes every listener', () => {
+void test('browser adapter pairs and deduplicates visibility/page events, initializes hidden and removes every listener', () => {
   const b = browser('hidden'); let suspends = 0, resumes = 0;
   const remove = onBackground(() => suspends++, () => resumes++, b.doc, b.win);
   assert.equal(suspends, 1);
@@ -26,7 +26,7 @@ test('browser adapter pairs and deduplicates visibility/page events, initializes
   remove(); b.page('pagehide'); b.visibility('hidden'); b.page('pageshow'); b.visibility('visible');
   assert.deepEqual([suspends, resumes], [3, 3]);
 });
-test('actual web adapter + provider + controller resume sending and polling, fence discovery/catalog and preserve real revocation', async () => {
+void test('actual web adapter + provider + controller resume sending and polling, fence discovery/catalog and preserve real revocation', async () => {
   const f = fixture(); await f.setup(); const c = f.controller, b = browser();
   let calls = 0, stops = 0;
   const h = f.handles.get('A')!; h.handle.stop = () => { stops++; };
@@ -63,7 +63,7 @@ test('actual web adapter + provider + controller resume sending and polling, fen
   } finally { cleanup(); }
   const before = calls; b.visibility('hidden'); b.visibility('visible'); b.page('pagehide'); b.page('pageshow'); await tick(); assert.equal(calls, before);
 });
-test('browser cleanup fences pending runtime load and discovery and stops polls', async () => {
+void test('browser cleanup fences pending runtime load and discovery and stops polls', async () => {
   const f = fixture(), b = browser(); const runtime = deferred<typeof f.runtime>();
   const cleanup = mountConversation(f.controller, { loadRuntime: () => runtime.promise, initialWorkspace: () => undefined, onBackground: (s, r) => onBackground(s, r, b.doc, b.win) }, 10);
   cleanup(); runtime.resolve(f.runtime); await tick(); assert.equal(f.controller.runtime, undefined);

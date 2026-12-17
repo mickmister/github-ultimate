@@ -81,7 +81,7 @@ else process.exit(98);
 }
 const publishes = (result: ReturnType<typeof fixture>) => result.calls.filter(call => call.args[4] === 'update');
 const option = (args: string[], name: string) => args[args.indexOf(name) + 1];
-test('actual combined YAML binds latest source on old reruns; UI development then legacy preview', () => {
+void test('actual combined YAML binds latest source on old reruns; UI development then legacy preview', () => {
   for (const GITHUB_EVENT_NAME of ['push', 'workflow_dispatch']) {
     const result = fixture({GITHUB_SHA: 'e'.repeat(40), GITHUB_EVENT_NAME, MATCH: 'yes'});
     assert.equal(result.status, 0, result.output);
@@ -98,7 +98,7 @@ test('actual combined YAML binds latest source on old reruns; UI development the
     assert.match(result.output, new RegExp(`https://expo.dev/accounts/example/projects/alohak/updates/${id}`));
   }
 });
-test('validation failures and all-channel routing inventory fail closed before update', () => {
+void test('validation failures and all-channel routing inventory fail closed before update', () => {
   for (const options of [{SHAPE:'flat'}, {SHAPE:'missing-app'}, {IDENTITY:'bad'}, {POLICY:'appVersion'}, {ENVIRONMENT:'production'}, {ENVIRONMENT:'unknown'}, {OVERRIDE:'EXPO_OWNER'}, {OVERRIDE:'OPENLINT_SKIP_NATIVE_BUILD'},
     ...['wrong','rollout','multi','shared','late-shared'].map(ROUTE=>({ROUTE})),
     ...['config','channel:view','channel:list'].map(FAIL=>({FAIL}))]) {
@@ -108,7 +108,7 @@ test('validation failures and all-channel routing inventory fail closed before u
     assert.match(result.output,/failed/);
   }
 });
-test('named local credential/identity checks fail before any EAS invocation', () => {
+void test('named local credential/identity checks fail before any EAS invocation', () => {
   for (const MANUAL of ['', '1']) for (const options of [{EXPO_TOKEN:''}, {EXPO_TOKEN:'  '}, {EXPO_OWNER:''}, {EXPO_OWNER:'invalid owner'}, {EXPO_PROJECT_ID:id}]) {
     const result=fixture({MANUAL,...options});
     assert.notEqual(result.status,0);
@@ -117,7 +117,7 @@ test('named local credential/identity checks fail before any EAS invocation', ()
     assert.match(result.output,/check failed/);
   }
 });
-test('latest source check occurs before each mutation; stale UI blocks both and stale legacy blocks legacy', () => {
+void test('latest source check occurs before each mutation; stale UI blocks both and stale legacy blocks legacy', () => {
   for (const STALE of ['yes','legacy']) {
     const result=fixture({STALE});
     assert.notEqual(result.status,0);
@@ -128,7 +128,7 @@ test('latest source check occurs before each mutation; stale UI blocks both and 
   assert.notEqual(result.status,0);
   assert.equal(result.calls.length,0);
 });
-test('readable provider errors, UI failure blocks legacy, no automatic retry after update or reporting failure', () => {
+void test('readable provider errors, UI failure blocks legacy, no automatic retry after update or reporting failure', () => {
   for (const FAIL of ['update','build:list']) for (const FAIL_TARGET of ['ui','mobile']) {
     const result=fixture({FAIL,FAIL_TARGET});
     assert.equal(result.status,17,result.output);
@@ -143,7 +143,7 @@ test('readable provider errors, UI failure blocks legacy, no automatic retry aft
     assert.match(result.output,/was published/);
   }
 });
-test('manual legacy preserves platform and literal MESSAGE; only development/production accepted', () => {
+void test('manual legacy preserves platform and literal MESSAGE; only development/production accepted', () => {
   const message='release "double" \'single\' $(: > injected) `: > injected`; : > injected # & | *';
   for (const PROFILE of ['development','production']) for (const GITHUB_REF of ['refs/tags/manual-source', 'refs/heads/different-source']) {
     const result=fixture({MANUAL:'1',PROFILE,PLATFORM:'android',MESSAGE:message,GITHUB_REF,STALE:'yes'});
@@ -166,7 +166,7 @@ test('manual legacy preserves platform and literal MESSAGE; only development/pro
     assert.equal(publishes(result).length,0);
   }
 });
-test('manual receipts fail safely after publication without retries or compatibility queries', () => {
+void test('manual receipts fail safely after publication without retries or compatibility queries', () => {
   for (const options of [{WRONG_SHA:'yes'}, {MISSING_BRANCH:'yes'}, {MALFORMED:'yes'}]) {
     const result=fixture({MANUAL:'1',PROFILE:'production',...options});
     assert.notEqual(result.status,0);
@@ -175,7 +175,7 @@ test('manual receipts fail safely after publication without retries or compatibi
     assert.ok(!result.calls.some(call=>call.args[4]==='build:list'));
   }
 });
-test('new fingerprint is reported without starting a build',()=>{
+void test('new fingerprint is reported without starting a build',()=>{
   const result=fixture();
   assert.equal(result.status,0,result.output);
   assert.match(result.output,/needs-new-binary/);
