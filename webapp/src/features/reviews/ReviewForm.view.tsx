@@ -4,6 +4,7 @@ import { choiceOptions } from '../../../../src/choices';
 import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ReviewCheckbox } from './ReviewCheckbox.view';
+import { ReviewDescription } from './ReviewDescription.view';
 import { reviewsCopy } from './Reviews.copy';
 import { AttachableContext } from '../feedback/AttachableContext';
 import type { FeedbackTarget } from '../feedback/contracts';
@@ -23,16 +24,16 @@ export function ReviewFormView({ form, answer, submitted, busy, onAnswer, onSubm
   const answers = answer?.answers ?? {};
   const intent = answer?.intent ?? 'discussion';
   const question = form.questions[step];
-  const content = <form className="review-form" data-ui="form" data-feedback-content="true" onSubmit={event => { event.preventDefault(); if (!question) onSubmit(); }}><h3>{form.title}</h3>{form.goal && <p>{form.goal}</p>}{form.description && <p className="review-description">{form.description}</p>}
+  const content = <form className="review-form" data-ui="form" data-feedback-content="true" onSubmit={event => { event.preventDefault(); if (!question) onSubmit(); }}><h3>{form.title}</h3>{form.goal && <p>{form.goal}</p>}{form.description && <ReviewDescription source={form.description} />}
     <p className="muted">{question ? `Question ${step + 1} of ${form.questions.length}` : 'Finish response'}</p>
     <h4 ref={heading} tabIndex={-1} className="review-question-heading">{question ? `${question.title}${question.required ? ' (required)' : ''}` : 'Finish and submit'}</h4>
     <fieldset disabled={submitted || busy}><legend>{submitted ? 'Submitted for this revision' : 'Your response'}</legend>
-      {question ? <section data-ui="form-question" key={question.id} aria-label={question.title}><p className="review-description">{question.description}</p>
+      {question ? <section data-ui="form-question" key={question.id} aria-label={question.title}><ReviewDescription source={question.description} />
         {question.type === 'choices' ? <div>{choiceOptions(form, question).map(choice => <div className="review-choice" data-ui="review-choice" key={choice.id}><ReviewCheckbox label={choice.label} disabled={submitted || busy} checked={typeof answers[question.id] === 'object' && Boolean((answers[question.id] as Record<string, boolean>)[choice.id])}
           onChange={checked => {
             const selected = { ...(typeof answers[question.id] === 'object' ? answers[question.id] as Record<string, boolean> : {}), [choice.id]: checked };
             onAnswer({ ...answers, [question.id]: selected }, intent);
-          }} />{choice.description && <p>{choice.description}</p>}{choice.is_recommended_reason && <p>Recommendation: {choice.is_recommended_reason}</p>}
+          }} />{choice.description && <ReviewDescription source={choice.description} />}{choice.is_recommended_reason && <p>Recommendation: {choice.is_recommended_reason}</p>}
           {(choice.prosAndCons?.pros?.length || choice.prosAndCons?.cons?.length) ? <section aria-label={`Tradeoffs for ${choice.label}`}>
             {!!choice.prosAndCons.pros?.length && <><h5>Pros</h5><ul>{choice.prosAndCons.pros.map((pro, index) => <li key={index}>{pro}</li>)}</ul></>}
             {!!choice.prosAndCons.cons?.length && <><h5>Cons</h5><ul>{choice.prosAndCons.cons.map((con, index) => <li key={index}>{con}</li>)}</ul></>}
