@@ -47,6 +47,12 @@ export function localS3() {
       if (!response.ok && response.status !== 412) throw Error(`S3 create HTTP ${response.status}.`);
       return response.status;
     },
+    async object(key, size, signal) {
+      if (!Number.isSafeInteger(size) || size < 1 || size > 32 * 1024 * 1024) throw Error('S3 object bound rejected.');
+      const response = await send(key, {}, signal);
+      if (response.status !== 200 || response.headers.has('Content-Encoding')) { await response.body?.cancel(); throw Error(`S3 object HTTP ${response.status}.`); }
+      return bounded(response, size, signal);
+    },
     pin(descriptor) {
       if (!descriptor || !/^[a-f0-9]{40}$/.test(descriptor.commit) || typeof descriptor.repository !== 'string' || !/^[a-f0-9]{64}$/.test(descriptor.manifestDigest) || !Number.isSafeInteger(descriptor.bytes) || descriptor.bytes < 4096 || descriptor.bytes > 64 * 1024 * 1024 || !Number.isSafeInteger(descriptor.manifestBytes) || descriptor.manifestBytes < 1 || descriptor.manifestBytes > 2 * 1024 * 1024) throw Error('Invalid host-owned descriptor.');
       descriptor = structuredClone(descriptor); url(descriptor.databaseKey); url(descriptor.manifestKey);

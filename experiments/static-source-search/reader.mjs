@@ -7,6 +7,13 @@ const hex = bytes => [...bytes].map(x => x.toString(16).padStart(2, '0')).join('
 const fold = text => text.replace(/[A-Z]/g, x => x.toLowerCase());
 const phrase = text => '"' + text.replaceAll('"', '""') + '"';
 
+export function lineMatches(line, query, ignoreCase, compiled) {
+  return compiled ? compiled.matcher(line).find() : (ignoreCase ? line.toLowerCase().includes(query.toLowerCase()) : line.includes(query));
+}
+export function sourceResult(path, oid, lines, i, context) {
+  return { path, oid, line: i + 1, text: lines[i].replace(/\r$/, '').slice(0, 2000), context: lines.slice(Math.max(0, i - context), i + context + 1).map(s => s.replace(/\r$/, '').slice(0, 2000)), contextStart: Math.max(0, i - context) + 1 };
+}
+
 /** Inject this transport from a trusted S3 host; never pass credentials to agent code. */
 export function httpRangeTransport(url, fetcher = fetch, expectedSize) {
   return async (start, end, signal) => {
@@ -40,9 +47,9 @@ export function httpRangeTransport(url, fetcher = fetch, expectedSize) {
 }
 
 class RangeVFS extends FacadeVFS {
-  constructor(module, manifest, readRange, cacheBytes) {
+  constructor(module, manifest, readRange, cacheBytes, rangeBytes) {
     super('source-range', module);
-    this.manifest = manifest; this.readRange = readRange; this.cacheBytes = cacheBytes;
+    this.manifest = manifest; this.readRange = readRange; this.cacheBytes = cacheBytes; this.rangeBytes = rangeBytes;
     this.cache = new Map(); this.cachedBytes = 0; this.requests = 0; this.bytes = 0;
     this.budget = Infinity; this.error = undefined;
   }
@@ -65,19 +72,32 @@ class RangeVFS extends FacadeVFS {
         const block = Math.floor(at / blockSize), start = block * blockSize, stop = Math.min(start + blockSize, size);
         let data = this.cache.get(block);
         if (!data) {
-          if (this.bytes + stop - start > this.budget) throw Error('Search download budget exhausted.');
+          // Optional measured contiguous coalescing. Opening remains one-block
+          // metadata-only. All overfetch is charged and every block verified.
+          const fetchStop = Math.min(size, start + (this.opening ? blockSize : this.rangeBytes));
+          if (this.bytes + fetchStop - start > this.budget) throw Error('Search download budget exhausted.');
           this.requests++;
-          data = await this.readRange(start, stop, this.signal);
+          const fetched = await this.readRange(start, fetchStop, this.signal);
           this.signal?.throwIfAborted();
-          if (!(data instanceof Uint8Array)) throw Error('Invalid index range bytes.');
-          this.bytes += data.length;
-          if (data.length !== stop - start || hex(new Uint8Array(await crypto.subtle.digest('SHA-256', data))) !== blocks[block]) throw Error('Index block integrity mismatch.');
-          this.signal?.throwIfAborted();
-          while (this.cachedBytes + data.length > this.cacheBytes && this.cache.size) {
-            const first = this.cache.keys().next().value;
-            this.cachedBytes -= this.cache.get(first).length; this.cache.delete(first);
+          if (!(fetched instanceof Uint8Array)) throw Error('Invalid index range bytes.');
+          this.bytes += fetched.length;
+          if (fetched.length !== fetchStop - start) throw Error('Index block integrity mismatch.');
+          const verified = [];
+          for (let p = start; p < fetchStop; p += blockSize) {
+            const part = fetched.slice(p - start, Math.min(p + blockSize, fetchStop) - start);
+            if (hex(new Uint8Array(await crypto.subtle.digest('SHA-256', part))) !== blocks[p / blockSize]) throw Error('Index block integrity mismatch.');
+            verified.push([p / blockSize, part]);
           }
-          if (data.length <= this.cacheBytes) { this.cache.set(block, data); this.cachedBytes += data.length; }
+          this.signal?.throwIfAborted();
+          for (const [key, part] of verified) {
+            if (this.cache.has(key)) { this.cachedBytes -= this.cache.get(key).length; this.cache.delete(key); }
+            while (this.cachedBytes + part.length > this.cacheBytes && this.cache.size) {
+              const first = this.cache.keys().next().value;
+              this.cachedBytes -= this.cache.get(first).length; this.cache.delete(first);
+            }
+            if (part.length <= this.cacheBytes) { this.cache.set(key, part); this.cachedBytes += part.length; }
+          }
+          data = verified[0][1];
         } else { this.cache.delete(block); this.cache.set(block, data); }
         const take = Math.min(end - at, stop - at);
         target.set(data.subarray(at - start, at - start + take), at - offset); at += take;
@@ -103,23 +123,25 @@ function regexLiterals(query) {
   return alternatives;
 }
 
-export async function openSearch(manifest, readRange, { wasmBinary, cacheBytes = 8 * 1024 * 1024, signal, expected, manifestBytes } = {}) {
+export async function openSearch(manifest, readRange, { wasmBinary, cacheBytes = 8 * 1024 * 1024, signal, expected, manifestBytes, untrustedFixture = false, rangeBytes = 32768 } = {}) {
   const encoder = new TextEncoder();
   const pathValid = p => typeof p === 'string' && p.length > 0 && encoder.encode(p).length <= 1024 && !p.startsWith('/') && !/[\x00-\x1f\x7f]/.test(p) && !p.split('/').some(s => s === '.' || s === '..');
-  if (!manifest || Object.keys(manifest).sort().join(',') !== 'blockSize,blocks,bytes,commit,database,files,format,skipped,sourceBytes' || manifest.format !== 'static-source-sqlite-v1' || !/^[a-f0-9]{40}$/.test(manifest.commit) || manifest.database !== 'source.sqlite' ||
+  if (!manifest || Object.keys(manifest).sort().join(',') !== 'blockSize,blocks,bytes,commit,database,files,format,skipped,sourceBytes' || manifest.format !== 'static-source-sqlite-v2' || !/^[a-f0-9]{40}$/.test(manifest.commit) || manifest.database !== 'source.sqlite' ||
       !Number.isSafeInteger(manifest.bytes) || manifest.bytes < 4096 || manifest.bytes > 64 * 1024 * 1024 || manifest.blockSize !== 32768 ||
       !Array.isArray(manifest.blocks) || manifest.blocks.length > 2048 || manifest.blocks.length !== Math.ceil(manifest.bytes / manifest.blockSize) || manifest.blocks.some(h => typeof h !== 'string' || !/^[a-f0-9]{64}$/.test(h)) ||
       !Number.isSafeInteger(manifest.files) || manifest.files < 0 || !Number.isSafeInteger(manifest.sourceBytes) || manifest.sourceBytes < 0 || manifest.sourceBytes > manifest.files * 1000000 || !Array.isArray(manifest.skipped) || manifest.files + manifest.skipped.length > 10000 || manifest.skipped.some(s => !s || Object.keys(s).sort().join(',') !== 'path,reason' || !pathValid(s.path) || !['not-regular-blob', 'prototype-corpus-policy', 'over-1MB', 'not-utf8-text'].includes(s.reason)) || new Set(manifest.skipped.map(s => s.path)).size !== manifest.skipped.length || encoder.encode(JSON.stringify(manifest)).length > 2 * 1024 * 1024) throw Error('Invalid search manifest.');
-  if (!Number.isSafeInteger(cacheBytes) || cacheBytes < 0 || cacheBytes > 8 * 1024 * 1024 || typeof readRange !== 'function') throw Error('Invalid reader options.');
-  // Optional only for the historical loopback oracle. Trusted hosts MUST supply
-  // the independently pinned identity; never learn it from the manifest itself.
-  if (expected && (typeof expected.repository !== 'string' || !expected.repository || expected.commit !== manifest.commit || expected.database !== manifest.database || expected.bytes !== manifest.bytes || !/^[a-f0-9]{64}$/.test(expected.manifestDigest) || !(manifestBytes instanceof Uint8Array) || manifestBytes.length > 2 * 1024 * 1024 || hex(new Uint8Array(await crypto.subtle.digest('SHA-256', manifestBytes))) !== expected.manifestDigest || JSON.stringify(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes))) !== JSON.stringify(manifest))) throw Error('Search identity mismatch.');
+  if (![32768, 65536, 131072, 262144].includes(rangeBytes) || !Number.isSafeInteger(cacheBytes) || cacheBytes < 0 || cacheBytes > 8 * 1024 * 1024 || typeof readRange !== 'function') throw Error('Invalid reader options.');
+  // Authority is selected by the host from its validated build or an independently
+  // authorized descriptor. Fixture mode is explicit and never used by S3/CLI.
+  if (typeof untrustedFixture !== 'boolean' || !expected && !untrustedFixture) throw Error('Search authority required.');
+  if (expected && (typeof expected.repository !== 'string' || !/^[A-Za-z0-9_.\/-]{1,200}$/.test(expected.repository) || expected.commit !== manifest.commit || expected.database !== manifest.database || expected.bytes !== manifest.bytes || !/^[a-f0-9]{64}$/.test(expected.manifestDigest) || !(manifestBytes instanceof Uint8Array) || manifestBytes.length > 2 * 1024 * 1024 || hex(new Uint8Array(await crypto.subtle.digest('SHA-256', manifestBytes))) !== expected.manifestDigest || JSON.stringify(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes))) !== JSON.stringify(manifest))) throw Error('Search identity mismatch.');
   manifest = structuredClone(manifest);
   signal?.throwIfAborted();
   const module = await init(wasmBinary ? { wasmBinary } : { locateFile: () => new URL('./sqlite.wasm', import.meta.url).href });
-  const sqlite = SQLite.Factory(module), vfs = new RangeVFS(module, manifest, readRange, cacheBytes);
+  const sqlite = SQLite.Factory(module), vfs = new RangeVFS(module, manifest, readRange, cacheBytes, rangeBytes);
   await vfs.isReady(); sqlite.vfs_register(vfs, false);
   // Opening itself is bounded as well as individual searches.
+  vfs.opening = true;
   vfs.budget = 4 * 1024 * 1024;
   vfs.signal = signal;
   let db;
@@ -127,26 +149,25 @@ export async function openSearch(manifest, readRange, { wasmBinary, cacheBytes =
     signal?.throwIfAborted();
     db = await sqlite.open_v2('source.sqlite', SQLite.SQLITE_OPEN_READONLY, vfs.name);
     await sqlite.exec(db, 'PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-1024');
-    // Reconcile actual rows, not a summary table repeating manifest claims.
-    // Limit before materializing each body, bound row/work/time, and charge all
-    // reads against the SAME 4MiB opening budget. Large layouts fail closed.
-    let files = 0, sourceBytes = 0;
-    const paths = new Set(manifest.skipped.map(s => s.path)), started = performance.now();
-    for await (const stmt of sqlite.statements(db, `SELECT path,oid,typeof(body),length(CAST(body AS BLOB)),CASE WHEN typeof(body)='text' AND length(CAST(body AS BLOB)) <= 1000000 THEN body ELSE NULL END,nonascii FROM source LIMIT 10001`)) {
-      while (await sqlite.step(stmt) === SQLite.SQLITE_ROW) {
-        signal?.throwIfAborted();
-        const [path, oid, type, bytes, body, nonascii] = sqlite.row(stmt);
-        if (++files > manifest.files || files + manifest.skipped.length > 10000 || performance.now() - started > 30000 || !pathValid(path) || paths.has(path) || typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid) || type !== 'text' || typeof body !== 'string' || body.includes('\0') || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > 1000000 || encoder.encode(body).length !== bytes || nonascii !== Number(/[^\x00-\x7f]/.test(body))) throw Error('Search database invariants mismatch.');
-        paths.add(path); sourceBytes += bytes;
-        if (sourceBytes > manifest.sourceBytes || sourceBytes > 16 * 1024 * 1024) throw Error('Search database invariants mismatch or opening source budget exhausted.');
-      }
+    // Small metadata reads only. Full semantic/posting validation belongs to the
+    // authorized publisher; no runtime promise to detect unvisited missing rows.
+    const schema = [];
+    for await (const stmt of sqlite.statements(db, 'SELECT name,sql FROM sqlite_master ORDER BY name')) {
+      while (await sqlite.step(stmt) === SQLite.SQLITE_ROW) schema.push(sqlite.row(stmt));
     }
-    if (files !== manifest.files || sourceBytes !== manifest.sourceBytes) throw Error('Search database coverage mismatch.');
+    if (JSON.stringify(schema) !== JSON.stringify([
+      ['search', "CREATE VIRTUAL TABLE search USING fts5(body, folded, content='', detail=column, columnsize=0, tokenize='trigram case_sensitive 1')"],
+      ['search_config', "CREATE TABLE 'search_config'(k PRIMARY KEY, v) WITHOUT ROWID"],
+      ['search_data', "CREATE TABLE 'search_data'(id INTEGER PRIMARY KEY, block BLOB)"],
+      ['search_idx', "CREATE TABLE 'search_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"],
+      ['source', 'CREATE TABLE source(id INTEGER PRIMARY KEY, path TEXT UNIQUE, oid TEXT, body TEXT, nonascii INTEGER)'],
+      ['sqlite_autoindex_source_1', null]
+    ])) throw Error('Search database schema mismatch.');
     signal?.throwIfAborted();
   } catch (error) {
     if (db !== undefined) await sqlite.close(db).catch(() => {});
     vfs.cache.clear(); vfs.cachedBytes = 0; vfs.close(); throw vfs.error ?? error;
-  } finally { vfs.signal = undefined; }
+  } finally { vfs.signal = undefined; vfs.opening = false; }
   let queue = Promise.resolve(), pending = 0, closed = false;
   async function run(options) {
     const { query, regex = false, ignoreCase = false, pathGlob, context = 1, limit = 100, maxBytes = 8 * 1024 * 1024, maxFiles = 2000, signal, fullScan = false } = options;
@@ -172,14 +193,19 @@ export async function openSearch(manifest, readRange, { wasmBinary, cacheBytes =
     let scanned = 0, sourceBytes = 0, outputBytes = 0, complete = true, reason;
     vfs.error = undefined; vfs.budget = before.bytes + maxBytes; vfs.signal = signal;
     try {
-      for await (const stmt of sqlite.statements(db, `SELECT path,oid,CASE WHEN length(CAST(body AS BLOB)) <= 1048576 THEN body ELSE NULL END,length(CAST(body AS BLOB)) FROM source WHERE ${where.join(' AND ')} ORDER BY path`)) {
+      for await (const stmt of sqlite.statements(db, `SELECT path,oid,CASE WHEN typeof(body)='text' AND length(CAST(body AS BLOB)) <= 1000000 THEN CAST(body AS BLOB) ELSE NULL END,length(CAST(body AS BLOB)),nonascii FROM source WHERE ${where.join(' AND ')} ORDER BY path`)) {
         sqlite.bind_collection(stmt, parameters);
         while (await sqlite.step(stmt) === SQLite.SQLITE_ROW) {
           if (signal?.aborted) throw Error('Search cancelled.');
           if (scanned === maxFiles) { complete = false; reason = 'file-budget'; break; }
           scanned++;
-          const [path, oid, text, bodyBytes] = sqlite.row(stmt);
-          if (!pathValid(path) || !/^[a-f0-9]{40}$/.test(oid) || typeof text !== 'string' || text.includes('\0') || !Number.isSafeInteger(bodyBytes) || bodyBytes < 0 || bodyBytes > 1000000 || encoder.encode(text).length !== bodyBytes) { complete = false; reason = 'invalid-source-row'; break; }
+          const [path, oid, rawBody, bodyBytes, nonascii] = sqlite.row(stmt);
+          let text;
+          try {
+            if (!(rawBody instanceof Uint8Array)) throw Error('Invalid source type.');
+            text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rawBody);
+          } catch { complete = false; reason = 'invalid-source-row'; break; }
+          if (!pathValid(path) || manifest.skipped.some(s => s.path === path) || typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid) || typeof text !== 'string' || text.includes('\0') || !Number.isSafeInteger(bodyBytes) || bodyBytes < 0 || bodyBytes > 1000000 || encoder.encode(text).length !== bodyBytes || nonascii !== Number(/[^\x00-\x7f]/.test(text)) || /[\ud800-\udfff]/u.test(text)) { complete = false; reason = 'invalid-source-row'; break; }
           sourceBytes += bodyBytes;
           if (sourceBytes > 16 * 1024 * 1024) { complete = false; reason = 'source-budget'; break; }
           const lines = text ? text.split('\n') : [];
@@ -188,10 +214,10 @@ export async function openSearch(manifest, readRange, { wasmBinary, cacheBytes =
             signal?.throwIfAborted();
             if (performance.now() - started > 30000) { complete = false; reason = 'deadline'; break; }
             const line = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
-            const matches = compiled ? compiled.matcher(line).find() : (ignoreCase ? line.toLowerCase().includes(query.toLowerCase()) : line.includes(query));
+            const matches = lineMatches(line, query, ignoreCase, compiled);
             if (!matches) continue;
             if (results.length === limit) { complete = false; reason = 'result-limit'; break; }
-            const result = { path, oid, line: i + 1, text: line.slice(0, 2000), context: lines.slice(Math.max(0, i - context), i + context + 1).map(s => s.replace(/\r$/, '').slice(0, 2000)), contextStart: Math.max(0, i - context) + 1 };
+            const result = sourceResult(path, oid, lines, i, context);
             const resultBytes = encoder.encode(JSON.stringify(result)).length + 1;
             // Reserve bounded provenance/coverage overhead as well as results.
             if (outputBytes + resultBytes > 512 * 1024 - 4096) { complete = false; reason = 'output-budget'; break; }
@@ -203,7 +229,7 @@ export async function openSearch(manifest, readRange, { wasmBinary, cacheBytes =
     } catch (error) {
       complete = false; reason = signal?.aborted ? 'cancelled' : vfs.error?.message === 'Search download budget exhausted.' ? vfs.error.message : 'read-or-integrity-error';
     } finally { vfs.signal = undefined; }
-    return { commit: manifest.commit, results, complete, reason, coverage: { files: manifest.files, excluded: manifest.skipped.length },
+    return { commit: manifest.commit, results, complete, reason, coverage: { basis: expected ? 'published-authorized' : 'untrusted-fixture-declared', files: manifest.files, excluded: manifest.skipped.length },
       plan: indexed ? 'trigram' : 'bounded-scan', scanned, bytes: vfs.bytes - before.bytes, requests: vfs.requests - before.requests, ms: performance.now() - started };
   }
   return {

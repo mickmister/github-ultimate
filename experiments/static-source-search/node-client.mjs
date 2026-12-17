@@ -6,14 +6,19 @@ export function createSearchWorker() {
 }
 /** One query per worker, deadline includes initialization/network/CPU.
  * Trusted transport stays in the host. */
-export function isolatedSearch(manifest, transport, options, { signal, expected, manifestBytes, wasmBinary } = {}) {
+export function isolatedSearch(manifest, transport, options, { signal, expected, manifestBytes, wasmBinary, repeats = 0, aggregateBytes, rangeBytes } = {}) {
+  if (!Number.isInteger(repeats) || repeats < 0 || repeats > 10 || aggregateBytes && (!(aggregateBytes instanceof Uint8Array) || aggregateBytes.length > 32 * 1024 * 1024)) return Promise.reject(Error('Invalid worker options.'));
+  const beforeWorker = process.memoryUsage(), started = performance.now();
   return new Promise((resolve, reject) => {
     const controller = new AbortController(), worker = createSearchWorker();
-    let rangeActive = false, finished = false;
+    let rangeActive = false, finished = false, coldCompletionMs;
     const finish = (error, value) => {
       if (finished) return; finished = true;
-      clearTimeout(timer); signal?.removeEventListener('abort', abort); controller.abort(); void worker.terminate();
-      error ? reject(error) : resolve(value);
+      clearTimeout(timer); signal?.removeEventListener('abort', abort); controller.abort();
+      void worker.terminate().then(() => {
+        if (value?.measurement) Object.assign(value.measurement, { coldCompletionMs, beforeWorker, afterTermination: process.memoryUsage(), lifetimeMs: performance.now() - started });
+        error ? reject(error) : resolve(value);
+      }, () => reject(Error('Worker termination failed.')));
     };
     const abort = () => finish(Error('Search cancelled.'));
     const timer = setTimeout(() => finish(Error('Search deadline exceeded.')), 30000);
@@ -22,6 +27,7 @@ export function isolatedSearch(manifest, transport, options, { signal, expected,
     worker.on('exit', () => { if (!finished) finish(Error('Search worker exited.')); });
     worker.on('message', async message => {
       if (finished) return;
+      if (message.operation === 'cold-complete') { coldCompletionMs = performance.now() - started; return; }
       if (message.operation === 'ready') {
         if (message.environmentEmpty !== true) finish(Error('Search worker environment rejected.'));
         return;
@@ -41,6 +47,6 @@ export function isolatedSearch(manifest, transport, options, { signal, expected,
       else finish(Error('Search failed.'));
     });
     if (signal?.aborted) abort();
-    else worker.postMessage({ manifest, options, expected, manifestBytes, wasmBinary });
+    else worker.postMessage({ manifest, options, expected, manifestBytes, wasmBinary, repeats, aggregateBytes, rangeBytes });
   });
 }

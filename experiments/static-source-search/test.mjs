@@ -23,32 +23,26 @@ const queries = [
   { query: 'allowRead', limit: 3 },
 ];
 
-test('baseline fails closed at opening cap; bounded committed fixture agrees with git grep in Node and browsers', { timeout: 180000 }, async t => {
+test('FULL fixed committed corpus opens lazily and agrees with git grep in Node and browsers', { timeout: 180000 }, async t => {
   await mkdir('output', { recursive: true });
   const run = await mkdtemp('output/run-');
   const fullIndex = `${run}/baseline`;
-  execFileSync('python3', ['index.py', '--repo', repo, '--output', fullIndex]);
+  execFileSync('python3', ['index.py', '--repo', repo, '--revision', 'a2829c177b4bc883ecce9d5ebbaefda5ddc52b73', '--output', fullIndex]);
   const fullManifest = JSON.parse(await readFile(`${fullIndex}/manifest.json`));
   const fullDatabase = await readFile(`${fullIndex}/source.sqlite`);
   let openingBytes = 0, openingRequests = 0;
   const started = performance.now();
-  await assert.rejects(openSearch(fullManifest, async (start, end) => {
+  const manifestBytes = new Uint8Array(await readFile(`${fullIndex}/manifest.json`));
+  const authority = { expected: JSON.parse(await readFile(`${fullIndex}/authority.json`)), manifestBytes };
+  const lazy = await openSearch(fullManifest, async (start, end) => {
     openingBytes += end - start; openingRequests++;
     return new Uint8Array(fullDatabase.subarray(start, end));
-  }, { wasmBinary }), /Search download budget exhausted/);
-  assert.equal(openingBytes, 4 * 1024 * 1024);
-  console.log(JSON.stringify({ baselineOpening: { files: fullManifest.files, sourceBytes: fullManifest.sourceBytes, bytes: openingBytes, requests: openingRequests, ms: performance.now() - started, result: 'fail-closed: unchanged 4MiB cap' } }));
-  // Smaller committed fixture, NOT full baseline qualification.
-  const fixtureRepo = `${run}/repo`;
-  await mkdir(`${fixtureRepo}/src`, { recursive: true });
-  execFileSync('git', ['init', '-q', fixtureRepo]);
-  for (const path of ['src/s3-protocol.ts', 'src/s3-connections.ts', 'src/connections.ts']) {
-    await writeFile(`${fixtureRepo}/${path}`, execFileSync('git', ['-C', repo, 'show', `${fullManifest.commit}:${path}`]));
-  }
-  execFileSync('git', ['-C', fixtureRepo, 'add', '.']);
-  execFileSync('git', ['-C', fixtureRepo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'bounded baseline excerpt']);
-  const index = `${run}/snapshot`;
-  const summary = JSON.parse(execFileSync('python3', ['index.py', '--repo', fixtureRepo, '--output', index], { encoding: 'utf8' }));
+  }, { wasmBinary, ...authority });
+  await lazy.close();
+  assert.equal(fullManifest.files, 948);
+  assert.ok(openingBytes <= 128 * 1024);
+  console.log(JSON.stringify({ baselineOpening: { files: fullManifest.files, sourceBytes: fullManifest.sourceBytes, bytes: openingBytes, requests: openingRequests, ms: performance.now() - started, result: 'lazy; 4MiB guard unchanged' } }));
+  const fixtureRepo = repo, index = fullIndex, summary = fullManifest;
   const manifest = JSON.parse(await readFile(`${index}/manifest.json`, 'utf8'));
   const database = await readFile(`${index}/source.sqlite`);
   const indexedLines = JSON.parse(execFileSync('python3', ['-c', 'import sqlite3,json,sys; print(json.dumps({p: b.count(chr(10)) + int(bool(b) and not b.endswith(chr(10))) for p,b in sqlite3.connect(sys.argv[1]).execute("SELECT path,body FROM source")}))', `${index}/source.sqlite`], { encoding: 'utf8' }));
@@ -92,7 +86,7 @@ test('baseline fails closed at opening cap; bounded committed fixture agrees wit
         let search, browser, page;
         try {
           let startup;
-          if (runtime === 'node') { search = await openSearch(manifest, httpRangeTransport(url), { wasmBinary }); startup = search.stats(); }
+          if (runtime === 'node') { search = await openSearch(manifest, httpRangeTransport(url), { wasmBinary, ...authority }); startup = search.stats(); }
           else {
             browser = await ({ chromium, webkit })[runtime].launch({ headless: true });
             page = await browser.newPage(); await page.goto(base);
@@ -101,7 +95,7 @@ test('baseline fails closed at opening cap; bounded committed fixture agrees wit
               worker.onmessage = ({ data }) => { const [resolve, reject] = pending.get(data.id); pending.delete(data.id); data.error ? reject(Error(data.error)) : resolve(data.result); };
               window.call = message => new Promise((resolve, reject) => { pending.set(++id, [resolve, reject]); worker.postMessage({ id, ...message }); });
             });
-            startup = await page.evaluate(({ manifest, url }) => window.call({ operation: 'open', manifest, url }), { manifest, url });
+            startup = await page.evaluate(({ manifest, url, authority }) => window.call({ operation: 'open', manifest, url, ...authority }), { manifest, url, authority });
           }
           reports.push({ runtime, startupIndexBytes: startup.bytes, startupRequests: startup.requests, wasmBytes: wasmBinary.length });
           const execute = options => runtime === 'node' ? search.search(options) : page.evaluate(options => window.call({ operation: 'search', options }), options);
@@ -132,10 +126,10 @@ test('baseline fails closed at opening cap; bounded committed fixture agrees wit
     await t.test('range protocol, integrity and download bounds', async () => {
       for (const bad of ['whole', 'corrupt']) {
         mode = bad;
-        await assert.rejects(openSearch(manifest, httpRangeTransport(url), { wasmBinary }));
+        await assert.rejects(openSearch(manifest, httpRangeTransport(url), { wasmBinary, ...authority }));
       }
       mode = 'valid';
-      const search = await openSearch(manifest, httpRangeTransport(url), { wasmBinary, cacheBytes: 0 });
+      const search = await openSearch(manifest, httpRangeTransport(url), { wasmBinary, ...authority, cacheBytes: 0 });
       try {
         const result = await search.search({ query: '.*', regex: true, maxBytes: 0, maxFiles: 10000, limit: 100 });
         assert.equal(result.complete, false);
