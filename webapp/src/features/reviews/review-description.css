@@ -1,5 +1,8 @@
 .review-form .review-description { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .review-description pre {
+  /* The question lives in a fieldset grid. Do not let a long code line
+     enlarge its ancestors' intrinsic minimum width instead of scrolling. */
+  contain: inline-size;
   max-width: 100%;
   overflow-x: auto;
   padding: .75rem;

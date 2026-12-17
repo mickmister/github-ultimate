@@ -29,14 +29,19 @@ async function descriptionsAreReadable(page: Page) {
       pre.scrollLeft = pre.scrollWidth;
       const result = { whitespace: style.whiteSpace, overflow: style.overflowX, scroll: pre.scrollLeft,
         overflows: pre.scrollWidth > pre.clientWidth, font: getComputedStyle(element).fontFamily,
-        scale: getComputedStyle(element).transform };
+        scale: getComputedStyle(element).transform, clientWidth: pre.clientWidth, scrollWidth: pre.scrollWidth,
+        descriptionWidth: pre.parentElement!.getBoundingClientRect().width,
+        blockWidth: pre.getBoundingClientRect().width, viewportWidth: innerWidth };
       pre.scrollLeft = 0;
       return result;
     });
-    expect(facts.whitespace).toBe('pre');
-    expect(facts.overflow).toBe('auto');
-    if (page.viewportSize()!.width <= 900) expect(facts.overflows).toBe(true);
-    if (facts.overflows) expect(facts.scroll).toBeGreaterThan(0);
+    const diagnostic = `${level} code geometry: ${JSON.stringify(facts)}`;
+    expect(facts.whitespace, diagnostic).toBe('pre');
+    expect(facts.overflow, diagnostic).toBe('auto');
+    expect(facts.blockWidth, diagnostic).toBeLessThanOrEqual(facts.descriptionWidth + 1);
+    expect(facts.descriptionWidth, diagnostic).toBeLessThanOrEqual(facts.viewportWidth);
+    if (page.viewportSize()!.width <= 900) expect(facts.overflows, diagnostic).toBe(true);
+    if (facts.overflows) expect(facts.scroll, diagnostic).toBeGreaterThan(0);
     expect(facts.font).toMatch(/monospace/);
     expect(facts.scale).toBe('none');
   }
