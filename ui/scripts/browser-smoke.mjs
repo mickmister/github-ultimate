@@ -44,6 +44,56 @@ try {
     }
     console.log(`Real runtime cold/reload routes passed at ${prefix || '/'}`);
   } finally { await real.close(); }
+  // Real exported workspace picker, controlled authorized metadata. No screenshots
+  // or recording: prove selection, retry, keyboard, rotation and persisted scope.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 820, height: 1180 }, { width: 1180, height: 820 }, { width: 1440, height: 900 }, { width: 900, height: 1440 }]) {
+    const context = await browser.newContext({ viewport, colorScheme: 'dark' });
+    await context.route('**/extension-runtime.js', route => route.fulfill({ contentType: 'text/javascript', body: controlledRuntime }));
+    try {
+      const page = await context.newPage(); const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      const base = `http://127.0.0.1:${server.address().port}` + prefix;
+      await page.goto(base + '/', { waitUntil: 'networkidle' });
+      const table = page.getByRole('table', { name: 'Authorized workspaces', exact: true });
+      await table.waitFor();
+      assert.equal(await page.getByRole('textbox', { name: 'Repository', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('textbox', { name: 'Workspace', exact: true }).count(), 0);
+      await page.getByText('Controlled inference · test-model', { exact: true }).click();
+      await page.getByText('Controlled storage', { exact: true }).click();
+      const apply = page.getByRole('button', { name: 'Use selected connections', exact: true });
+      assert.equal(await apply.isDisabled(), true, 'Require explicit authorized workspace selection');
+      const bounds = await table.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= viewport.width + 1, `Workspace table fits ${viewport.width}x${viewport.height}`);
+      await assertContrast(page, `workspace table ${viewport.width}x${viewport.height}`);
+      const search = page.getByRole('textbox', { name: 'Filter workspaces', exact: true });
+      await search.fill('main');
+      assert.equal(await table.getByRole('row').count(), 2, 'Header plus matching workspace');
+      const select = page.getByRole('button', { name: 'Select workspace main in owner/repo', exact: true });
+      await select.focus(); await select.press('Space');
+      assert.equal(await select.getAttribute('aria-pressed'), 'true');
+      await page.setViewportSize({ width: viewport.height, height: viewport.width });
+      assert.equal(await search.inputValue(), 'main');
+      assert.equal(await select.getAttribute('aria-pressed'), 'true', 'Selection survives rotation');
+      await page.evaluate(() => { globalThis.__workspaceDiscoveryError = true; });
+      await page.getByRole('button', { name: 'Refresh workspaces', exact: true }).click();
+      await page.getByText('Controlled workspace discovery unavailable', { exact: true }).waitFor();
+      assert.equal(await apply.isDisabled(), true);
+      assert.equal(await table.count(), 0, 'Failed refresh does not present old authorized rows as current');
+      await page.evaluate(() => { globalThis.__workspaceDiscoveryError = false; });
+      await page.getByRole('button', { name: 'Refresh workspaces', exact: true }).click();
+      await table.waitFor();
+      assert.equal(await page.getByText('Controlled workspace discovery unavailable', { exact: true }).count(), 0);
+      assert.equal(await select.getAttribute('aria-pressed'), 'true');
+      await apply.click();
+      await page.waitForURL(url => url.searchParams.get('repository') === 'owner/repo' && url.searchParams.get('workspace') === 'main');
+      await page.getByRole('button', { name: 'Start new chat', exact: true }).waitFor();
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.getByRole('button', { name: 'Start new chat', exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('workspace'), 'main');
+      assert.deepEqual(errors, []);
+      console.log(`Controlled workspace table selection/retry/rotation/reload passed: ${viewport.width}x${viewport.height}`);
+    } finally { await context.close(); }
+  }
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     for (const colorScheme of ['dark', 'light']) {
     const context = await browser.newContext({ viewport, colorScheme, ...(process.env.SMOKE_VIDEO_DIR && viewport.width === 390 && colorScheme === 'dark' ? { recordVideo: { dir: process.env.SMOKE_VIDEO_DIR, size: viewport } } : {}) });
@@ -96,9 +146,10 @@ try {
     await assertContrast(page, `${colorScheme} ${viewport.width} setup`);
     await page.getByText('Controlled inference · test-model', { exact: true }).click();
     await page.getByText('Controlled storage', { exact: true }).click();
-    await page.getByRole('textbox', { name: 'Repository', exact: true }).fill('owner/repo');
-    await page.getByRole('textbox', { name: 'Workspace', exact: true }).fill('main');
-    await assertContrast(page, `${colorScheme} ${viewport.width} selected connections and input values`);
+    await page.getByRole('table', { name: 'Authorized workspaces', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Use selected connections', exact: true }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Select workspace main in owner/repo', exact: true }).click();
+    await assertContrast(page, `${colorScheme} ${viewport.width} selected connections and workspace table`);
     if (process.env.CONTRAST_SCREENSHOT_DIR) {
       const { mkdir } = await import('node:fs/promises');
       await mkdir(process.env.CONTRAST_SCREENSHOT_DIR, { recursive: true });

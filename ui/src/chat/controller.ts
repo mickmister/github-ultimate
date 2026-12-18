@@ -49,6 +49,11 @@ export class ConversationController {
   storage?: Storage;
   workspace?: Workspace;
   workspaces: Workspace[] = [];
+  workspaceLoading = false;
+  workspaceError?: string;
+  workspaceNotices: string[] = [];
+  private workspaceRequest = 0;
+  private resumeWorkspaceDiscovery = false;
   catalog: SavedChat[] = [];
   private allCatalog: SavedChat[] = [];
   private catalogReady = false;
@@ -56,8 +61,8 @@ export class ConversationController {
   private connectionRequest = 0;
   private suspended = false;
   private lifecycle = 0;
-  suspend() { this.suspended = true; this.lifecycle++; this.connectionRequest++; this.catalogRequest++; for (const entry of this.entries.values()) entry.handle?.stop(); this.flush(); }
-  resume() { this.suspended = false; }
+  suspend() { this.suspended = true; this.lifecycle++; this.connectionRequest++; this.catalogRequest++; this.resumeWorkspaceDiscovery = this.workspaceLoading; this.workspaceRequest++; this.workspaceLoading = false; for (const entry of this.entries.values()) entry.handle?.stop(); this.flush(); }
+  resume() { this.suspended = false; if (this.resumeWorkspaceDiscovery) { this.resumeWorkspaceDiscovery = false; void this.discoverWorkspaces(); } }
 
   entries = new Map<string, Entry>();
   selected?: string;
@@ -84,10 +89,18 @@ export class ConversationController {
   private emit(nav = false) { this.version++; for (const listener of this.listeners) listener(); if (nav) { this.navVersion++; for (const listener of this.navListeners) listener(); } }
   current() { return this.selected ? this.entries.get(this.selected) : undefined; }
   route() { return { pathname: '/' as const, params: this.workspace ? { repository: this.workspace.repository, workspace: this.workspace.workspace } : {} }; }
-  async discoverWorkspaces(search: string) {
-    const generation = this.generation;
-    try { const result = await this.runtime?.previews?.(search); if (generation === this.generation) { this.workspaces = result?.workspaces || []; this.emit(); } }
-    catch (error) { if (generation === this.generation) { this.error = `Workspace discovery: ${errorText(error)}. Enter an authorized repository/workspace explicitly.`; this.emit(); } }
+  async discoverWorkspaces() {
+    if (!this.runtime || this.suspended || this.runtime.workspaceFreeChat) return;
+    const generation = this.generation, request = ++this.workspaceRequest;
+    this.workspaces = []; this.workspaceNotices = []; this.workspaceError = undefined; this.workspaceLoading = true; this.emit();
+    try {
+      if (!this.runtime.workspaces) throw Error('Workspace discovery is unavailable in this runtime. Reload the page.');
+      const result = await this.runtime.workspaces();
+      if (generation !== this.generation || request !== this.workspaceRequest) return;
+      this.workspaces = result.workspaces.filter(validWorkspace);
+      this.workspaceNotices = result.notices || [];
+    } catch (error) { if (generation === this.generation && request === this.workspaceRequest) this.workspaceError = errorText(error); }
+    finally { if (generation === this.generation && request === this.workspaceRequest) { this.workspaceLoading = false; this.emit(); } }
   }
   private matchesWorkspace(workspace?: Workspace) { return sameWorkspace(workspace, this.workspace) || !!this.runtime?.workspaceFreeChat && !workspace && !this.workspace; }
   private acceptsWorkspace(workspace?: Workspace) { return validWorkspace(workspace) || !!this.runtime?.workspaceFreeChat && workspace === undefined; }
@@ -103,7 +116,7 @@ export class ConversationController {
       const storage = this.connections.storage.find(c => saved && same(c, saved.storage));
       const workspace = initialWorkspace || saved?.workspace;
       if (inference && storage && this.acceptsWorkspace(workspace)) await this.selectConnections(inference, storage, workspace);
-      else { this.persistence.removeItem(CACHE_KEY); this.status = 'Select inference, writable storage and an authorized repository/workspace.'; this.emit(true); }
+      else { this.persistence.removeItem(CACHE_KEY); this.status = runtime.workspaceFreeChat ? 'Choose inference and chat storage.' : 'Choose connections and a workspace.'; this.emit(true); }
     } catch (error) { this.fail(error); }
   }
   fail(error: unknown) { if ((error as { lifecycleUnavailable?: boolean })?.lifecycleUnavailable) return; this.flush(); this.reset(); this.storage = undefined; this.inference = undefined; this.error = errorText(error); this.status = 'Runtime unavailable — no simulated responses.'; this.emit(true); }
@@ -125,7 +138,8 @@ export class ConversationController {
     return true;
   }
   private reset() {
-    this.generation++; this.catalogRequest++;
+    this.generation++; this.catalogRequest++; this.workspaceRequest++; this.workspaceLoading = false; this.resumeWorkspaceDiscovery = false;
+    this.workspaces = []; this.workspaceNotices = []; this.workspaceError = undefined;
     if (this.timer) clearTimeout(this.timer);
     if (this.renderTimer) clearTimeout(this.renderTimer);
     this.timer = undefined; this.renderTimer = undefined; this.reads.clear();
@@ -133,7 +147,7 @@ export class ConversationController {
     this.entries.clear(); this.catalog = []; this.allCatalog = []; this.catalogReady = false; this.selected = undefined; this.scope = ''; this.error = undefined;
   }
   async selectConnections(inference: Inference, storage: Storage, workspace?: Workspace) {
-    if (!this.runtime || !this.acceptsWorkspace(workspace) || !storage.allowRead || !storage.allowUpload || !this.connections.inference.some(c => same(c, inference)) || !this.connections.storage.some(c => same(c, storage))) { this.error = 'Select valid connections and repository/workspace.'; this.emit(); return; }
+    if (!this.runtime || !this.acceptsWorkspace(workspace) || !storage.allowRead || !storage.allowUpload || !this.connections.inference.some(c => same(c, inference)) || !this.connections.storage.some(c => same(c, storage))) { this.error = 'Choose available connections and a workspace.'; this.emit(); return false; }
     this.flush(); this.reset();
     this.inference = inference; this.storage = storage; this.workspace = workspace ? { ...workspace, repository: workspace.repository.toLowerCase() } : undefined;
     if (this.workspace) this.setWorkspace(this.workspace);
@@ -149,6 +163,7 @@ export class ConversationController {
     const selected = this.current();
     if (selected) void this.open(selected.chat);
     await this.refreshCatalog();
+    return true;
   }
   private entry(chat: SavedChat, cached?: WindowCache): Entry { return { chat, messages: cached?.messages || [], draft: cached?.draft || '', draftNotice: cached?.draftNotice, recovery: cached?.recovery, draftRevision: 0, stale: true, pending: false, validation: 'unknown', count: LIMITS.messages, revealed: new Set() }; }
   private genuinelyLocal(entry: Entry) { return entry.validation === 'local' && !entry.chat.reference && !entry.handle?.snapshot().reference; }

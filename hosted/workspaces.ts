@@ -14,12 +14,12 @@ export class WorkspaceReader {
     if (request.operation !== 'gitRefs' && !this.workspace) throw new Error('Select a workspace first.');
     return this.send<T>({ ...(this.namespace === 'dolt' ? { namespace: this.namespace } : {}), ...request, id: this.id, installationId: this.installationId, repository: this.repository, ...(request.operation !== 'gitRefs' ? { workspace: this.workspace } : {}) } as GitRead);
   }
-  async discover(progress?: (prefix: 'documents/' | 'dolt/') => void): Promise<Workspace[]> {
+  async discover(progress?: (prefix: 'documents/' | 'dolt/') => void, namespaces: readonly ('documents/' | 'dolt/')[] = ['documents/', 'dolt/']): Promise<Workspace[]> {
     const workspaces = new Map<string, Workspace>();
     // Matching refs is GitHub's complete, non-paginated custom-ref endpoint.
     // Keep distinct namespaces distinct; machine-local attachments aren't a
     // remotely available registry and a ref name isn't a workspace UUID.
-    for (const prefix of ['documents/', 'dolt/'] as const) {
+    for (const prefix of namespaces) {
       progress?.(prefix);
       const refs = await this.read<GitRef[]>({ operation: 'gitRefs', prefix });
       for (const ref of refs) {

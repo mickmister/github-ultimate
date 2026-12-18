@@ -12,7 +12,8 @@ function handle(id) {
 }
 window.piWebExtension = { protocolVersion:2,
  connections: async () => ({inference:[{id:'test-i',revision:'1',name:'Controlled inference',model:'test-model'}], storage:[{id:'test-s',revision:'1',name:'Controlled storage',allowRead:true,allowUpload:true}]}),
- storageId: () => 'controlled-account',
+  storageId: () => 'controlled-account',
+ workspaces: async () => { await new Promise(r => setTimeout(r, 100)); if (globalThis.__workspaceDiscoveryError) throw Error('Controlled workspace discovery unavailable'); return { workspaces:[{repository:'owner/repo',workspace:'main'},{repository:'another-long-owner/workspace-storage',workspace:'second-workspace-with-a-long-readable-name'}] }; },
  list: async () => { await new Promise(r => setTimeout(r, 2500)); return { chats:Object.values(records).filter(s => s.reference).map(s => ({sessionId:s.sessionId,reference:s.reference,label:s.title,updatedAt:'',messageCount:s.messages.length,workspace:s.workspace})) }; },
  create: (_i,_s,workspace) => { const id = 'chat-'+(Object.keys(records).length+1); records[id] = {sessionId:id,reference:'',title:'Chat '+(Object.keys(records).length+1),messages:[],busy:false,dirty:false,phase:'idle',workspace}; localStorage.setItem(key,JSON.stringify(records)); return handle(id); },
  restore: async (_i,_s,id) => { await new Promise(r => setTimeout(r, 1000)); if (!records[id]) throw Error('Chat missing'); return handle(id); }

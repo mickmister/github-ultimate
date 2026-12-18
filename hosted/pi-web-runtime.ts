@@ -8,6 +8,7 @@ import type { PiWebRuntime } from './pi-chat-contract';
 import { mobilePiRequest } from '../src/mobile-pi-client';
 import type { PiBridge } from './pi-transport';
 import { loadPreviewSlots } from './preview-slots';
+import { loadChatWorkspaces } from './chat-workspaces';
 import type { ChatWorkspace } from './pi-chat-contract';
 import { PiBeads } from './pi-beads';
 import { openPageStorage } from './page-storage';
@@ -108,6 +109,7 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
      const raw = (await preferences()).getItem('pi-web:default-workspace-store:v1');
      return clientTelemetry().measure('client.previews.load', () => loadPreviewSlots(bridgeRequest, search, raw ? JSON.parse(raw) : undefined));
    },
+   workspaces: () => loadChatWorkspaces(bridgeRequest),
    workspaceCi: selected => clientTelemetry().measure('client.workspace_ci.load', () => loadWorkspaceCi(bridgeRequest, selected)),
   create: (inference: PublicInferenceConnection, storage: PublicS3Connection, selected?: ChatWorkspace) => new BrowserChat(new ChatStorage(bridge, storage), inference, bridge, undefined, selected, bridgeRequest, options),
   move: async (storage: PublicS3Connection, sessionId: string, workspace: ChatWorkspace | null) => {

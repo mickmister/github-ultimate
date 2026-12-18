@@ -287,6 +287,7 @@ jobs:
         run: pnpm --filter github-ultimate install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui run check
+      - run: pnpm --dir ui run test:chat
       - run: pnpm --dir ui run test:config
       - run: pnpm --dir ui run test:export
       - run: node --experimental-strip-types cli/build-ui-preview.ts

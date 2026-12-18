@@ -1,11 +1,19 @@
 # Alohak universal UI
 
-Web chat uses the existing protocol-2 credential-host/BrowserChat runtime. Select
-an explicitly granted inference, writable storage connection, and authorized repository/workspace (or use workspace discovery). These can be changed after setup. Restoring a saved chat requires its original model; choose the matching inference connection if restore reports incompatibility. Credentials stay
-in the host. No simulated replies are provided. Other template settings/model
-screens are not provider configuration. Native connected messaging is **not yet
-supported**: it requires an Expo-native credential-host transport and durable
-cache binding (`src/chat/platform.ts`), not a browser-extension shim.
+Web chat uses the existing protocol-2 credential-host/BrowserChat runtime.
+Select an inference connection and writable chat storage. Select a workspace
+from the table, then use the selected connections. The table lists published
+workspace documents in repositories that your GitHub host connection authorizes.
+Filter the table by workspace or repository name. Use Refresh workspaces to retry
+discovery after a connection error. Documents setup and preview configuration are
+not required. Discovery details explain repositories that could not be read.
+
+These selections can be changed after setup. Restoring a saved chat requires its
+original model. If restore reports incompatibility, select the matching inference
+connection. Credentials stay in the host. No simulated replies are provided.
+Other template settings/model screens are not provider configuration. Native chat
+uses the Expo adapter in `src/chat/platform.ts` and does not require GitHub workspace
+selection.
 
 `src/chat/controller.ts` owns per-chat handles, subscriptions, drafts and work
 above routes. LocalStorage holds only bounded display previews (256 KiB total,

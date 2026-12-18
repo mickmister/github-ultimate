@@ -41,6 +41,7 @@ export interface PiWebRuntime {
   list(storage: PublicS3Connection): Promise<ChatCatalog>;
   importCopied(storage: PublicS3Connection): Promise<void>;
   previews(search: string): Promise<PreviewCatalog>;
+  workspaces?(): Promise<{ workspaces: ChatWorkspace[]; notices?: string[] }>;
   workspaceCi?(workspace: ChatWorkspace): Promise<import('./ci-status').WorkspaceCi>;
   create(inference: PublicInferenceConnection, storage: PublicS3Connection, workspace?: ChatWorkspace): ChatHandle;
   move(storage: PublicS3Connection, sessionId: string, workspace: ChatWorkspace | null): Promise<void>;
