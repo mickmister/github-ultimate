@@ -110,8 +110,8 @@ Fresh producer measurement supersedes that estimate:
 | **Complete measured inputs** | **58,157,976** | |
 
 This total historically exceeded 50 MiB (52,428,800 bytes) by **5,729,176 bytes**.
-The user subsequently selected **`64 MiB cap (Recommended)`**. The current aggregate
-budget is therefore **67,108,864 bytes**, with **8,950,888 bytes (~8.54 MiB)** of
+The user subsequently selected **`64 MiB cap (Recommended)`**. That historical
+aggregate budget was **67,108,864 bytes**, with **8,950,888 bytes (~8.54 MiB)** of
 measured-input headroom. No compression, relocation, content deletion, retention,
 individual payload budget, workflow, manifest or lock changes are part of this
 budget amendment.
@@ -146,7 +146,7 @@ pass. Parent final review identified this repeatability issue and adjacent stale
 artifact/workflow-mode deployment instructions in `hosted-pages.md`.
 
 Final reconciliation updated only those operational docs, this qualification record
-and the test preflight. The fixture now reserves 144 MiB (two 64 MiB materialized
+and the test preflight. That fixture reserved 144 MiB (two 64 MiB materialized
 trees plus 16 MiB for compressed zero-filled Git objects/metadata and scratch)
 above the required 500 MiB headroom; inputs remain sparse and execution serial.
 The actual checked-in four-suite command then passed **20 tests**, excluding only
@@ -156,6 +156,26 @@ refusal assertions unchanged. A 100 ms disk sampler observed a minimum of
 No manual surrogate, skip of the boundary case or product change was used.
 Independent review is complete; parent final-pass settlement of these two concrete
 findings is separate from real deployment qualification.
+
+## Explicit 96 MiB pilot decision
+
+After the observations above, actual browser workflow **50419634304** on source
+`c41f30fbd728d95a0fd3cb175fba784e34412733` passed build, UI preview, browser,
+verify and prerelease jobs, but Pages alone refused the 64 MiB aggregate cap.
+Hosted (34,516,347 bytes), Expo UI (22,375,635 bytes) and Pi Web Storybook
+(13,510,240 bytes) each fit their 36/36/14 MiB limits; together they total
+**70,402,222 bytes** before tiny metadata. The existing site was left unchanged.
+
+The user explicitly selected **Raise to 96 MiB (100,663,296 bytes)**. Only the
+aggregate source limit changes; no user asset deletion, retention change,
+individual-slot increase, dependency upgrade or provider operation is authorized
+by this amendment. The current real-Git boundary fixture uses multiple legitimate
+active branch previews to reach exactly 96 MiB, since one branch's slots sum to
+only 86 MiB. It reserves **208 MiB** (two 96 MiB materialized trees plus 16 MiB
+Git/scratch allowance) above the unchanged **500 MiB** headroom requirement.
+Historical 64 MiB test results above and below are not 96 MiB test passes.
+New amendment verification is recorded separately in pilot-10 evidence; source
+qualification does not establish deployed Pages or installed-device acceptance.
 
 ## Artifact-policy correction qualification
 

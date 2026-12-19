@@ -233,7 +233,9 @@ not publish.
   source maps remain included; hosted Storybook staging omits its maps and
   `project.json`.
 - Maximum 36 MiB per build (app + Storybook + Pi Web chat and their local assets)
-  and a user-approved 64 MiB (67,108,864 bytes) for the assembled site.
+  and a user-approved 96 MiB (100,663,296 bytes) for the assembled site.
+  This explicit pilot decision supersedes the historical 64 MiB choice; no assets
+  may be removed or individual slots enlarged to fit the aggregate.
   The separate Expo payload remains limited to 36 MiB and Pi Web Storybook to
   14 MiB. Oversize publication
   fails before pushing, preserving the existing site.

@@ -27,7 +27,8 @@ html, body, #root { height: 100%; margin: 0; }
 .pilot-card nav { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 18px; }
 .pilot-card a { color: var(--pilot-accent); font-size: 15px; text-underline-offset: 3px; }
 .pilot-card label { display: block; font-size: 14px; font-weight: 600; }
-.pilot-card textarea { width: 100%; box-sizing: border-box; display: block; resize: vertical; min-height: 74px; margin-top: 6px; padding: 10px; font: 16px/1.4 system-ui, sans-serif; color: var(--pilot-fg); background: var(--pilot-bg); border: 1px solid var(--pilot-line); border-radius: 8px; user-select: text; -webkit-user-select: text; touch-action: auto; }
+/* Scope above Excalidraw's generic textarea nowrap rule without changing its editor. */
+.excalidraw .pilot-card textarea { white-space: pre-wrap; overflow-wrap: break-word; width: 100%; box-sizing: border-box; display: block; resize: vertical; min-height: 74px; margin-top: 6px; padding: 10px; font: 16px/1.4 system-ui, sans-serif; color: var(--pilot-fg); background: var(--pilot-bg); border: 1px solid var(--pilot-line); border-radius: 8px; user-select: text; -webkit-user-select: text; touch-action: auto; }
 .pilot-card fieldset { border: 0; margin: 0 0 18px; padding: 0; }
 .pilot-card legend { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .pilot-card .pilot-choice { display: flex; align-items: center; gap: 10px; min-height: 42px; font-size: 17px; font-weight: 400; }

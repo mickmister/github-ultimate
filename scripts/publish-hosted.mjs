@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 // Bound the app, mock-data Storybook and Pi Web chat, including local assets.
 export const previewLimit = 36 * 1024 * 1024;
-export const siteLimit = 64 * 1024 * 1024;
+export const siteLimit = 96 * 1024 * 1024;
 // Independently built component workbench; not part of a production app preview.
 export const piWebStorybookLimit = 14 * 1024 * 1024;
 // Pages publication runs without npm dependencies. Browser parity is covered by

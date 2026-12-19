@@ -25,10 +25,34 @@ try {
     const button = name => page.getByRole('button', { name, exact: true });
     const stored = () => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
     await page.goto(url, { waitUntil: 'networkidle' });
+    // Exercise both real rendered textareas: long prose must soft-wrap while
+    // preserving explicit newlines and exact editable values through persistence.
+    const prose = 'The screenshot needs a visible annotation before approval. Please keep this explanation readable across more than one line.\nKeep this explicit newline and all of this second paragraph exactly as entered.';
+    const wrapping = async (control, value) => {
+      assert.equal(await control.inputValue(), value);
+      const bounds = await control.evaluate(el => ({ width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth }));
+      assert.ok(bounds.width > 0, 'Actual textarea is laid out');
+      assert.ok(bounds.overflow <= 1, `No rendered horizontal text overflow: ${JSON.stringify(bounds)}`);
+    };
+    for (const [card, label] of [['Document', 'Document comment'], ['Question', 'Reason']]) {
+      await button(card).click(); await page.waitForTimeout(1000);
+      const control = page.getByRole('textbox', { name: new RegExp(`^${label}`) });
+      await control.fill(prose); await wrapping(control, prose);
+      // Public keyboard editing must not collapse newlines or disable entry.
+      await control.press('End'); await control.press('!');
+      const edited = await control.inputValue();
+      assert.ok(edited.includes('\n')); assert.equal(edited.length, prose.length + 1);
+      await button('Save draft').click();
+      await page.getByRole('status').filter({ hasText: 'Saved on this device' }).waitFor();
+      await page.reload({ waitUntil: 'networkidle' });
+      await button(card).click(); await page.waitForTimeout(1000);
+      await wrapping(page.getByRole('textbox', { name: new RegExp(`^${label}`) }), edited);
+      console.log(`Rendered long-prose/newline wrap and exact save/reload passed: ${card} ${viewport.width}`);
+    }
     await button('Document').click();
     await page.waitForTimeout(1000);
     if (evidence) await page.screenshot({ path: `${evidence}/startup-${viewport.width}.png` });
-    await page.getByLabel('Document comment', { exact: true }).fill(`Controlled comment ${viewport.width}`);
+    await page.getByRole('textbox', { name: /^Document comment/ }).fill(`Controlled comment ${viewport.width}`);
     const paragraph = page.locator('[data-paragraph="0"]');
     await paragraph.scrollIntoViewIfNeeded();
     // Actual mouse text selection, not an editor or semantic-state injection.
@@ -49,7 +73,7 @@ try {
     await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.notes.highlights.length > 0, key);
     if (evidence) await page.screenshot({ path: `${evidence}/controlled-document-${viewport.width}.png` });
     await button('Question').click(); await page.getByLabel('Needs changes', { exact: true }).check();
-    await page.getByLabel('Reason', { exact: true }).fill('Controlled reason retained');
+    await page.getByRole('textbox', { name: /^Reason/ }).fill('Controlled reason retained');
     await page.getByRole('navigation', { name: 'Question screenshots' }).getByRole('link', { name: /View screenshot B/ }).click();
     await button('Save draft').click();
     await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.notes.reason === 'Controlled reason retained', key);

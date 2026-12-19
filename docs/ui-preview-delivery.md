@@ -56,11 +56,14 @@ a same-source complete publication, because lanes no longer compete for that loc
 Latest branch-head checks ensure a delayed source build never rolls back that
 branch. Unrelated branches and their hosted/Pi Web/Storybook/Expo trees are retained. Dead branch pruning,
 36 MiB hosted/Expo payload bounds and the separate 14 MiB Pi Web Storybook bound
-remain. The user approved a 64 MiB (67,108,864-byte) aggregate site cap; this does
-not claim bounded Git history or authorize content deletion or retention changes.
-Measured inputs total 58,157,976 bytes, leaving 8,950,888 bytes (~8.54 MiB).
-This is capacity accounting, not canonical CI acceptance: the preserved local
-Expo export has a worktree prefix and null run URL. Real same-run/attempt inputs
+remain. The user explicitly raised the aggregate site cap to **96 MiB
+(100,663,296 bytes)** for the Excalidraw pilot, superseding the earlier 64 MiB
+choice. This does not claim bounded Git history or authorize content deletion or
+retention changes. Run 50419634304 measured 70,402,222 payload bytes before tiny
+metadata; its individual payloads fit, but Pages refused the former 64 MiB cap.
+Historically, local inputs totaled 58,157,976 bytes, leaving 8,950,888 bytes under
+that former cap. That was capacity accounting, not canonical CI acceptance: the
+preserved local Expo export had a worktree prefix and null run URL. Real same-run/attempt inputs
 must still pass identity checks and the complete-site budget before publication.
 Any future site-limit failure stops publication and requires a separate decision,
 not a limit bypass.
