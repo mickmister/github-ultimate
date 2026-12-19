@@ -5,7 +5,9 @@
   },
   "build": {
     "base": {
-      "env": {},
+      "env": {
+        "EXPO_NO_BUNDLE_SPLITTING": "1"
+      },
       "node": "22.23.0",
       "pnpm": "12.18.0",
       "autoIncrement": true,

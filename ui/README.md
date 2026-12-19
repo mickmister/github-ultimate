@@ -61,6 +61,81 @@ The exported browser test explicitly
 intercepts that module with a controlled runtime; it establishes UI/controller
 routing and persistence, not live-provider or native acceptance.
 
+## Controlled review canvas pilot
+
+Open **Review canvas pilot** from the existing chat navigation, or `/review-pilot`.
+This isolated route uses Excalidraw **0.18.1** inside an Expo DOM component
+(WebView on native; ordinary DOM on web). It does not change chat identity,
+review authority, submission contracts, or backend storage.
+
+- **Document / Question** focus and activate a live card. Select a word by
+  double-clicking (or select within one paragraph), then **Highlight selection**.
+  Type a document comment, choose a radio answer and enter a reason. Text anchors
+  are offsets plus exact quotes pinned to `sample-review-v1`; stale pins fail
+  restoration instead of silently rebinding. Card bodies scroll independently.
+- Links in either card focus screenshot **scene IDs**, not shared file IDs or
+  old coordinates. Deleted targets report a visible message, including on reload.
+- **Screenshot A/B**, then **Pen** draws over ordinary image elements. **Erase**
+  and the editor's Undo/Redo controls edit canvas history. Semantic card edits
+  are deliberately separate from canvas undo.
+- Attachment is **not automatic**: draw fully inside one screenshot, then choose
+  **Arrange / attach ink**. Unattached strokes inside exactly one screenshot
+  join that screenshot's group. Select that group to move/resize image and ink
+  together. Crossing strokes are intentionally not attached. Attach again after
+  adding more strokes. Do not ungroup if alignment is required.
+- **Save draft** and debounced autosave store a bounded 4 MiB draft under
+  `alohak.excalidraw-pilot.v1` in AsyncStorage (localStorage on web). Scope is this
+  browser origin/device, **not** account/workspace isolation, canonical review
+  submission, backup, cross-tab coordination, or cross-device sync. Other users
+  of the same browser profile can see this controlled draft. Restore errors do
+  not overwrite it; Retry or explicitly confirm Reset. Before mounting the editor,
+  known common/nested/type-specific 0.18.1 fields (including bindings, groups,
+  points and image crop/scale) are structurally checked. This is not a complete
+  upstream semantic schema or a normalization pass; invalid JSON structures are
+  preserved for recovery, not silently repaired. Writes are serialized;
+  failed writes retain a Retry save control. Navigating away cannot guarantee
+  completion if the OS/browser kills the process.
+
+`pnpm --dir ui run test:pilot` runs focused validation/write-order/retry tests
+and is included in UI static CI. After the root preview builder, run
+`pnpm --dir ui run test:pilot:browser` for the actual exported editor journey,
+including structurally malformed real saved-scene recovery, storage faults, and
+all four desktop card-to-surviving-image focus combinations after moving/resizing
+both screenshots and reloading. Assertions use actual saved geometry/camera.
+`CHROME_PATH` optionally selects installed Chromium.
+Set `PILOT_CAPTURE_DIR` only for opt-in local screenshots and videos of controlled
+sample content; captures are not ordinary CI prerequisites. The test reads the
+canonical non-root prefix from `dist/build.json` and uses the static preview server.
+
+Metro generates `.generated/pilot-editor.css` from the pinned editor stylesheet,
+embedding its four UI fonts for both web and native DOM update bundles. This is
+asset packaging, not an editor fork. The pilot's cards/screenshots/ink startup
+uses no font CDN. Additional canvas text font families still use Excalidraw's
+upstream fallback CDN; offline arbitrary canvas-text authoring/export is not
+qualified. Custom JSX cards are not rendered by Excalidraw PNG/SVG export.
+
+Native export uses Expo's supported `EXPO_NO_BUNDLE_SPLITTING=1` because its DOM
+shared-chunk HTML serializer otherwise fails with `Asset not found: __common…`.
+`export:native` limits Metro to two workers and exports iOS, Android and the DOM
+bundle together. The actual UI-only EAS update workflow step sets the same flag;
+`ui/eas.json` base env passes it to every future UI binary profile's remote
+packaging job. Legacy mobile update/build environments are unchanged. Commands,
+selected EAS environments, v3 identity/routing and no-retry/receipt checks stay
+explicit in their existing workflows. Offline `pnpm run test:release` checks
+resolved profiles and actual effective publisher environment; from `ui/`,
+`CI=1 EXPO_NO_TELEMETRY=1 node scripts/review-pilot-eas-export.mjs` invokes pinned
+EAS `buildBundlesAsync` and the real local Expo exporter, capped at two workers,
+without update/build/auth/provider calls. Its fallback argument form is determined
+by the installed pnpm CLI resolution (and may include compatibility flags).
+Native JS/asset export is **not installed-binary acceptance**.
+No signed build/provider call is needed or authorized by this pilot. Physical
+phone keyboard, pinch/pan, gesture quality, WebView availability in the installed
+binary, and narrow/touch group-resize handles remain unqualified. Browser
+390×844 is layout/input emulation, not a phone test; desktop group resize and
+history have a real browser witness. Cross-browser and connected-provider
+acceptance are separate. Drafts are controlled sample content, not production
+review evidence.
+
 ## Independent setup and required checks
 
 `ui/` is its own pnpm workspace, deliberately outside the root workspace. Do not

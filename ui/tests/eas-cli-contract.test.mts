@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(new URL('../package.json', import.meta.url));
 const closures = [new URL('../package.json', import.meta.url), new URL('../../mobile/package.json', import.meta.url)];
@@ -100,6 +101,37 @@ void test('real Config resolves selected server environment, JSON shape and prof
       if (url.pathname.includes('/mobile/')) assert.equal(config.buildProfile.env.OPENLINT_SKIP_NATIVE_BUILD, '1');
     }
   }
+});
+
+void test('UI build profiles inherit DOM bundling flag and real EAS buildBundlesAsync forwards effective update env offline', async () => {
+  const { parse } = createRequire(new URL('../../package.json', import.meta.url))('yaml');
+  const workflow = parse(readFileSync(new URL('../../.github/workflows/ui-update-eas.yml', import.meta.url), 'utf8'));
+  const steps = workflow.jobs.update.steps;
+  const updateEnv = steps.find((s: { name?: string }) => s.name === 'Publish UI update (no retry)').env;
+  assert.equal(updateEnv.EXPO_NO_BUNDLE_SPLITTING, '1');
+  assert.equal(steps.find((s: { name?: string }) => s.name === 'Publish Legacy update (no retry)').env?.EXPO_NO_BUNDLE_SPLITTING, undefined);
+  const { EasJsonAccessor, EasJsonUtils } = require(require.resolve('@expo/eas-json', { paths: [require.resolve('eas-cli/package.json')] }));
+  for (const profile of ['v3-development', 'preview', 'production']) {
+    const resolved = await EasJsonUtils.getBuildProfileAsync(EasJsonAccessor.fromProjectPath(new URL('..', import.meta.url).pathname), 'ios', profile);
+    assert.equal(resolved.env.EXPO_NO_BUNDLE_SPLITTING, '1', `${profile} remote binary packaging env`);
+    assert.equal(resolved.environment, profile === 'v3-development' ? 'development' : profile);
+    assert.equal(resolved.channel, profile === 'v3-development' ? profile : `v3-${profile}`);
+  }
+  // Invoke pinned EAS's actual command assembler; replace only process launch,
+  // never call an authenticated EAS command or a provider. Actual Expo export is
+  // a separate opt-in command witness (scripts/review-pilot-eas-export.mjs).
+  const expoCli = require('eas-cli/build/utils/expoCli.js');
+  const original = expoCli.expoCommandAsync;
+  const calls: { args: string[]; env: Record<string, string | undefined> }[] = [];
+  expoCli.expoCommandAsync = async (_dir: string, args: string[], options: { extraEnv: Record<string, string> }) => { calls.push({ args, env: { ...process.env, ...options.extraEnv } }); };
+  try {
+    await require('eas-cli/build/project/publish.js').buildBundlesAsync({ projectDir: new URL('..', import.meta.url).pathname, inputDir: 'offline-bundle-test', exp: { sdkVersion: '56.0.0' }, platformFlag: 'all', extraEnv: updateEnv });
+  } finally { expoCli.expoCommandAsync = original; }
+  assert.equal(calls.length, 1);
+  // pnpm's strict closure has @expo/cli nested under expo, not directly
+  // resolvable from ui: this pinned EAS version uses its fallback argument form.
+  assert.deepEqual(calls[0].args, ['export', '--output-dir', 'offline-bundle-test', '--experimental-bundle', '--non-interactive', '--dump-sourcemap', '--dump-assetmap', '--platform=all']);
+  assert.equal(calls[0].env.EXPO_NO_BUNDLE_SPLITTING, '1');
 });
 
 void test('pinned CLI update JSON adapter yields actual branch/runtime/source receipt fields', () => {

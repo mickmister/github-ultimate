@@ -19,7 +19,7 @@ function fixture(options: Record<string, string | undefined> = {}) {
   const fake = `#!${process.execPath}
 const fs=require('node:fs'), path=require('node:path');
 const args=process.argv.slice(2), tool=path.basename(process.argv[1]);
-fs.appendFileSync(process.env.TRACE,JSON.stringify({tool,args})+'\\n');
+fs.appendFileSync(process.env.TRACE,JSON.stringify({tool,args,bundleSplitting:process.env.EXPO_NO_BUNDLE_SPLITTING})+'\\n');
 const sha='${sha}', runtime='${runtime}', id='${id}';
 const out=x=>console.log(JSON.stringify(x));
 if(tool==='git') {
@@ -65,7 +65,7 @@ else process.exit(98);
     // checks are exercised separately, not mocked as part of publisher behavior.
     for (const step of workflow.jobs.update.steps) {
       if (!step.name || step.name.startsWith('Clean')) continue;
-      const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {cwd: dir, env, encoding: 'utf8'});
+      const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {cwd: dir, env: { ...env, ...step.env }, encoding: 'utf8'});
       output += result.stdout + result.stderr;
       status = result.status ?? 1;
       if (status) break;
@@ -74,7 +74,7 @@ else process.exit(98);
         if (i > 0) (env as Record<string, string>)[line.slice(0, i)] = line.slice(i + 1);
       }
     }
-    const calls: {tool: string; args: string[]}[] = existsSync(env.TRACE) ? readFileSync(env.TRACE, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+    const calls: {tool: string; args: string[]; bundleSplitting?: string}[] = existsSync(env.TRACE) ? readFileSync(env.TRACE, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
     assert.doesNotMatch(output, /private signed URL|private signing data|private invalid receipt|private-override-value/);
     return {status, output, calls, injected: existsSync(join(dir, 'injected'))};
   } finally { rmSync(dir, {recursive: true, force: true}); }
@@ -87,6 +87,7 @@ void test('actual combined YAML binds latest source on old reruns; UI developmen
     assert.equal(result.status, 0, result.output);
     assert.deepEqual(publishes(result).map(call => call.args[1]), ['ui', 'mobile']);
     for (const call of publishes(result)) {
+      assert.equal(call.bundleSplitting, call.args[1] === 'ui' ? '1' : process.env.EXPO_NO_BUNDLE_SPLITTING, 'UI-only effective bundling environment');
       assert.equal(option(call.args, '--branch'), call.args[1] === 'ui' ? 'v3-development' : 'preview');
       assert.equal(option(call.args, '--environment'), call.args[1] === 'ui' ? 'development' : 'preview');
       assert.match(option(call.args, '--message'), new RegExp(sha));

@@ -58,6 +58,10 @@ jobs:
           done
           node --experimental-strip-types scripts/eas-update-check.mts route v3-development v3-development "$work/channel.json" "$work/inventory.jsonl"
       - name: Publish UI update (no retry)
+        # Expo 56 DOM shared-chunk export fails with bundle splitting enabled.
+        # Step scope deliberately leaves the legacy mobile publisher unchanged.
+        env:
+          EXPO_NO_BUNDLE_SPLITTING: '1'
         shell: bash
         run: |
           set -euo pipefail

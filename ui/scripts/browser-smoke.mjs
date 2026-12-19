@@ -140,8 +140,10 @@ try {
     await page.goto(base + '/', { waitUntil: 'networkidle' });
     const scripts = await page.locator('script[src]').evaluateAll(nodes => nodes.map(node => node.src));
     assert.ok(scripts.length > 0); for (const script of scripts) assert.ok(script.startsWith(base + '/'), 'Exact build base');
-    const appBundle = await (await fetch(scripts.find(script => script.includes('/_expo/static/js/')))).text();
-    if (prefix) assert.ok(appBundle.includes(`\\"baseUrl\\":\\"${prefix}\\"`) || appBundle.includes(JSON.stringify(prefix)), 'Emitted Expo base URL');
+    // Metro may extract a common chunk before the application entry. Check the
+    // emitted application scripts collectively, not whichever tag comes first.
+    const appBundles = await Promise.all(scripts.filter(script => script.includes('/_expo/static/js/')).map(async script => (await fetch(script)).text()));
+    if (prefix) assert.ok(appBundles.some(bundle => bundle.includes(`\\"baseUrl\\":\\"${prefix}\\"`) || bundle.includes(JSON.stringify(prefix))), 'Emitted Expo base URL');
     await page.getByText('Controlled inference · test-model', { exact: true }).waitFor();
     await assertContrast(page, `${colorScheme} ${viewport.width} setup`);
     await page.getByText('Controlled inference · test-model', { exact: true }).click();

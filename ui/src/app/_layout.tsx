@@ -147,6 +147,11 @@ function StackLayout() {
       />
 
       <Stack.Screen
+        name="review-pilot"
+        options={{ title: "Review canvas pilot", headerTransparent: false, gestureEnabled: false }}
+      />
+
+      <Stack.Screen
         name="attachments"
         options={{
           title: "Add to chat",
