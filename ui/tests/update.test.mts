@@ -37,7 +37,7 @@ if(cmd==='config') {
   if(!args.includes('--non-interactive')||!args.includes('--json')||args[args.indexOf('--platform')+1]!=='ios') process.exit(91);
   const profile=args[args.indexOf('--profile')+1];
   const environment=profile==='v3-development'?'development':profile;
-  const env=process.env.OVERRIDE?{[process.env.OVERRIDE]:process.env.OVERRIDE_VALUE||'private-override-value'}:target==='ui'?{}:{OPENLINT_SKIP_NATIVE_BUILD:'1'};
+  const env=process.env.OVERRIDE?{[process.env.OVERRIDE]:process.env.OVERRIDE_VALUE||'private-override-value'}:target==='ui'?{EXPO_NO_BUNDLE_SPLITTING:'1'}:{OPENLINT_SKIP_NATIVE_BUILD:'1'};
   out({buildProfile:{environment:process.env.ENVIRONMENT||environment,env},appConfig:{name:target==='ui'?'Alohak v3':'Alohak',slug:'alohak',scheme:target==='ui'?'alohak-v3':'alohak',owner:'example',extra:{eas:{projectId:process.env.IDENTITY==='bad'?'wrong':process.env.EXPO_PROJECT_ID}},updates:{url:'https://u.expo.dev/'+process.env.EXPO_PROJECT_ID},runtimeVersion:{policy:process.env.POLICY||'fingerprint'},ios:{bundleIdentifier:target==='ui'?'dev.alohak.mobile.v3':'dev.alohak.mobile'},android:{package:target==='ui'?'dev.alohak.mobile.v3':'dev.alohak.mobile'}}});
 } else if(cmd==='channel:view'||cmd==='channel:list') {
   const mapping={version:0,data:[{branchId:id,branchMappingLogic:process.env.ROUTE==='rollout'?{percent:50}:'true'}]};

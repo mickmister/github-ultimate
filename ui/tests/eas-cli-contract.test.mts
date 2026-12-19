@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const require = createRequire(new URL('../package.json', import.meta.url));
 const closures = [new URL('../package.json', import.meta.url), new URL('../../mobile/package.json', import.meta.url)];
@@ -37,7 +39,7 @@ void test('both pinned oclif parsers execute workflow flag/value contracts under
 });
 
 void test('real Config resolves selected server environment, JSON shape and profile precedence under CI; query failure is visible and nonzero', () => {
-  for (const url of closures) for (const profile of (url.pathname.includes('/mobile/') ? ['development', 'preview', 'production'] : ['v3-development'])) for (const mode of ['query', 'success', 'precedence']) {
+  for (const url of closures) for (const profile of (url.pathname.includes('/mobile/') ? ['development', 'preview', 'production'] : ['v3-development'])) for (const mode of ['query', 'success', 'precedence', 'guard']) {
     // Real Config parser, eas.json inheritance, evaluator, JSON renderer and catch.
     // Substitute only dynamic context and the provider query; no terminal or network.
     const code = `
@@ -66,6 +68,12 @@ void test('real Config resolves selected server environment, JSON shape and prof
           getDynamicPublicProjectConfigAsync:async opts=>{
             calls++;
             if(queried)assert.equal(opts.env.CONFIG_PROBE,mode==='precedence'?'profile-value':'server-value');
+            if(mode==='guard'){
+              Object.assign(process.env,opts.env,{EXPO_OWNER:'offline-owner',EXPO_PROJECT_ID:projectId});
+              const expoRequire=createRequire(r.resolve('expo/package.json'));
+              const {getConfig}=expoRequire('@expo/config');
+              return {projectId,exp:getConfig(path.dirname(${JSON.stringify(url.pathname)}),{skipSDKVersionRequirement:true}).exp};
+            }
             return {projectId,exp:{name:'offline-app',extra:{probe:opts.env?.CONFIG_PROBE}}};
           }};
       };
@@ -96,8 +104,41 @@ void test('real Config resolves selected server environment, JSON shape and prof
       assert.equal(result.status, 0, output);
       const config = JSON.parse(result.stdout);
       assert.equal(config.buildProfile.environment, profile === 'v3-development' ? 'development' : profile);
-      assert.equal(config.appConfig.extra.probe, mode === 'precedence' ? 'profile-value' : 'server-value');
-      assert.equal(config.appConfig.name, 'offline-app');
+      if (mode === 'guard') {
+        const target = url.pathname.includes('/mobile/') ? 'mobile' : 'ui';
+        const dir = mkdtempSync(join(tmpdir(), 'resolved-config-guard-'));
+        const file = join(dir, 'config.json');
+        const guard = (value: unknown, selectedTarget = target, environment = config.buildProfile.environment) => {
+          writeFileSync(file, JSON.stringify(value));
+          return spawnSync(process.execPath, ['--experimental-strip-types', new URL('../../scripts/eas-update-check.mts', import.meta.url).pathname, 'config', selectedTarget, environment, file], {
+            encoding: 'utf8', timeout: 10000,
+            env: { ...process.env, EXPO_OWNER: 'offline-owner', EXPO_PROJECT_ID: 'c198f19d-590b-4362-85f8-9e48c34db45a' },
+          });
+        };
+        try {
+          // Actual pinned Config output (profile inheritance + real app config)
+          // feeds the real guard CLI, not a separate profile-string assertion.
+          assert.deepEqual(config.buildProfile.env, target === 'ui' ? { EXPO_NO_BUNDLE_SPLITTING: '1' } : { OPENLINT_SKIP_NATIVE_BUILD: '1' });
+          const accepted = guard(config);
+          assert.equal(accepted.error, undefined);
+          assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+          const key = target === 'ui' ? 'EXPO_NO_BUNDLE_SPLITTING' : 'OPENLINT_SKIP_NATIVE_BUILD';
+          const otherKey = target === 'ui' ? 'OPENLINT_SKIP_NATIVE_BUILD' : 'EXPO_NO_BUNDLE_SPLITTING';
+          for (const env of [null, [], 'invalid', 1, false, { [key]: '0' }, { [key]: 1 }, { [key]: true }, { [otherKey]: '1' }, { EXPO_OWNER: 'private-override' }, { [key]: '1', EXPO_PROJECT_ID: 'private-override' }]) {
+            const rejected = guard({ ...config, buildProfile: { ...config.buildProfile, env } });
+            assert.equal(rejected.status, 1, JSON.stringify(env));
+            assert.match(rejected.stderr, /Unsafe build-profile env override/);
+            assert.doesNotMatch(rejected.stdout + rejected.stderr, /private-override/);
+          }
+          for (const env of [{}, undefined]) assert.equal(guard({ ...config, buildProfile: { ...config.buildProfile, env } }).status, 0);
+          assert.match(guard(config, target, 'wrong-environment').stderr, /environment/);
+          assert.match(guard({ ...config, appConfig: { ...config.appConfig, owner: 'wrong-owner' } }).stderr, /identity or fingerprint policy mismatch/);
+          assert.match(guard({ ...config, appConfig: { ...config.appConfig, runtimeVersion: { policy: 'appVersion' } } }).stderr, /identity or fingerprint policy mismatch/);
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+      } else {
+        assert.equal(config.appConfig.extra.probe, mode === 'precedence' ? 'profile-value' : 'server-value');
+        assert.equal(config.appConfig.name, 'offline-app');
+      }
       if (url.pathname.includes('/mobile/')) assert.equal(config.buildProfile.env.OPENLINT_SKIP_NATIVE_BUILD, '1');
     }
   }

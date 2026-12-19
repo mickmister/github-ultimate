@@ -54,7 +54,6 @@ export default function ReviewBoard({ loadDraft, saveDraft, dark = false }: Prop
 
   useEffect(() => {
     let current = true;
-    setLoadError('');
     void loadDraft().then(raw => {
       if (!current) return;
       const value = raw ? parseDraft(raw) : seedDraft();
@@ -143,7 +142,7 @@ export default function ReviewBoard({ loadDraft, saveDraft, dark = false }: Prop
     void flush();
   }
 
-  if (loadError) return <main className="pilot pilot-load-error"><h1>Cannot restore the pilot</h1><p role="alert">{loadError}</p><p>Your saved draft has not been replaced.</p><button onClick={() => setAttempt(value => value + 1)}>Retry restore</button><button onClick={() => setConfirmReset(true)}>Reset pilot…</button>{confirmReset && <div role="alert"><p>Replace the saved pilot with sample content?</p><button onClick={reset}>Replace saved pilot</button><button onClick={() => setConfirmReset(false)}>Cancel</button></div>}</main>;
+  if (loadError) return <main className="pilot pilot-load-error"><h1>Cannot restore the pilot</h1><p role="alert">{loadError}</p><p>Your saved draft has not been replaced.</p><button onClick={() => { setLoadError(''); setAttempt(value => value + 1); }}>Retry restore</button><button onClick={() => setConfirmReset(true)}>Reset pilot…</button>{confirmReset && <div role="alert"><p>Replace the saved pilot with sample content?</p><button onClick={reset}>Replace saved pilot</button><button onClick={() => setConfirmReset(false)}>Cancel</button></div>}</main>;
   if (!initial || !notes) return <main className="pilot pilot-loading" role="status">Loading review board…</main>;
   return <main className={`pilot ${dark ? 'pilot-dark' : ''}`} data-testid="review-pilot">
     <header className="pilot-heading"><h1>Review canvas <span>Pilot</span></h1><span role="status" className="pilot-save-status">{status}</span></header>

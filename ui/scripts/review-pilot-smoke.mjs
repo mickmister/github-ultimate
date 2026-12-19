@@ -188,6 +188,16 @@ try {
     page.on('requestfailed', r => errors.push(`Failed ${r.url()} ${r.failure()?.errorText}`));
     page.on('response', r => { if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`); });
     await page.goto(`http://127.0.0.1:${server.address().port}${prefix}/review-pilot/`, { waitUntil: 'networkidle' });
+    // Network idle alone does not establish lazy editor readiness. Wait for a
+    // public toolbar control enabled by Excalidraw's mounted API before reload.
+    await page.waitForFunction(() => {
+      const control = [...document.querySelectorAll('button')].find(b => b.textContent === 'Document');
+      return control && !control.disabled && document.querySelector('.excalidraw__canvas.interactive');
+    });
+    // Settle the initial scene's local draft too: pagehide flush must not
+    // overwrite the corruption fixture with an unsaved seed on reload.
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Saved on this device' }).waitFor();
     const broken = structuredClone(realScene); broken.elements.find(e => e.type === type)[field] = bad;
     const raw = JSON.stringify(broken);
     await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key, raw });

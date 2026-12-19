@@ -70,11 +70,12 @@ try {
     if (!['ui', 'mobile'].includes(target) || !['development', 'preview', 'production'].includes(environment)
       || buildProfile?.environment !== environment) fail('Resolved buildProfile.environment does not match the selected update environment.');
 
-    // Config merges profile.env over server values; update does not. Only this
-    // known build-only mobile setting is irrelevant to app.config.ts evaluation.
-    const env = buildProfile.env ?? {};
+    // Config merges profile.env over server values; update does not. Admit only
+    // each target's demonstrated build/bundle-only setting, never identity env.
+    const env = buildProfile.env === undefined ? {} : buildProfile.env;
+    const buildOnlyKey = target === 'ui' ? 'EXPO_NO_BUNDLE_SPLITTING' : 'OPENLINT_SKIP_NATIVE_BUILD';
 
-    if (typeof env !== 'object' || Array.isArray(env) || Object.entries(env).some(([key, value]) => target !== 'mobile' || key !== 'OPENLINT_SKIP_NATIVE_BUILD' || value !== '1')) fail('Unsafe build-profile env override; remove app-config-affecting overrides before OTA validation. Values are not rendered.');
+    if (!env || typeof env !== 'object' || Array.isArray(env) || Object.entries(env).some(([key, value]) => key !== buildOnlyKey || value !== '1')) fail('Unsafe build-profile env override; remove app-config-affecting overrides before OTA validation. Values are not rendered.');
 
     if (!config || typeof config !== 'object') fail('Missing appConfig in EAS config response.');
 
