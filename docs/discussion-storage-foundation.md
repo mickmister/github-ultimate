@@ -1,6 +1,6 @@
 # Discussion foundation (non-rendering)
 
-This slice is not image-aware chat. It adds session-keyed controller actions, plain unsent composite drafts, and conditional board reference storage. Pi remains the transcript owner. No crop, media upload, image tool, drawer, scene renderer, or background execution is implemented.
+This document records the original non-rendering storage foundation. The app now also has a mounted-board PNG image/composition milestone; see [the current image discussion guide](image-discussions.md). The foundation alone adds session-keyed controller actions, plain unsent composite drafts, and conditional board reference storage. Pi remains the transcript owner. Native drawer and full scene restoration remain pending; the historical foundation limits below describe this module, not the entire app.
 
 ## Authority and profile requirements
 

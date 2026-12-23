@@ -1,5 +1,9 @@
 'use dom';
 
+import { cropPNG } from './image-pixels';
+import { sourceRegion } from './image-region';
+import { imageSourceIdentity } from './source-identity';
+import type { BoardMember, BoardSelection, PixelRequest } from './discussion-boundary';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CaptureUpdateAction, Excalidraw, MainMenu, newElementWith } from '@excalidraw/excalidraw';
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
@@ -14,12 +18,25 @@ import './pilot.css';
 type Props = {
   dom?: import('expo/dom').DOMProps;
   dark?: boolean;
+  pixelRequest?: PixelRequest;
+  onPixels: (id: string, base64: string, error: string) => Promise<void>;
+  onMembers: (members: BoardMember[]) => Promise<void>;
+  onAddContext: (selection: BoardSelection) => Promise<void>;
   loadDraft: () => Promise<string | null>;
   saveDraft: (raw: string) => Promise<void>;
 };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Draft storage is unavailable.';
 
-export default function ReviewBoard({ loadDraft, saveDraft, dark = false }: Props) {
+export default function ReviewBoard({ loadDraft, saveDraft, dark = false, pixelRequest, onPixels, onMembers, onAddContext }: Props) {
+  useEffect(() => {
+    if (!pixelRequest) return;
+    const controller = new AbortController();
+    void cropPNG(pixelRequest.base64, pixelRequest.region, controller.signal).then(image => onPixels(pixelRequest.id, image.base64, '')).catch(error => onPixels(pixelRequest.id, '', messageOf(error)));
+    return () => controller.abort();
+  }, [pixelRequest, onPixels]);
+  const membership = useRef('');
+  const liveMembers = useRef<BoardMember[]>([]);
+  const fileIdentities = useRef(new Map<string, { dataURL: string; mimeType: string; revision: string }>());
   const [initial, setInitial] = useState<PilotDraft | null>(null);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -77,6 +94,17 @@ export default function ReviewBoard({ loadDraft, saveDraft, dark = false }: Prop
 
   const record = useCallback((elements: readonly ExcalidrawElement[], state: AppState, files: BinaryFiles) => {
     if (!draft.current || resetting.current) return;
+    // Cache hashing only; identity itself survives serialization and remounts.
+    for (const [id, file] of Object.entries(files)) {
+      const previous = fileIdentities.current.get(id);
+      if (!previous || previous.dataURL !== file.dataURL || previous.mimeType !== file.mimeType) fileIdentities.current.set(id, { dataURL: file.dataURL, mimeType: file.mimeType, revision: imageSourceIdentity(file) });
+    }
+    const members = elements.filter(element => !element.isDeleted).map(element => ({ objectId: element.id, objectRevision: element.type === 'image'
+      ? (files[element.fileId ?? ''] ? fileIdentities.current.get(element.fileId ?? '')!.revision : imageSourceIdentity(undefined))
+      : `${element.version}:${element.versionNonce}` }));
+    liveMembers.current = members;
+    const memberKey = JSON.stringify(members);
+    if (memberKey !== membership.current) { membership.current = memberKey; void onMembers(members).catch(error => setNotice(messageOf(error))); }
     draft.current = { ...draft.current, elements: [...elements], files, camera: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom.value } };
     try {
       const raw = serializeDraft(draft.current);
@@ -85,7 +113,7 @@ export default function ReviewBoard({ loadDraft, saveDraft, dark = false }: Prop
       latest.current = raw; setStatus('Unsaved changes'); clearTimeout(timer.current);
       timer.current = setTimeout(() => { void flush(); }, 600);
     } catch (error) { invalid.current = true; clearTimeout(timer.current); setSaveError(messageOf(error)); setStatus('Not saved'); }
-  }, [flush]);
+  }, [flush, onMembers]);
 
   const updateNotes = useCallback((value: PilotNotes) => {
     if (!draft.current || !api) return;
@@ -102,6 +130,36 @@ export default function ReviewBoard({ loadDraft, saveDraft, dark = false }: Prop
     api.updateScene({ appState: { selectedElementIds: {}, activeEmbeddable: target.type === 'embeddable' ? { element: target, state: 'active' } : null } });
     api.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.9, maxZoom: 1, animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
   }, [api]);
+
+  async function addSelection() {
+    if (!api) return;
+    try {
+      const selected = api.getSceneElements().filter(element => !element.isDeleted && api.getAppState().selectedElementIds[element.id]);
+      if (!selected.length) throw Error('Select an object, or an image and an image-aligned rectangle for a region.');
+      const images = selected.filter(element => element.type === 'image');
+      const rectangle = selected.find(element => element.type === 'rectangle');
+      for (const element of rectangle && images.length === 1 ? images : selected) {
+        const objectRevision = liveMembers.current.find(member => member.objectId === element.id)?.objectRevision;
+        if (!objectRevision) throw Error('Selection membership is not ready');
+        const selection: BoardSelection = { objectId: element.id, objectRevision };
+        if (element.type === 'image') {
+          const file = element.fileId && api.getFiles()[element.fileId];
+          if (!file || file.mimeType !== 'image/png' || !file.dataURL.startsWith('data:image/png;base64,')) throw Error('Discussion images currently require PNG.');
+          selection.image = { base64: file.dataURL.slice('data:image/png;base64,'.length), mimeType: 'image/png' };
+          if (rectangle) {
+            const bitmap = await createImageBitmap(await (await fetch(file.dataURL)).blob(), { imageOrientation: 'none' });
+            try {
+              const cx = rectangle.x + rectangle.width / 2, cy = rectangle.y + rectangle.height / 2;
+              const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y]) => ({ x: cx + x * rectangle.width / 2 * Math.cos(rectangle.angle) - y * rectangle.height / 2 * Math.sin(rectangle.angle), y: cy + x * rectangle.width / 2 * Math.sin(rectangle.angle) + y * rectangle.height / 2 * Math.cos(rectangle.angle) }));
+              selection.region = sourceRegion(element, bitmap, corners);
+            } finally { bitmap.close(); }
+          }
+        }
+        await onAddContext(selection);
+      }
+      setNotice('Added to the unsent discussion draft. Choose a destination and Send explicitly.');
+    } catch (error) { setNotice(messageOf(error)); }
+  }
 
   function arrange() {
     if (!api) return;
@@ -149,6 +207,7 @@ export default function ReviewBoard({ loadDraft, saveDraft, dark = false }: Prop
     <nav className="pilot-toolbar" aria-label="Review board controls">
       <button disabled={!api} onClick={() => focus(DOCUMENT_ID)}>Document</button><button disabled={!api} onClick={() => focus(QUESTION_ID)}>Question</button>
       <button disabled={!api} onClick={() => focus(SHOTS[0])}>Screenshot A</button><button disabled={!api} onClick={() => focus(SHOTS[1])}>Screenshot B</button>
+      <button disabled={!api} onClick={() => { void addSelection(); }}>Add selection to discussion</button>
       <span className="pilot-divider" />
       <button disabled={!api} onClick={() => { api?.updateScene({ appState: { activeEmbeddable: null, currentItemStrokeColor: '#dc2626', currentItemStrokeWidth: 3 } }); api?.setActiveTool({ type: 'freedraw' }); setNotice('Draw inside a screenshot, then choose Arrange to attach its ink.'); }}>Pen</button>
       <button disabled={!api} onClick={() => { api?.updateScene({ appState: { activeEmbeddable: null } }); api?.setActiveTool({ type: 'eraser' }); }}>Erase</button>

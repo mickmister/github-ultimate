@@ -15,7 +15,7 @@ declare const PI_LEGACY_POC: boolean | undefined;
 export type PiBridge = <T>(request: HostedRequest, timeoutMs?: number) => Promise<T>;
 export const emptyUsage = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
 export function piModel(connection: PublicInferenceConnection): Model<'openai-completions' | 'openai-codex-responses'> {
-  return { id: connection.model, name: connection.model, api: connection.protocol ?? 'openai-completions', provider: 'extension', baseUrl: 'https://extension.invalid', reasoning: connection.transport === 'http-stream-v1', input: ['text'], contextWindow: 32768, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+  return { id: connection.model, name: connection.model, api: connection.protocol ?? 'openai-completions', provider: 'extension', baseUrl: 'https://extension.invalid', reasoning: connection.transport === 'http-stream-v1', input: connection.imageInput === true && connection.transport === 'http-stream-v1' ? ['text', 'image'] : ['text'], contextWindow: 32768, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
 }
 function text(content: Message['content']): string {
   if (typeof content === 'string') return content;
@@ -47,6 +47,15 @@ const responseSchema = z.object({ choices: z.array(z.object({ finish_reason: z.e
 
 /** Pi's stream contract over a single bounded JSON bridge reply. No tokens or endpoint in page memory. */
 export function inferenceStream(bridge: PiBridge, connection: PublicInferenceConnection): StreamFn {
+  const stream = connectionStream(bridge, connection);
+  return (model, context, options) => {
+    // The SDK otherwise omits images when the descriptor is text-only.
+    const images = context.messages.some(message => typeof message.content !== 'string' && message.content.some(block => block.type === 'image'));
+    if (images && (connection.imageInput !== true || connection.transport !== 'http-stream-v1' || typeof PI_LEGACY_POC !== 'undefined' && PI_LEGACY_POC)) throw Error('This connection does not explicitly support streaming image input. Nothing was sent.');
+    return stream(model, context, options);
+  };
+}
+function connectionStream(bridge: PiBridge, connection: PublicInferenceConnection): StreamFn {
   if (connection.protocol === 'openai-codex-responses') {
     if (connection.transport !== 'http-stream-v1' || typeof PI_LEGACY_POC !== 'undefined' && PI_LEGACY_POC) throw new Error('ChatGPT requires the updated streaming Pi app.');
     // Pi requires a JWT-shaped key to build account headers. This is a PUBLIC

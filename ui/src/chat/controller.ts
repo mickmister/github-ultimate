@@ -293,19 +293,37 @@ export class ConversationController {
     if (this.suspended || !entry?.handle || entry.stale || entry.pending || entry.restoring || snapshot?.busy || snapshot?.phase !== 'interrupted') return false;
     return this.submit(entry);
   }
-  private submit(entry: Entry, text?: string): boolean {
+  submitDiscussion(sessionId: string, text: string, contexts: readonly import('./composite-draft.ts').ContextReference[], scope: string): Promise<boolean> {
+    return new Promise(resolve => {
+      const entry = this.entries.get(sessionId);
+      if (scope !== this.scope || !entry || !this.canSend(entry) || !text.trim() || text.length > LIMITS.prompt || !contexts.length) { resolve(false); return; }
+      this.submit(entry, text, structuredClone({ scope, contexts }), resolve);
+    });
+  }
+  /** Explicit context send, through the same admission/recovery path as text. */
+  sendDiscussion(sessionId: string, text: string, contexts: readonly import('./composite-draft.ts').ContextReference[], scope: string): boolean {
+    const entry = this.entries.get(sessionId);
+    if (scope !== this.scope || !entry || !this.canSend(entry) || !text.trim() || text.length > LIMITS.prompt || !contexts.length) return false;
+    return this.submit(entry, text, structuredClone({ scope, contexts }));
+  }
+  private submit(entry: Entry, text?: string, discussion?: { scope: string; contexts: readonly import('./composite-draft.ts').ContextReference[] }, completed?: (success: boolean) => void): boolean {
     const handle = entry.handle!;
-    const generation = this.generation, revision = entry.draftRevision;
+    const generation = this.generation, lifecycle = this.lifecycle, revision = entry.draftRevision;
     entry.submission = text; entry.pending = true; entry.error = undefined;
     let result: Promise<void>;
-    try { result = handle.send(text); } catch (error) { entry.pending = false; entry.submission = undefined; entry.error = errorText(error); this.emit(); return false; }
+    try { result = handle.send(text, discussion); } catch (error) { entry.pending = false; entry.submission = undefined; entry.error = errorText(error); completed?.(false); this.emit(); return false; }
     // BrowserChat publishes busy synchronously only after text/phase admission.
-    if (text !== undefined && handle.snapshot().busy) entry.draft = '';
+    if (!discussion && text !== undefined && handle.snapshot().busy) entry.draft = '';
     this.emit(); this.schedule();
-    void result.then(() => { if (generation === this.generation && text !== undefined && entry.draftRevision === revision) entry.draft = ''; }).catch(error => {
-      if (generation !== this.generation) return;
+    void result.then(() => {
+      const active = generation === this.generation && lifecycle === this.lifecycle;
+      completed?.(active && !handle.snapshot().error && handle.snapshot().phase === 'idle');
+      if (active && !discussion && text !== undefined && entry.draftRevision === revision) entry.draft = '';
+    }).catch(error => {
+      completed?.(false);
+      if (generation !== this.generation || lifecycle !== this.lifecycle) return;
       entry.error = errorText(error);
-      if (text !== undefined) {
+      if (!discussion && text !== undefined) {
         if (entry.draftRevision === revision && !entry.draft) entry.draft = text;
         else { entry.recovery = mergeRecovery(entry.recovery, { reason: 'Rejected submission retained separately; your newer draft was not overwritten.', reference: entry.chat.reference, phase: entry.snapshot?.phase || 'unknown', messages: [], submission: text.slice(0, LIMITS.draft) }); entry.recovery.reason = recoveryReason(entry.recovery.reason, entry.recovery.evicted); }
       }

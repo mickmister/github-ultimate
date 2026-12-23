@@ -24,12 +24,12 @@ export function NativeProfiles() {
   const save = () => action(async () => {
     if (kind === 'inference') {
       const headers: unknown = JSON.parse(fields.headers || '[]');
-      await nativeServices.inference.handle({ operation: id ? 'update' : 'add', ...(id ? { id } : {}), name: fields.name, url: fields.endpoint, model: fields.model, headers });
+      await nativeServices.inference.handle({ operation: id ? 'update' : 'add', ...(id ? { id } : {}), name: fields.name, url: fields.endpoint, model: fields.model, headers, imageInput: fields.imageInput === 'true' });
     } else {
       await nativeServices.s3.handle({ operation: id ? 'update' : 'add', ...(id ? { id } : {}), name: fields.name, endpoint: fields.endpoint, bucket: fields.bucket, prefix: fields.prefix || '', region: fields.region, addressing: fields.addressing, accessKeyId: fields.accessKeyId || undefined, secretAccessKey: fields.secretAccessKey || undefined, sessionToken: fields.sessionToken || undefined, allowRead: true, allowUpload: true, allowOverwrite: false });
     }
   });
-  const names = kind === 'inference' ? ['name', 'endpoint', 'model', 'headers'] : ['name', 'endpoint', 'bucket', 'prefix', 'region', 'addressing', 'accessKeyId', 'secretAccessKey', 'sessionToken'];
+  const names = kind === 'inference' ? ['name', 'endpoint', 'model', 'headers', 'imageInput'] : ['name', 'endpoint', 'bucket', 'prefix', 'region', 'addressing', 'accessKeyId', 'secretAccessKey', 'sessionToken'];
   return <ScrollView className="flex-1 bg-background p-4" keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic">
     <Text className="text-foreground text-xl">Native connection profiles</Text>
     <Text className="text-muted-foreground">Set up this v3 app deliberately. Old app credentials are not imported. Keys stay in this device’s secure storage. Foreground chat has no workflow tools.</Text>
@@ -38,13 +38,13 @@ export function NativeProfiles() {
       <Text className="text-foreground">{profile.name}{'model' in profile ? ` · ${profile.model}` : ''}</Text>
       <View className="flex-row gap-4"><Pressable accessibilityRole="button" disabled={busy} onPress={() => {
         setId(profile.id);
-        if ('model' in profile) setFields({ name: profile.name, endpoint: profile.endpoint, model: profile.model, headers: '[]' });
+        if ('model' in profile) setFields({ name: profile.name, endpoint: profile.endpoint, model: profile.model, headers: '[]', imageInput: String(profile.imageInput === true) });
         else setFields({ name: profile.name, endpoint: profile.endpoint, bucket: profile.bucket, prefix: profile.prefix, region: profile.region, addressing: profile.addressing });
       }}><Text className="text-foreground">Edit {profile.name}</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void action(() => nativeServices[kind].handle({ operation: 'remove', id: profile.id })); }}><Text className="text-foreground">Remove {profile.name}</Text></Pressable></View>
     </View>)}
     <Text className="text-foreground">{id ? 'Edit profile' : 'Add profile'}</Text>
-    {kind === 'inference' && <Text className="text-muted-foreground">Full completions URL. Headers: JSON array of name/value objects, e.g. Authorization. Editing replaces all headers; re-enter secrets.</Text>}
+    {kind === 'inference' && <Text className="text-muted-foreground">Full completions URL. Headers: JSON array of name/value objects, e.g. Authorization. Editing replaces all headers; re-enter secrets. imageInput: true only for verified image-capable models; otherwise false.</Text>}
     {kind === 's3' && <Text className="text-muted-foreground">Addressing: path or virtual. Reads/uploads enabled, overwrite disabled. Blank keys on edit retain existing keys.</Text>}
     {names.map(name => <View key={name} className="py-1"><Text className="text-foreground">{name}</Text><TextInput accessibilityLabel={name} value={fields[name] || ''} onChangeText={value => setFields(old => ({ ...old, [name]: value }))} autoCapitalize="none" autoCorrect={false} secureTextEntry={['headers', 'accessKeyId', 'secretAccessKey', 'sessionToken'].includes(name)} className="text-foreground border border-border rounded p-3" /></View>)}
     {!!error && <Text accessibilityRole="alert" className="text-foreground">{error}</Text>}

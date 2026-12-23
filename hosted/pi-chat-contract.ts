@@ -25,12 +25,13 @@ export interface ChatHandle {
   snapshot(): ChatSnapshot;
   subscribe(listener: () => void): () => void;
   retrySave(): Promise<void>;
-  send(text?: string): Promise<void>;
+  send(text?: string, discussion?: import('../src/discussion-protocol').DiscussionAdmission): Promise<void>;
   stop(): void;
   refreshWorkflows?(signal?: AbortSignal): Promise<void>;
 }
 export interface PiWebRuntime {
   protocolVersion: 2;
+  discussionBoard?: (storage: PublicS3Connection, scope: string, boardId: string, crop: (image: import('./discussion-images').ImageBytes, region: NonNullable<import('../src/discussion-protocol').DiscussionContext['region']>) => Promise<import('./discussion-images').ImageBytes>) => ReturnType<import('./discussion-board').DiscussionBoards['open']>;
   workflowAction?: (tool: import('../src/workflow-canonical').CanonicalWorkflowTool, input: Record<string, unknown>) => Promise<unknown>;
   beads(workspace?: ChatWorkspace, connectionId?: string): import('./pi-beads').PiBeadsHandle | undefined;
   preferences(): Promise<import('../src/page-storage').HydratedPageStorage>;

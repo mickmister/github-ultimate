@@ -1,3 +1,4 @@
+import { DiscussionBoards } from '../../../hosted/discussion-board';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { BrowserChat, ChatStorage, chatStorageId } from '../../../hosted/pi-chat-core';
@@ -31,8 +32,11 @@ export async function loadRuntime(): Promise<Runtime> {
   }
   await persistence.hydrate();
   const storage = (value: { id: string }) => value as PublicS3Connection;
+  const boards = new DiscussionBoards(async (request, signal) => { signal?.throwIfAborted(); const result = await bridge(request); signal?.throwIfAborted(); return result; });
+  const options = (value: { id: string; revision: string }) => ({ foregroundOnly: true, discussionAccess: () => boards.access(value.id + ':' + value.revision) });
   return {
     protocolVersion: 2,
+    discussionBoard: (value, scope, boardId, crop) => boards.open(storage(value), scope, boardId, crop),
     workspaceFreeChat: true,
     connections: async () => {
       const current = access.fence();
@@ -43,10 +47,10 @@ export async function loadRuntime(): Promise<Runtime> {
     },
     storageId: value => chatStorageId(storage(value)),
     list: value => new ChatStorage(bridge, storage(value)).list(),
-    create: (inference, value, workspace) => new BrowserChat(new ChatStorage(bridge, storage(value)), inference as PublicInferenceConnection, bridge, undefined, workspace, bridge, { foregroundOnly: true }),
+    create: (inference, value, workspace) => new BrowserChat(new ChatStorage(bridge, storage(value)), inference as PublicInferenceConnection, bridge, undefined, workspace, bridge, options(value)),
     restore: async (inference, value, id, reference) => {
       const objects = new ChatStorage(bridge, storage(value));
-      return new BrowserChat(objects, inference as PublicInferenceConnection, bridge, { checkpoint: await objects.read(id, reference), reference }, undefined, bridge, { foregroundOnly: true });
+      return new BrowserChat(objects, inference as PublicInferenceConnection, bridge, { checkpoint: await objects.read(id, reference), reference }, undefined, bridge, options(value));
     },
   };
 }

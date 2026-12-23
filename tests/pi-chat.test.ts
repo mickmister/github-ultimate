@@ -43,6 +43,54 @@ function fixture(pageSize = 100, sameTimestamp = false, response?: (body: any, c
 }
 async function persisted(chat: BrowserChat) { await vi.waitFor(() => expect(chat.snapshot()).toMatchObject({ dirty: false, saving: false })); }
 
+test('discussion admission fences existing workflow sessions, sends SDK images, checkpoints references and restores unavailable source explicitly', async () => {
+  const f = fixture(); f.inference.transport = 'http-stream-v1'; f.inference.imageInput = true;
+  const payloads: any[] = []; let available = true;
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  const bridge: PiBridge = async request => {
+    if (request.operation === 'inferenceOpen') {
+      const body = JSON.parse(request.body); payloads.push(body);
+      const delta = payloads.length === 1 ? { tool_calls: [{ index: 0, id: 'read', type: 'function', function: { name: 'discussion_image', arguments: '{"index":"0","variant":"original"}' } }] } : { content: 'Read result' };
+      const chunk = { id: 'response', choices: [{ index: 0, delta, finish_reason: payloads.length === 1 ? 'tool_calls' : 'stop' }] };
+      return { status: 200, headers: { 'content-type': 'text/event-stream' }, body: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n` } as never;
+    }
+    return f.bridge(request);
+  };
+  const access = () => ({ scope: 'scope', current: () => true, read: async () => { if (!available) throw Error('Original lost'); return { base64: png, mimeType: 'image/png' as const }; } });
+  const store = new ChatStorage(bridge, f.storage);
+  const workflowTools = vi.fn(() => []);
+  const chat = new BrowserChat(store, f.inference, bridge, undefined, undefined, bridge, { workflowTools, discussionAccess: access });
+  const context = { boardId: 'board', objectId: 'object', objectRevision: '1', source: { imageId: 'image', revision: '1' } };
+  await chat.send('Inspect this original', { scope: 'scope', contexts: [context] }); await persisted(chat);
+  expect(payloads).toHaveLength(2);
+  expect(payloads[0].tools.map((tool: any) => tool.function.name)).toEqual(['discussion_context', 'discussion_image']);
+  expect(JSON.stringify(payloads[1])).toContain(`data:image/png;base64,${png}`);
+  await chat.send('Follow up on the same admitted source without a new composite draft'); await persisted(chat);
+  expect(JSON.stringify(payloads.at(-1))).toContain(`data:image/png;base64,${png}`);
+  expect(payloads.at(-1).tools.map((tool: any) => tool.function.name)).toEqual(['discussion_context', 'discussion_image']);
+  const nextContext = { ...context, objectId: 'different-object' };
+  await chat.send('Admit a different current context', { scope: 'scope', contexts: [nextContext] }); await persisted(chat);
+  expect(JSON.stringify(payloads.at(-1))).toContain(`data:image/png;base64,${png}`);
+  const reference = chat.snapshot().reference!;
+  const checkpoint = await store.read(chat.snapshot().sessionId!, reference);
+  expect(JSON.stringify(checkpoint)).not.toContain(png); expect(checkpoint.discussion?.contexts).toEqual([nextContext]);
+  expect(checkpoint.discussionHistory?.contexts).toEqual([context, nextContext]);
+  const authorizedRestore = new BrowserChat(store, f.inference, bridge, { checkpoint: JSON.parse(JSON.stringify(checkpoint)), reference }, undefined, bridge, { discussionAccess: access });
+  await authorizedRestore.send('Historical pixels after reference-only restore'); await persisted(authorizedRestore);
+  expect(JSON.stringify(payloads.at(-1))).toContain(`data:image/png;base64,${png}`);
+  available = false;
+  const restored = new BrowserChat(store, f.inference, bridge, { checkpoint: JSON.parse(JSON.stringify(checkpoint)), reference }, undefined, bridge, { workflowTools, discussionAccess: access });
+  workflowTools.mockClear();
+  await restored.send('Inspect again', { scope: 'scope', contexts: [context] });
+  expect(workflowTools).not.toHaveBeenCalled();
+  expect(JSON.stringify(payloads.at(-1))).toContain('Original lost'); expect(JSON.stringify(payloads.at(-1))).not.toContain(png);
+  await persisted(restored);
+  const unavailable = new BrowserChat(store, f.inference, bridge, { checkpoint, reference }, undefined, bridge, { workflowTools });
+  workflowTools.mockClear(); await unavailable.send('Continue discussion');
+  expect(workflowTools).not.toHaveBeenCalled(); expect(JSON.stringify(payloads.at(-1))).toContain('unavailable until');
+  expect(payloads.at(-1).tools ?? []).toEqual([]); await persisted(unavailable);
+});
+
 test('v3 controller admits real workspace turns, stops/continues, restores pending and isolates workspace switches', async () => {
   const f = fixture(), store = new ChatStorage(f.bridge, f.storage);
   let selected = { repository: 'owner/repo', workspace: 'main' };

@@ -34,6 +34,10 @@ async function reload() {
   for (const record of records) {
     const card = element('article'); card.setAttribute('aria-label', record.name);
     card.append(element('h3', record.name), element('p', record.model));
+    button(card, record.imageInput ? 'Disable image input' : 'Enable verified image input', async () => {
+      await request({ operation: 'imageInput', id: record.id, enabled: !record.imageInput });
+      await reload(); status.textContent = 'Image capability saved. Reload the app; only enable for a provider/model you have verified.';
+    });
     if (record.provider === 'chatgpt') {
       card.append(element('p', `ChatGPT · ${record.authStatus ?? 'disconnected'}`));
       const signIn = element('div'); signIn.setAttribute('aria-live', 'polite'); card.append(signIn);

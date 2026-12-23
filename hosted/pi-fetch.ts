@@ -10,6 +10,9 @@ export function inferenceFetch(bridge: PiBridge, connection: PublicInferenceConn
     const path = connection.protocol === 'openai-codex-responses' ? '/codex/responses' : '/chat/completions';
     if (request.url !== `https://extension.invalid${path}` || request.method !== 'POST') throw Error('Unsupported inference transport request.');
     request.signal.throwIfAborted();
+    const bodyText = await request.text();
+    if (new TextEncoder().encode(bodyText).length > 1024 * 1024) throw Error('Complete inference request exceeds 1 MiB, including history, images and tools. Nothing was shortened.');
+    request.signal.throwIfAborted();
     const requestId = crypto.randomUUID();
     const identity = { id: connection.id, revision: connection.revision, requestId };
     let closed = false;
@@ -21,7 +24,7 @@ export function inferenceFetch(bridge: PiBridge, connection: PublicInferenceConn
     const abort = () => { void cancel(); };
     request.signal.addEventListener('abort', abort, { once: true });
     try {
-      const response = await bridge<InferenceHTTPResponse>({ operation: 'inferenceOpen', ...identity, body: await request.text() }, 100000);
+      const response = await bridge<InferenceHTTPResponse>({ operation: 'inferenceOpen', ...identity, body: bodyText }, 100000);
       request.signal.throwIfAborted();
       if (response.body !== undefined) {
         closed = true; request.signal.removeEventListener('abort', abort);

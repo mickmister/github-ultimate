@@ -78,12 +78,12 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
       return rows.map(row => ({ name: row.name, traceId: row.trace_id, spanId: row.span_id, parentSpanId: row.parent_span_id, startTimeUnixNano: String(row.start_time_ns), endTimeUnixNano: String(row.end_time_ns), status: { code: Number(row.status_code) }, attributes: JSON.parse(String(row.attributes_json)) }));
     }, setAgentTelemetryPause(value?: () => Promise<void>) { agentTelemetryPause = value; }, setTelemetryPause(value?: () => Promise<void>) { telemetryPause = value; }, setSavePause(value?: () => Promise<void>) { savePause = value; }, setFailSaves(value: boolean) { failSaves = value; }, setFailTelemetry(value: boolean) { failTelemetry = value; } };
 }
-export async function nativeFixture(page: Page, source: string, remote: ReturnType<typeof remoteFixture>, github?: MobileGitHub, location?: { endpoint: string; region: string }) {
+export async function nativeFixture(page: Page, source: string, remote: ReturnType<typeof remoteFixture>, github?: MobileGitHub, location?: { endpoint: string; region: string }, capabilities?: { imageInput: boolean; transport: 'http-stream-v1' }) {
   const previews = previewFixture(source);
   const url = new URL(source); url.searchParams.set('repository', previews.navigation.repository); url.searchParams.set('workspace', previews.workspace);
   const origin = new URL(source).origin, subpath = new URL(source).pathname;
   const storage: S3ConnectionRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Shared chats', endpoint: 'https://s3.us-west-004.backblazeb2.com/', bucket: 'chats', prefix: 'workspace/', region: 'us-west-004', addressing: 'path', accessKeyId: 'private-key', secretAccessKey: 'private-s3-secret', allowRead: true, allowUpload: true, allowOverwrite: false, hostedGrants: [{ origin, subpath }], ...location };
-  const inference: InferenceRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Pi model', model: 'fixture-model', url: 'https://inference.example/chat', headers: [{ name: 'Authorization', value: 'Bearer private-fixture-secret' }], hostedGrants: [{ origin, subpath }] };
+  const inference: InferenceRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Pi model', model: 'fixture-model', url: 'https://inference.example/chat', headers: [{ name: 'Authorization', value: 'Bearer private-fixture-secret' }], hostedGrants: [{ origin, subpath }], ...capabilities };
   const store = <T extends { id: string }>(record: T) => ({ async all() { return [record]; }, async get(id: string) { return id === record.id ? record : undefined; }, async put() {}, async remove() {} });
   const pi = new MobilePi(new S3Connections(store(storage), remote.fetcher, undefined, undefined, undefined, mobileS3Sign), new InferenceConnections(store(inference), remote.fetcher));
   const preferences = new Map<string, string>();

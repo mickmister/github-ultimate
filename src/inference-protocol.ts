@@ -11,6 +11,7 @@ const headerName = z.string().regex(/^[!#$%&'*+.^_`|~0-9a-zA-Z-]{1,100}$/).refin
 const configuration = z.object({
   name: z.string().trim().min(1).max(80), url: z.string().max(2000).transform(value => inferenceURL(value).href),
   model: z.string().trim().min(1).max(200),
+  imageInput: z.boolean().optional(),
   headers: z.array(z.object({ name: headerName, value: z.string().max(8192).regex(/^[\x20-\x7e]*$/) }).strict()).max(20).default([]),
 }).strict();
 export const inferenceConfigurationSchema = configuration;
@@ -21,6 +22,7 @@ export const inferenceSettingsSchema = z.discriminatedUnion('operation', [
   configuration.extend({ operation: z.literal('update'), id }).strict(),
   z.object({ operation: z.literal('remove'), id }).strict(),
   z.object({ operation: z.enum(['grantOrigin', 'revokeOrigin']), id, ...grant }).strict(),
+  z.object({ operation: z.literal('imageInput'), id, enabled: z.boolean() }).strict(),
   z.object({ operation: z.literal('chatgptAdd'), name: configuration.shape.name, model: configuration.shape.model }).strict(),
   z.object({ operation: z.enum(['chatgptStart', 'chatgptPoll', 'chatgptCancel', 'chatgptDisconnect']), id }).strict(),
   z.object({ operation: z.literal('chatgptModel'), id, model: configuration.shape.model }).strict(),
@@ -34,6 +36,6 @@ export const inferenceHostedSchemas = [
 ] as const;
 export const inferenceHostedSchema = z.discriminatedUnion('operation', inferenceHostedSchemas);
 export type InferenceConfiguration = z.infer<typeof configuration>;
-export type PublicInferenceConnection = { id: string; revision: string; name: string; model: string; hostedGrants: { origin: string; subpath: string }[]; transport?: 'http-stream-v1'; provider?: 'chatgpt'; protocol?: 'openai-codex-responses'; authStatus?: 'connected' | 'disconnected' | 'connecting' };
+export type PublicInferenceConnection = { id: string; revision: string; name: string; model: string; imageInput?: boolean; hostedGrants: { origin: string; subpath: string }[]; transport?: 'http-stream-v1'; provider?: 'chatgpt'; protocol?: 'openai-codex-responses'; authStatus?: 'connected' | 'disconnected' | 'connecting' };
 export type InferenceHTTPResponse = { status: number; headers: Record<string, string>; body?: string };
 export type InferenceHTTPChunk = { text: string; done: boolean };

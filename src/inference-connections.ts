@@ -11,8 +11,8 @@ export interface InferenceStore {
   all(): Promise<InferenceRecord[]>; get(id: string): Promise<InferenceRecord | undefined>;
   put(record: InferenceRecord): Promise<void>; remove(id: string): Promise<void>;
 }
-function publicRecord({ id, revision, name, model, hostedGrants, chatgpt }: InferenceRecord): PublicInferenceConnection {
-  return { id, revision, name, model, hostedGrants, transport: 'http-stream-v1', ...(chatgpt ? { provider: 'chatgpt' as const, protocol: 'openai-codex-responses' as const, authStatus: chatgpt.pending && !chatgpt.pending.exchanging && chatgpt.pending.expires > Date.now() ? 'connecting' as const : chatgpt.access && !chatgpt.refreshing ? 'connected' as const : 'disconnected' as const } : {}) };
+function publicRecord({ id, revision, name, model, imageInput, hostedGrants, chatgpt }: InferenceRecord): PublicInferenceConnection {
+  return { id, revision, name, model, imageInput: imageInput === true, hostedGrants, transport: 'http-stream-v1', ...(chatgpt ? { provider: 'chatgpt' as const, protocol: 'openai-codex-responses' as const, authStatus: chatgpt.pending && !chatgpt.pending.exchanging && chatgpt.pending.expires > Date.now() ? 'connecting' as const : chatgpt.access && !chatgpt.refreshing ? 'connected' as const : 'disconnected' as const } : {}) };
 }
 
 /** The endpoint and secret headers are extension settings, never page inputs. */
@@ -55,13 +55,17 @@ export class InferenceConnections {
       if (!await this.hasHostAccess(inferenceURL(request.url).origin)) throw new ConnectionError('Grant browser access to the inference endpoint first.');
       const existing = request.operation === 'update' ? await this.store.get(request.id) : undefined;
       if (request.operation === 'update' && (!existing || existing.chatgpt)) throw new ConnectionError('Editable inference connection no longer exists.');
-      const config = { name: request.name, url: request.url, model: request.model, headers: request.headers };
+      const config = { name: request.name, url: request.url, model: request.model, headers: request.headers, imageInput: request.imageInput === true };
       const record: InferenceRecord = { ...config, id: existing?.id ?? this.newId(), revision: this.newId(), hostedGrants: existing?.hostedGrants ?? [] };
       await this.store.put(record); return publicRecord(record);
     }
     const record = await this.store.get(request.id);
     if (!record) throw new ConnectionError('Inference connection no longer exists.');
     if (request.operation === 'remove') { await this.store.remove(record.id); return null; }
+    if (request.operation === 'imageInput') {
+      record.imageInput = request.enabled; record.revision = this.newId();
+      await this.store.put(record); return publicRecord(record);
+    }
     if (request.operation.startsWith('chatgpt')) {
       if (!record.chatgpt) throw new ConnectionError('This is not a ChatGPT connection.');
       if (request.operation === 'chatgptStart') return this.chatgpt.start(record);
@@ -142,6 +146,8 @@ export class InferenceConnections {
       ? ['messages', 'tools', 'tool_choice', 'model', 'stream', 'stream_options', 'store', 'max_tokens', 'max_completion_tokens', 'temperature', 'top_p', 'presence_penalty', 'frequency_penalty', 'stop', 'reasoning_effort', 'parallel_tool_calls']
       : ['messages', 'tools'];
     if (!body || Array.isArray(body) || typeof body !== 'object' || !Array.isArray(body[record.chatgpt ? 'input' : 'messages']) || !(body[record.chatgpt ? 'input' : 'messages'] as unknown[]).length || Object.keys(body).some(key => !allowed.includes(key))) throw new ConnectionError('Expected messages and optional tools or supported sampling options only.');
+    const containsImage = (value: unknown): boolean => Array.isArray(value) ? value.some(containsImage) : !!value && typeof value === 'object' && ((value as { type?: string }).type === 'image_url' || (value as { type?: string }).type === 'input_image' || Object.values(value).some(containsImage));
+    if (containsImage(body) && (record.imageInput !== true || request.operation !== 'inferenceOpen')) throw new ConnectionError('Image input is not enabled for this streaming connection.');
     if (record.chatgpt && request.operation !== 'inferenceOpen') throw new ConnectionError('ChatGPT requires an updated hosted app with Responses streaming support.');
     const controller = new AbortController();
     let response: Response | undefined;
@@ -168,6 +174,7 @@ export class InferenceConnections {
         if ('max_completion_tokens' in body) delete payload.max_tokens;
         payload[tokenField] = typeof body[tokenField] === 'number' ? Math.max(1, Math.min(4096, Math.floor(body[tokenField]))) : 4096;
       }
+      if (utf8Bytes(JSON.stringify(payload)) > 1024 * 1024) throw new ConnectionError('Complete inference payload exceeds 1 MiB. Nothing was shortened.');
       const signal = this.combine([controller.signal, this.timeout(90000)]);
       response = await this.fetcher(url.href, { method: 'POST', headers, body: JSON.stringify(payload), credentials: 'omit', redirect: 'error', cache: 'no-store', signal });
       if (request.operation === 'inferenceOpen') {

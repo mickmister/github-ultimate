@@ -125,6 +125,57 @@ describe('Pi provider adapter over host HTTP transport', () => {
     await expect(small.bridge({ operation: 'inferenceRead', ...identity, sequence: 0 })).rejects.toThrow('order mismatch');
     small.broker.cancelActive(); broker.cancelActive();
   });
+  it('serializes real SDK original/crop tool images, retains accumulated history, and rejects disabled capability before HTTP', async () => {
+    const payloads: any[] = [];
+    const f = fixture(async (_url, init) => {
+      payloads.push(JSON.parse(init!.body as string));
+      return sse([chunk({ content: 'Pixels received' }), chunk({}, 'stop')]);
+    });
+    f.record.imageInput = true;
+    const connection = { ...f.connection, imageInput: true };
+    const pixels = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+    const messages: any[] = [
+      { role: 'user', content: 'Inspect original and crop', timestamp: 0 },
+      { role: 'assistant', content: [{ type: 'toolCall', id: 'original', name: 'discussion_image', arguments: { variant: 'original' } }, { type: 'toolCall', id: 'crop', name: 'discussion_image', arguments: { variant: 'crop' } }], api: 'openai-completions', provider: 'extension', model: connection.model, stopReason: 'toolUse', timestamp: 0, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } },
+      ...['original', 'crop'].map(id => ({ role: 'toolResult', toolCallId: id, toolName: 'discussion_image', content: [{ type: 'image', data: pixels, mimeType: 'image/png' }], isError: false, timestamp: 0 })),
+    ];
+    const context = normalizeContext({ messages });
+    const stream = await inferenceStream(f.bridge, connection)(piModel(connection), context);
+    expect((await stream.result()).errorMessage).toBeUndefined();
+    const body = JSON.stringify(payloads[0]);
+    expect(body.match(/data:image\/png;base64,/g)).toHaveLength(2);
+    expect(body).toContain(pixels); expect(body).toContain('Inspect original and crop');
+    expect(() => inferenceStream(f.bridge, f.connection)(piModel(f.connection), context)).toThrow('explicitly support');
+    expect(payloads).toHaveLength(1);
+    f.record.imageInput = false;
+    await expect(f.bridge({ operation: 'inferenceOpen', id: connection.id, revision: connection.revision, requestId: crypto.randomUUID(), body: JSON.stringify(payloads[0]) })).rejects.toThrow('not enabled');
+    expect(payloads).toHaveLength(1);
+  });
+  it('budgets the complete serialized SDK body in UTF-8 before bridge effects', async () => {
+    const called = vi.fn();
+    const bridge: PiBridge = async <T>() => { called(); throw Error('Unexpected bridge call'); };
+    const connection = { id: crypto.randomUUID(), revision: crypto.randomUUID(), model: 'm', name: 'm', hostedGrants: [], transport: 'http-stream-v1' as const };
+    const body = JSON.stringify({ model: 'm', messages: Array.from({ length: 120 }, () => ({ role: 'user', content: '🌴'.repeat(2300) })), tools: [{ name: 'tool', description: 'x'.repeat(5000) }] });
+    expect(body.length).toBeLessThan(1024 * 1024);
+    await expect(inferenceFetch(bridge, connection)('https://extension.invalid/chat/completions', { method: 'POST', body })).rejects.toThrow('including history');
+    expect(called).not.toHaveBeenCalled();
+  });
+  it('rejects accumulated actual SDK image/tool history before any broker or provider call', async () => {
+    const called = vi.fn();
+    const bridge: PiBridge = async <T>() => { called(); throw Error('Unexpected request'); };
+    const connection = { id: crypto.randomUUID(), revision: crypto.randomUUID(), model: 'm', name: 'm', hostedGrants: [], transport: 'http-stream-v1' as const, imageInput: true };
+    const image = { type: 'image' as const, data: 'A'.repeat(180000), mimeType: 'image/png' };
+    const messages: import('@earendil-works/pi-agent-core').AgentMessage[] = [{ role: 'user', content: 'Inspect the admitted context', timestamp: 1 }];
+    for (let index = 0; index < 7; index++) {
+      messages.push({ role: 'assistant', api: 'openai-completions', provider: 'openai', model: 'm', content: [{ type: 'toolCall', id: `call-${index}`, name: 'discussion_image', arguments: { index: '0', variant: 'original' } }], stopReason: 'toolUse', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, timestamp: 1 });
+      messages.push({ role: 'toolResult', toolCallId: `call-${index}`, toolName: 'discussion_image', content: [image], isError: false, timestamp: 1 });
+    }
+    const agent = new Agent({ initialState: { model: piModel(connection), messages }, streamFn: inferenceStream(bridge, connection) });
+    await agent.continue();
+    expect(agent.state.messages.at(-1)).toMatchObject({ stopReason: 'error' });
+    expect(JSON.stringify(agent.state.messages.at(-1))).toContain('including history');
+    expect(called).not.toHaveBeenCalled();
+  });
   it('decodes every UTF-8 byte boundary without native TextDecoder and rejects truncated UTF-8', () => {
     const value = '\uFEFFCafé 🌴\uFEFF end', bytes = new TextEncoder().encode(value);
     vi.stubGlobal('TextDecoder', undefined);

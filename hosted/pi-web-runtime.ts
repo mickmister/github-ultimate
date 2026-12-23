@@ -1,3 +1,4 @@
+import { DiscussionBoards } from './discussion-board';
 import { workflowActions } from './workflow-actions';
 import { bridgeRequest as rawBridgeRequest } from './client';
 import { instanceConfigurationGate } from './instance-configuration';
@@ -61,6 +62,7 @@ const workspace = () => {
   return repository && workspace ? { repository, workspace } : undefined;
 };
 export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRuntime {
+  const boards = new DiscussionBoards(async (request, signal) => { signal?.throwIfAborted(); const result = await bridge(request); signal?.throwIfAborted(); return result; });
   let sourceController: AbortController | undefined;
   const options = { workspace, beadsQuery: beads.query.bind(beads), prepareSources: async (selected: ChatWorkspace, signal: AbortSignal, progress: (message: string) => void) => {
     sourceController?.abort();
@@ -82,6 +84,7 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
   return {
     workflowAction: workflowActions(bridge),
   protocolVersion: 2,
+  discussionBoard: (storage, scope, boardId, crop) => boards.open(storage, scope, boardId, crop),
   beads: (selected, connectionId) => beads.select(selected, connectionId),
   preferences,
    runs: () => runs ??= import('./pi-runs').then(({ BrowserRuns }) => new BrowserRuns(runsBridge, preferences)),
@@ -111,7 +114,7 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
    },
    workspaces: () => loadChatWorkspaces(bridgeRequest),
    workspaceCi: selected => clientTelemetry().measure('client.workspace_ci.load', () => loadWorkspaceCi(bridgeRequest, selected)),
-  create: (inference: PublicInferenceConnection, storage: PublicS3Connection, selected?: ChatWorkspace) => new BrowserChat(new ChatStorage(bridge, storage), inference, bridge, undefined, selected, bridgeRequest, options),
+  create: (inference: PublicInferenceConnection, storage: PublicS3Connection, selected?: ChatWorkspace) => new BrowserChat(new ChatStorage(bridge, storage), inference, bridge, undefined, selected, bridgeRequest, { ...options, discussionAccess: () => boards.access(storage.id + ':' + storage.revision) }),
   move: async (storage: PublicS3Connection, sessionId: string, workspace: ChatWorkspace | null) => {
     const objects = new ChatStorage(bridge, storage);
     if (!(await objects.list()).chats.some(chat => chat.sessionId === sessionId)) throw Error('Conversation no longer exists in this storage.');
@@ -119,7 +122,7 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
   },
   restore: async (inference: PublicInferenceConnection, storage: PublicS3Connection, sessionId: string, reference: string) => {
     const objects = new ChatStorage(bridge, storage);
-    return clientTelemetry().measure('client.conversation.restore', async () => new BrowserChat(objects, inference, bridge, { checkpoint: await objects.read(sessionId, reference), reference }, undefined, bridgeRequest, options));
+    return clientTelemetry().measure('client.conversation.restore', async () => new BrowserChat(objects, inference, bridge, { checkpoint: await objects.read(sessionId, reference), reference }, undefined, bridgeRequest, { ...options, discussionAccess: () => boards.access(storage.id + ':' + storage.revision) }));
   },
   };
 }
