@@ -6,12 +6,14 @@ import { mobileReviewTransferMethod } from './mobile-transfer-protocol';
 import { parseShellTheme, type ShellTheme } from './mobile-theme';
 import { mobilePiMethod } from './mobile-pi-protocol';
 import type { MobilePi } from './mobile-pi';
+import { storageOutcomeReply } from './storage-outcome-reply';
+import type { StorageOutcome } from './storage-outcome-contract';
 export const mobileProtocol = 1;
 export const alohakScheme = 'alohak';
 export const maxMobileMessageBytes = 16 * 1024;
 export type MobileDocument = { documentId: string; documentURL: string };
 export type MobileGrant = { origin: string; subpath: string };
-export type MobileReply = { jsonrpc: '2.0'; id: string | null; result?: unknown; error?: { code: number; message: string } };
+export type MobileReply = { jsonrpc: '2.0'; id: string | null; result?: unknown; error?: { code: number; message: string; storageOutcome?: StorageOutcome } };
 
 export function deploymentURL(input: string): URL {
   if (!input || input.length > 4096 || /[\s\\]/.test(input) || /%(?:2f|5c|2e|25)/i.test(input.split(/[?#]/)[0])) throw new Error('Use an unambiguous HTTPS URL.');
@@ -91,7 +93,11 @@ export class MobileFixtureBroker {
     if (input.method === mobilePiMethod) {
       if (!this.pi || !current()) return error('Native Pi is unavailable. Update Alohak and configure inference and S3 in native settings.');
       try { return { jsonrpc: '2.0', id, result: await this.pi.handle(context.documentURL, input.params, current) }; }
-      catch (cause) { return error(cause instanceof Error && cause.name === 'ConnectionError' ? cause.message : 'Native Pi request is unavailable. Check native settings.'); }
+      catch (cause) {
+        const reply = error(cause instanceof Error && cause.name === 'ConnectionError' ? cause.message : 'Native Pi request is unavailable. Check native settings.');
+        Object.assign(reply.error!, storageOutcomeReply(cause));
+        return reply;
+      }
     }
     if (input.method === 'theme.set') {
       if (!current() || !this.onTheme) return error('Native theme or document unavailable.');

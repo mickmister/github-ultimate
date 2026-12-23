@@ -209,7 +209,7 @@ export class ConversationController {
   loadOlderChats() { this.catalog = this.allCatalog.slice(0, this.catalog.length + LIMITS.chats); this.emit(true); }
   hasOlderChats() { return this.catalog.length < this.allCatalog.length; }
   async open(chat: SavedChat, select = true) {
-    if (!this.runtime || !this.inference || !this.storage || !this.matchesWorkspace(chat.workspace)) return;
+    if (this.suspended || !this.runtime || !this.inference || !this.storage || !this.matchesWorkspace(chat.workspace)) return;
     if (select) this.selected = chat.sessionId;
     let entry = this.entries.get(chat.sessionId);
     if (!entry) { entry = this.entry(chat); this.entries.set(chat.sessionId, entry); }
@@ -231,16 +231,20 @@ export class ConversationController {
       this.attach(entry, handle);
     } catch (error) { if (generation === this.generation) { entry.error = `Restore failed: ${errorText(error)} Use Change connections / workspace to select the saved model if required.`; entry.restoring = false; this.emit(); } }
   }
-  create() {
-    if (!this.runtime || !this.inference || !this.storage || !this.acceptsWorkspace(this.workspace)) return;
+  create() { return this.createSession(true); }
+  /** Create an identity for an explicit destination without changing navigation. */
+  createSession(select = false): string | undefined {
+    if (this.suspended || !this.runtime || !this.inference || !this.storage || !this.acceptsWorkspace(this.workspace)) return;
     try {
       const handle = this.runtime.create(this.inference, this.storage, this.workspace);
       const snapshot = handle.snapshot();
       if (!snapshot.sessionId) throw Error('Runtime returned no conversation identity');
       const chat = { sessionId: snapshot.sessionId, reference: snapshot.reference || '', label: snapshot.title, updatedAt: new Date().toISOString(), messageCount: 0, workspace: this.workspace };
       const entry = this.entry(chat); entry.validation = 'local';
-      this.entries.set(chat.sessionId, entry); this.selected = chat.sessionId;
+      if (this.entries.has(chat.sessionId)) { handle.stop(); throw Error('Runtime returned an existing conversation identity'); }
+      this.entries.set(chat.sessionId, entry); if (select) this.selected = chat.sessionId;
       this.attach(entry, handle); this.flush(); this.emit(true);
+      return chat.sessionId;
     } catch (error) { this.error = errorText(error); this.emit(); }
   }
   private attach(entry: Entry, handle: Handle) {
@@ -273,17 +277,20 @@ export class ConversationController {
       if (id !== this.selected && !old.pending && !old.restoring && !old.snapshot?.busy && !old.snapshot?.dirty && !old.recovery && !old.draft) { old.unsubscribe?.(); this.entries.delete(id); }
     }
   }
-  setDraft(text: string) { const entry = this.current(); if (entry) { entry.draft = text; entry.draftRevision++; this.schedule(); this.emit(); } }
+  setDraft(text: string) { if (this.selected) this.setSessionDraft(this.selected, text); }
+  setSessionDraft(sessionId: string, text: string) { const entry = this.entries.get(sessionId); if (entry) { entry.draft = text; entry.draftRevision++; this.schedule(); this.emit(); } }
   canSend(entry = this.current()) { if (entry?.validation === 'local' && !this.genuinelyLocal(entry)) entry.read?.(); return !this.suspended && !!entry?.handle && !entry.stale && !entry.pending && !entry.restoring && !entry.handle.snapshot().busy && entry.handle.snapshot().phase === 'idle'; }
-  send(): boolean {
-    const entry = this.current();
+  send(): boolean { return this.selected ? this.sendSession(this.selected) : false; }
+  sendSession(sessionId: string): boolean {
+    const entry = this.entries.get(sessionId);
     if (!entry || !this.canSend(entry) || !entry.draft.trim()) return false;
     if (entry.draft.length > LIMITS.prompt) { entry.error = 'Prompt exceeds the runtime limit of 128 KiB characters; edit it before sending. Nothing was shortened.'; this.emit(); return false; }
     return this.submit(entry, entry.draft);
   }
-  continue(): boolean {
-    const entry = this.current(); if (entry?.validation === 'local' && !this.genuinelyLocal(entry)) entry.read?.(); const snapshot = entry?.handle?.snapshot();
-    if (!entry?.handle || entry.stale || entry.pending || snapshot?.busy || snapshot?.phase !== 'interrupted') return false;
+  continue(): boolean { return this.selected ? this.continueSession(this.selected) : false; }
+  continueSession(sessionId: string): boolean {
+    const entry = this.entries.get(sessionId); if (entry?.validation === 'local' && !this.genuinelyLocal(entry)) entry.read?.(); const snapshot = entry?.handle?.snapshot();
+    if (this.suspended || !entry?.handle || entry.stale || entry.pending || entry.restoring || snapshot?.busy || snapshot?.phase !== 'interrupted') return false;
     return this.submit(entry);
   }
   private submit(entry: Entry, text?: string): boolean {
@@ -305,20 +312,23 @@ export class ConversationController {
     }).finally(() => { if (generation === this.generation) { entry.pending = false; entry.submission = undefined; entry.read?.(); this.schedule(); this.emit(); } });
     return true;
   }
-  stop() { this.current()?.handle?.stop(); }
-  async retryRestore() {
-    const entry = this.current(); if (!entry) return;
+  stop() { if (this.selected) this.stopSession(this.selected); }
+  stopSession(sessionId: string) { this.entries.get(sessionId)?.handle?.stop(); }
+  retryRestore() { return this.selected ? this.restoreSession(this.selected) : Promise.resolve(); }
+  async restoreSession(sessionId: string) {
+    const entry = this.entries.get(sessionId); if (this.suspended || !entry) return;
     const generation = this.generation;
     await this.refreshCatalog();
-    if (generation !== this.generation || entry.validation === 'missing' || entry.validation === 'unknown') return;
+    if (this.suspended || generation !== this.generation || entry.validation === 'missing' || entry.validation === 'unknown') return;
     if (entry.snapshot?.dirty || entry.snapshot?.busy) { entry.error = 'Current handle has unsaved work. Retry save or Stop before replacing it.'; this.emit(); return; }
     entry.unsubscribe?.(); entry.handle = undefined; entry.stale = true;
     await this.open(entry.chat, false);
   }
-  async retrySave() {
-    const entry = this.current();
+  retrySave() { return this.selected ? this.retrySessionSave(this.selected) : Promise.resolve(); }
+  async retrySessionSave(sessionId: string) {
+    const entry = this.entries.get(sessionId);
     if (entry?.validation === 'local' && !this.genuinelyLocal(entry)) entry.read?.();
-    if (!entry?.handle || entry.stale || entry.pending || !entry.snapshot?.dirty || entry.snapshot?.busy) return;
+    if (this.suspended || !entry?.handle || entry.stale || entry.pending || entry.restoring || !entry.snapshot?.dirty || entry.snapshot?.busy) return;
     try { await entry.handle.retrySave(); entry.read?.(); } catch (error) { entry.error = errorText(error); this.emit(); }
   }
   loadOlderMessages() { const entry = this.current(); if (entry?.snapshot) { entry.count += LIMITS.messages; entry.messages = previews(entry.snapshot, entry.count, entry.revealed); this.emit(); } }

@@ -180,13 +180,15 @@ test('hosted build preserves legacy pages and adds a client-only Start shell und
   // Keep legacy pages separate from the React app and opt-in Pi page. The 2 KiB allowance covers
   // portable text decoding and native transport selection, not review schemas,
   // transfer assembly or portable hashing (which stay out of this bundle).
+  // A further explicit 1 KiB feature allowance (66 -> 67 KiB) covers strict
+  // conditional-storage error handling, not an optimization or a Node runtime allowance.
   // Pi is an independently bundled optional page, not part of the legacy client.
   const demoBytes = await payloadSize('hosted-dist/pi-web');
   expect(demoBytes).toBeLessThan(12 * 1024 * 1024);
   const demoBuild = JSON.parse(await readFile('hosted-dist/pi-web/build.json', 'utf8'));
   expect(demoBuild).toMatchObject({ branch: 'test/subpath', demo: false, basePath: `/github-ultimate/previews/${previewDirectory('test/subpath')}/pi-web/`, upstream: { repository: 'agegr/pi-web', commit: '432366bd510c72ce7b678a6cb1220f9cac1ed56c' } });
   expect(html).toContain('href="./pi-web/"');
-  expect(await payloadSize('hosted-dist') - await payloadSize('hosted-dist/app') - await payloadSize('hosted-dist/isolation') - demoBytes).toBeLessThan(66 * 1024);
+  expect(await payloadSize('hosted-dist') - await payloadSize('hosted-dist/app') - await payloadSize('hosted-dist/isolation') - demoBytes).toBeLessThan(67 * 1024);
   expect(await payloadSize('hosted-dist/isolation')).toBeLessThan(32 * 1024);
   expect(await readdir('hosted-dist')).not.toContain('pi.html');
   expect(await readdir('hosted-dist')).not.toContain('pi');

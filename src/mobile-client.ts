@@ -1,4 +1,6 @@
 import { mobileProtocol, type MobileReply } from './mobile-protocol';
+import { storageReplyError } from './storage-outcome-error';
+import { mobilePiMethod } from './mobile-pi-protocol';
 
 declare global {
   interface Window {
@@ -11,7 +13,7 @@ let requestSequence = 0;
 /** Small JSON-RPC adapter; existing extension clients retain their wire format. */
 export class MobileClient {
   private closed = false;
-  private pending = new Map<string, { documentId: string; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+  private pending = new Map<string, { documentId: string; storageOutcomeEligible: boolean; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   constructor(private page: Window = window) {
     page.addEventListener('alohak-native-message', this.receive);
     page.addEventListener('pagehide', this.close);
@@ -24,7 +26,7 @@ export class MobileClient {
     const id = `mobile_${++requestSequence}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('Native request timed out; reconnect explicitly.')); }, timeoutMs);
-      this.pending.set(id, { documentId: transport.documentId, resolve, reject, timer });
+      this.pending.set(id, { documentId: transport.documentId, storageOutcomeEligible: method === mobilePiMethod && params.phase === 'commit', resolve, reject, timer });
       try { transport.postMessage(JSON.stringify({ jsonrpc: '2.0', id, method, params })); }
       catch { clearTimeout(timer); this.pending.delete(id); reject(new Error('Native transport failed.')); }
     });
@@ -37,7 +39,7 @@ export class MobileClient {
       if (!pending) return;
       this.pending.delete(reply.id); clearTimeout(pending.timer);
       if (pending.documentId !== this.page.alohakNative?.documentId) pending.reject(new Error('Document changed.'));
-      else if (reply.error) pending.reject(new Error(reply.error.message));
+      else if (reply.error) pending.reject(storageReplyError(reply.error.message, reply.error.storageOutcome, pending.storageOutcomeEligible));
       else pending.resolve(reply.result);
     } catch { /* Ignore malformed replies; bounded timeout handles a broken peer. */ }
   };

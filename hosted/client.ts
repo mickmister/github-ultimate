@@ -1,6 +1,7 @@
 import { pageChannel, replyChannel, hostedRelayRevision } from '../src/bridge-channels';
 import type { HostedRequest } from '../src/hosted-protocol';
 import { MobileClient } from '../src/mobile-client';
+import { isConditionalStorageOperation, storageReplyError } from '../src/storage-outcome-contract';
 import { measureOperation } from './performance-hooks';
 
 type NativeRequest = <T>(client: MobileClient, request: HostedRequest, timeoutMs: number) => Promise<T>;
@@ -36,7 +37,7 @@ function sendBridge<T>(request: HostedRequest, timeoutMs: number, nativeTranspor
       cleanup();
       if (message.relayRevision !== hostedRelayRevision) { reject(new Error('The hosted extension relay is outdated. Update the extension, then reload this page to replace its injected script.')); return; }
       if (message.ok) resolve(message.result as T);
-      else reject(new Error(typeof message.error === 'string' ? message.error : 'Extension request failed.'));
+      else reject(storageReplyError(message.error, message.storageOutcome, isConditionalStorageOperation(request.operation)));
     };
     const timeout = setTimeout(() => {
       cleanup(); reject(new Error('No bridge response. Update/enable the extension, approve this origin in connection settings, reload this page and retry.'));

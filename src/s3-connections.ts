@@ -3,13 +3,16 @@ import { z } from 'zod';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { utf8Encode, utf8Text } from './utf8';
-import { ConnectionError } from './connections';
+import { ConnectionError, S3ConditionalError } from './connection-errors';
 import { loadedDocument, matchesGrant, trustedSubpath, type HostedGrant } from './hosted-access';
 import { trustedOrigin } from './hosted-protocol';
 import { maxS3ObjectBytes, s3BucketURL, s3HostedSchema, s3Key, s3Prefix, s3SettingsSchema, s3ConfigurationSchema, backblaze, cloudflareR2, type S3Configuration, type PublicS3Connection, type S3Listing, type S3Object } from './s3-protocol';
 import type { CacheScope, WorkspaceCache } from './workspace-cache';
 import { maxPiTelemetryBytes, piTelemetrySchema } from './pi-telemetry-protocol';
 import { S3RangeBroker, type RangeRequest } from './s3-range';
+import { s3ETag } from './s3-protocol';
+import { storageOutcomeCapability } from './storage-outcome-contract';
+export { S3ConditionalError } from './connection-errors';
 
 export type S3ConnectionRecord = S3Configuration & { id: string; revision: string; hostedGrants: HostedGrant[] };
 export interface S3ConnectionStore {
@@ -114,27 +117,31 @@ export class S3Connections {
   /** Native foreground authority is an in-process entry, never a URL grant. */
   handleNative(input: unknown, current: () => boolean) {
     const request = s3HostedSchema.parse(input);
-    if (!['s3Connections', 's3List', 's3Read', 's3Checkpoint', 's3PiTelemetry'].includes(request.operation)) throw new ConnectionError('Unsupported native chat storage operation.');
+    if (!['s3Capabilities', 's3Connections', 's3List', 's3Read', 's3Head', 's3ConditionalUpload', 's3Checkpoint', 's3PiTelemetry'].includes(request.operation)) throw new ConnectionError('Unsupported native chat storage operation.');
     return this.execute(undefined, request, current);
   }
   handleHosted(documentURL: string, input: unknown, current: () => boolean = () => true) { return this.execute(loadedDocument(documentURL), input, current); }
   private execute(document: URL | undefined, input: unknown, current: () => boolean) {
     const request = s3HostedSchema.parse(input);
     const epoch = this.epoch;
+    const conditional = request.operation === 's3Head' || request.operation === 's3ConditionalUpload';
+    let effectMayHaveExecuted = false;
     return this.serialize(async () => {
-      if (!current() || epoch !== this.epoch) throw new ConnectionError('S3 document or access changed.');
+      if (!current() || epoch !== this.epoch) throw conditional ? new S3ConditionalError('denied', 'S3 document or access changed before transmission.') : new ConnectionError('S3 document or access changed.');
       const approved = (await this.store.all()).filter(record => !document || record.hostedGrants.some(grant => matchesGrant(grant, document)));
       // Public protocol information; data operations still require their own
       // original-document grant. S3-only readers need no GitHub connection.
-      if (request.operation === 's3Capabilities') return { protocolVersion: 1, capabilities: ['s3AllowMissing'] };
+      if (request.operation === 's3Capabilities') return { protocolVersion: 1, capabilities: ['s3AllowMissing', 's3Head', 's3ConditionalUpload', storageOutcomeCapability] };
       if (request.operation === 's3Connections') return approved.map(publicConnection);
+      const narrow = request.operation === 's3Head' || request.operation === 's3ConditionalUpload';
+      const unavailable = (message: string) => narrow ? new S3ConditionalError('denied', message) : new ConnectionError(message);
       const record = approved.find(item => item.id === request.id);
-      if (!record) throw new ConnectionError('S3 connection is not approved for the original document path.');
-      if (record.revision !== request.revision) throw new ConnectionError('S3 configuration changed. Reconnect storage before reading or uploading; no fallback was used.');
-      const upload = request.operation === 's3Upload' || request.operation === 's3Checkpoint' || request.operation === 's3PiTelemetry' || request.operation === 's3ClientTelemetry';
-      if (upload ? !record.allowUpload : !record.allowRead) throw new ConnectionError('This S3 operation is not enabled for the connection.');
+      if (!record) throw unavailable('S3 connection is not approved for the original document path.');
+      if (record.revision !== request.revision) throw unavailable('S3 configuration changed. Reconnect storage before reading or uploading; no fallback was used.');
+      const upload = request.operation === 's3ConditionalUpload' || request.operation === 's3Upload' || request.operation === 's3Checkpoint' || request.operation === 's3PiTelemetry' || request.operation === 's3ClientTelemetry';
+      if (upload ? !record.allowUpload : !record.allowRead) throw unavailable('This S3 operation is not enabled for the connection.');
       const url = s3BucketURL(record);
-      if (!await this.hasHostAccess(url.origin)) throw new ConnectionError('Browser host access to the S3 endpoint was revoked.');
+      if (!await this.hasHostAccess(url.origin)) throw unavailable('Browser host access to the S3 endpoint was revoked.');
       if (request.operation === 's3PiTelemetry' || request.operation === 's3ClientTelemetry') {
         const bytes = Uint8Array.from(atob(request.base64), char => char.charCodeAt(0));
         if (base64(bytes) !== request.base64) throw new ConnectionError('Invalid Pi telemetry bytes or exceeds 128 KiB.');
@@ -162,6 +169,37 @@ export class S3Connections {
       if (cloudflareR2(record.endpoint) && (request.operation === 's3List' && request.versions || request.operation === 's3Read' && request.versionId)) throw new ConnectionError('R2 does not support version-specific object operations.');
       const path = s3Key(request.operation === 's3List' ? request.prefix ?? record.prefix : request.key);
       if (!path.startsWith(record.prefix)) throw new ConnectionError('The object key or listing prefix is outside this connection’s allowed prefix.');
+      if (request.operation === 's3Head' || request.operation === 's3ConditionalUpload') {
+        const authorize = async () => {
+          const latest = await this.store.get(record.id);
+          if (!current() || epoch !== this.epoch || !latest || latest.revision !== record.revision ||
+            (document && !latest.hostedGrants.some(grant => matchesGrant(grant, document))) ||
+            !(upload ? latest.allowUpload : latest.allowRead) ||
+            (request.operation === 's3ConditionalUpload' && 'etag' in request.condition && !latest.allowOverwrite) ||
+            !await this.hasHostAccess(url.origin)) throw new S3ConditionalError(effectMayHaveExecuted ? 'uncertain' : 'denied', 'S3 conditional access changed or is not enabled.');
+        };
+        await authorize();
+        url.pathname += path.split('/').map(encodeURIComponent).join('/');
+        let init: RequestInit = { method: 'HEAD' };
+        let size = 0;
+        if (request.operation === 's3ConditionalUpload') {
+          if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(request.base64)) throw new ConnectionError('Upload must contain canonical base64 bytes.');
+          const bytes = Uint8Array.from(atob(request.base64), c => c.charCodeAt(0)); size = bytes.length;
+          if (base64(bytes) !== request.base64 || size > maxS3ObjectBytes) throw new ConnectionError('Invalid upload bytes or size.');
+          init = { method: 'PUT', body: bytes.buffer, headers: { 'Content-Type': request.contentType,
+            ...('etag' in request.condition ? { 'If-Match': request.condition.etag } : { 'If-None-Match': '*' }) } };
+        }
+        const response = await this.send(record, url, init, true, current, true, authorize, () => { effectMayHaveExecuted = upload; });
+        await response.body?.cancel();
+        await authorize();
+        if (response.status === 404 && !upload) return { key: path, missing: true as const };
+        if (response.status !== 200) throw new S3ConditionalError('uncertain', 'Unexpected conditional receipt status. Reconcile read-only.');
+        const etag = s3ETag.safeParse(response.headers.get('ETag'));
+        const length = response.headers.get('Content-Length');
+        if (!etag.success || (!upload && (length === null || !/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)))))
+          throw new S3ConditionalError('uncertain', 'S3 returned an invalid validator or receipt. Reconcile read-only; do not replay writes.');
+        return { key: path, etag: etag.data, size: upload ? size : Number(length) };
+      }
       const scope: CacheScope = { connection: `s3:${record.id}`, account: 0, installation: 0, generation: record.revision, repository: record.endpoint + record.bucket, workspace: record.prefix, namespace: 'metadata' };
       const resource = JSON.stringify([request.operation, path, request.operation === 's3List' ? request.versions ? ['versions', request.continuationToken ?? ''] : request.continuationToken ?? '' : request.operation === 's3Read' && request.versionId ? ['version', request.versionId] : '']);
       const candidate = upload ? undefined : await this.cache?.get(scope, resource);
@@ -227,6 +265,12 @@ export class S3Connections {
         if (response.status === 404) { await response.body?.cancel(); return { key: path, missing: true as const }; }
         if (response.status === 304 && cached) return cached.result;
         const bytes = await boundedBytes(response, maxS3ObjectBytes);
+        // Readback can follow an accepted immutable write. Never return its
+        // payload under stale authority, nor claim that the write was rejected.
+        const latest = await this.store.get(record.id);
+        if (!current() || epoch !== this.epoch || !latest || latest.revision !== record.revision || !latest.allowRead ||
+          (document && !latest.hostedGrants.some(grant => matchesGrant(grant, document))) || !await this.hasHostAccess(url.origin))
+          throw new ConnectionError('S3 read authority changed during the request.');
         const result = { key: path, size: bytes.length, contentType: response.headers.get('Content-Type') ?? 'application/octet-stream', base64: base64(bytes), etag: response.headers.get('ETag') ?? undefined, versionId: cloudflareR2(record.endpoint) ? undefined : response.headers.get('x-amz-version-id') ?? undefined } satisfies S3Object;
         if (request.versionId && result.versionId !== request.versionId) throw new ConnectionError('S3 returned a different object version.');
         if (epoch === this.epoch) await this.cache?.put(scope, resource, { result, etag: result.etag });
@@ -239,7 +283,10 @@ export class S3Connections {
       await response.body?.cancel();
       await this.cache?.clearConnection(`s3:${record.id}`).catch(() => {});
       return { key: path, size: bytes.length, etag: response.headers.get('ETag') ?? undefined, versionId: cloudflareR2(record.endpoint) ? undefined : response.headers.get('x-amz-version-id') ?? undefined };
-    }).then(value => { if (!current() || epoch !== this.epoch) throw new ConnectionError('S3 access changed during the request. Reconnect.'); return value; });
+    }).then(value => {
+      if (!current() || epoch !== this.epoch) throw conditional ? new S3ConditionalError(effectMayHaveExecuted ? 'uncertain' : 'denied', 'S3 access changed during the request. Reconnect.') : new ConnectionError('S3 access changed during the request. Reconnect.');
+      return value;
+    });
   }
   /** Trusted native shell only. No WebView method exposes destination selection. */
   nativeTelemetry(id: string, batchId: string, data: unknown) {
@@ -272,14 +319,23 @@ export class S3Connections {
     if (versionId) url.searchParams.set('versionId', versionId);
     return { key, size: parquet.length, inputSize: bytes.length, format: 'parquet' as const, ...(source === 'client' ? { url: url.href, ...(versionId ? { versionId } : {}) } : {}) };
   }
-  private async send(record: S3ConnectionRecord, url: URL, init: RequestInit = {}, allowMissing = false, current = () => true) {
+  private async send(record: S3ConnectionRecord, url: URL, init: RequestInit = {}, allowMissing = false, current = () => true, conditional = false, authorize?: () => Promise<void>, transmitting?: () => void) {
     // Hermes uses the injected portable signer; it must not evaluate aws4fetch's
     // browser-only top-level TextEncoder/WebCrypto assumptions.
     const signed = this.signer ? await this.signer(record, url, init) : await new (await import('aws4fetch')).AwsClient({ accessKeyId: record.accessKeyId, secretAccessKey: record.secretAccessKey, sessionToken: record.sessionToken, service: 's3', region: record.region, retries: 0 }).sign(url, { ...init, aws: { allHeaders: true } });
-    if (!current()) throw new ConnectionError('S3 document changed before transmission.');
+    await authorize?.();
+    if (!current()) throw conditional ? new S3ConditionalError('denied', 'S3 document changed before transmission.') : new ConnectionError('S3 document changed before transmission.');
+    const signal = this.timeout(30000);
     let response: Response;
-    try { response = await this.fetcher(signed, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal: this.timeout(30000) }); }
-    catch { throw new ConnectionError('S3 request failed or timed out. Check endpoint, region, credentials and browser host access.'); }
+    // From invocation onward a PUT may have executed, even if its acknowledgement
+    // or local authority is lost. Only an actual provider rejection proves otherwise.
+    transmitting?.();
+    try { response = await this.fetcher(signed, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal }); }
+    catch { if (conditional) throw new S3ConditionalError('uncertain', 'S3 delivery is uncertain. Reconcile read-only; no automatic replay.'); throw new ConnectionError('S3 request failed or timed out. Check endpoint, region, credentials and browser host access.'); }
+    if (conditional && !response.ok && !(allowMissing && init.method === 'HEAD' && response.status === 404)) {
+      await response.body?.cancel().catch(() => {});
+      throw new S3ConditionalError(response.status === 412 || response.status === 409 ? 'conflict' : [401, 403].includes(response.status) ? 'denied' : 'uncertain', `S3 conditional operation returned HTTP ${response.status}. No retry or unconditional fallback.`);
+    }
     const notModified = response.status === 304 && (!init.method || init.method === 'GET') && new Headers(init.headers).has('If-None-Match');
     if (!response.ok && !notModified && !(allowMissing && response.status === 404)) {
       // Only recognized S3 error codes/header names cross the boundary. Provider

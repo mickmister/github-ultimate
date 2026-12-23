@@ -5,9 +5,24 @@ export { maxS3ObjectBytes } from './s3-limits';
 const id = z.string().uuid();
 const revision = z.string().uuid();
 const key = z.string().min(1).max(1024);
+// Strong opaque validator, including quotes. Never interpret as a content digest.
+export const s3ETag = z.string().min(2).max(1024).regex(/^"[\x21\x23-\x7e]*"$/);
+export const s3HeadResultSchema = z.union([
+  z.object({ key, missing: z.literal(true) }).strict(),
+  z.object({ key, etag: s3ETag, size: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict(),
+]);
+export const s3ConditionalReceiptSchema = z.object({ key, etag: s3ETag, size: z.number().int().nonnegative().max(maxS3ObjectBytes) }).strict();
+export type S3HeadResult = z.infer<typeof s3HeadResultSchema>;
+export type S3ConditionalReceipt = z.infer<typeof s3ConditionalReceiptSchema>;
 export const s3HostedSchemas = [
   z.object({ operation: z.literal('s3Capabilities') }).strict(),
   z.object({ operation: z.literal('s3Connections') }).strict(),
+  z.object({ operation: z.literal('s3Head'), id, revision, key }).strict(),
+  z.object({ operation: z.literal('s3ConditionalUpload'), id, revision, key,
+    condition: z.union([z.object({ absent: z.literal(true) }).strict(), z.object({ etag: s3ETag }).strict()]),
+    base64: z.string().max(Math.ceil(maxS3ObjectBytes / 3) * 4),
+    contentType: z.string().min(1).max(200).regex(/^[\x20-\x7e]+$/).default('application/octet-stream'),
+  }).strict(),
   z.object({ operation: z.literal('s3List'), id, revision, prefix: z.string().max(1024).optional(), continuationToken: z.string().max(8192).optional(), versions: z.boolean().optional(), cacheOnly: z.boolean().optional() }).strict(),
   z.object({ operation: z.literal('s3Read'), id, revision, key, versionId: z.string().min(1).max(2000).optional(), cacheOnly: z.boolean().optional(), allowMissing: z.boolean().optional() }).strict(),
   z.object({ operation: z.literal('s3Upload'), id, revision, key, base64: z.string().max(Math.ceil(maxS3ObjectBytes / 3) * 4), contentType: z.string().min(1).max(200).regex(/^[\x20-\x7e]+$/).default('application/octet-stream') }).strict(),

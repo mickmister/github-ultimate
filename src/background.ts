@@ -1,4 +1,5 @@
 import { Connections, ConnectionError } from './connections';
+import { hostedFailureReply } from './hosted-reply';
 import { IndexedConnectionStore, IndexedS3ConnectionStore, IndexedVdStore, IndexedInferenceStore } from './connection-store';
 import { InferenceConnections } from './inference-connections';
 import { VdConnections, VdError } from './vd-connections';
@@ -124,7 +125,7 @@ api.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     result => reply({ ok: true, result }),
     error => {
       const operation = (request as { operation?: unknown })?.operation;
-      reply({ ok: false, error: error instanceof Error && (error instanceof ConnectionError || error instanceof VdError || kvSettings || typeof operation === 'string' && operation.startsWith('kv')) ? error.message : 'Invalid request, response or unavailable credential storage. Retry or reconnect.' });
+      reply(hostedFailureReply(error, operation, error instanceof ConnectionError || error instanceof VdError || kvSettings || typeof operation === 'string' && operation.startsWith('kv'), !settings));
     },
   );
   return true;

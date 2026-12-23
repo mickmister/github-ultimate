@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ConnectionError } from './connection-errors';
 import { productionWorkflowService } from './workflow-service';
 import { invokeCanonicalWorkflow, type CanonicalWorkflowConnection } from './workflow-canonical';
 import { hostedRequestSchema, trustedOrigin, type HostedConnection } from './hosted-protocol';
@@ -75,7 +76,7 @@ const installationSchema = z.object({
 const repoSchema = z.object({ full_name: z.string(), private: z.boolean(), default_branch: z.string() });
 export type Installation = z.infer<typeof installationSchema>;
 export type Repository = z.infer<typeof repoSchema>;
-export class ConnectionError extends Error { override name = 'ConnectionError'; }
+export { ConnectionError } from './connection-errors';
 class ConnectionTransportError extends ConnectionError {}
 
 function publicConnection(record: ConnectionRecord) {
