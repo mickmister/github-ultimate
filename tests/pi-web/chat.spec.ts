@@ -386,30 +386,48 @@ test('slow background saving does not block tools, another turn or switching awa
   const remote = remoteFixture(undefined, 'text("Background tool result")'), fixture = await nativeFixture(page, `${origin}${base}`, remote);
   remote.setSavePause(() => gate);
   try {
-    await page.goto(fixture.url); await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep working while S3 saves');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
-    await expect(page.getByRole('status')).toHaveText('Saving in background…');
-    expect(JSON.stringify(remote.requests[1].messages.at(-1))).toContain('Background tool result');
-    expect(remote.checkpoints().filter(checkpoint => checkpoint.profile === 'pi-web-chat-1')).toHaveLength(0);
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A second turn while saving');
-    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('log')).toContainText('Real Pi reply 4');
-    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('Draft');
-    await page.getByRole('button', { name: /Keep working while S3 saves/ }).click();
-    await expect(page.getByRole('log')).toContainText('Real Pi reply 4');
-    release(); await expect(page.getByRole('status')).toHaveText('Saved to S3');
-    await page.reload(); await expect(page.getByRole('log')).toContainText('A second turn while saving');
-    await expect(page.getByRole('log')).toContainText('Real Pi reply 4'); expect(remote.requests).toHaveLength(4);
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Continue the restored conversation');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('log')).toContainText('Real Pi reply 6'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
-    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-    await page.getByRole('button', { name: /Keep working while S3 saves/ }).click();
-    await expect(page.getByRole('log')).toContainText('Real Pi reply 6'); expect(remote.requests).toHaveLength(6);
+    // Keep phase names in ordinary CI reports without capturing private native
+    // payloads or enabling network traces. Steps do not extend the test deadline.
+    await test.step('navigate and create draft', async () => {
+      await page.goto(fixture.url); await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    });
+    await test.step('first tool/model turn while checkpoint PUT is paused', async () => {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep working while S3 saves');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByRole('log')).toContainText('Real Pi reply 2');
+      await expect(page.getByRole('status')).toHaveText('Saving in background…');
+      expect(JSON.stringify(remote.requests[1].messages.at(-1))).toContain('Background tool result');
+      expect(remote.checkpoints().filter(checkpoint => checkpoint.profile === 'pi-web-chat-1')).toHaveLength(0);
+    });
+    await test.step('second tool/model turn without releasing checkpoint PUT', async () => {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A second turn while saving');
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByRole('log')).toContainText('Real Pi reply 4');
+    });
+    await test.step('switch away and back without releasing checkpoint PUT', async () => {
+      await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+      await expect(page.getByRole('status')).toContainText('Draft');
+      await page.getByRole('button', { name: /Keep working while S3 saves/ }).click();
+      await expect(page.getByRole('log')).toContainText('Real Pi reply 4');
+    });
+    await test.step('release checkpoint PUT and await eventual durability', async () => {
+      release(); await expect(page.getByRole('status')).toHaveText('Saved to S3');
+    });
+    await test.step('reload durable transcript without model replay', async () => {
+      await page.reload(); await expect(page.getByRole('log')).toContainText('A second turn while saving');
+      await expect(page.getByRole('log')).toContainText('Real Pi reply 4'); expect(remote.requests).toHaveLength(4);
+    });
+    await test.step('continue restored conversation and save', async () => {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Continue the restored conversation');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByRole('log')).toContainText('Real Pi reply 6'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
+    });
+    await test.step('switch durable conversation and verify exactly six inference requests', async () => {
+      await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+      await page.getByRole('button', { name: /Keep working while S3 saves/ }).click();
+      await expect(page.getByRole('log')).toContainText('Real Pi reply 6'); expect(remote.requests).toHaveLength(6);
+    });
   } finally { release(); fixture.dispose(); }
 });
 
