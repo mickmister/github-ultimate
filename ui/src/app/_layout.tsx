@@ -148,7 +148,7 @@ function StackLayout() {
 
       <Stack.Screen
         name="review-pilot"
-        options={{ title: "Review canvas pilot", headerTransparent: false, gestureEnabled: false }}
+        options={{ headerShown: false, gestureEnabled: false }}
       />
 
       <Stack.Screen

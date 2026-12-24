@@ -59,6 +59,7 @@ export function Conversation({
   renderMessage,
   emptyState,
   children,
+  backgroundColor,
 }: {
   /** Render callback for each message – passed to the underlying list. */
   renderMessage: (info: { item: ChatMessage }) => ReactElement;
@@ -66,6 +67,7 @@ export function Conversation({
   emptyState?: ReactElement;
   /** Compound children: <ConversationScrollButton />, <PromptInput />, etc. */
   children?: ReactNode;
+  backgroundColor?: string;
 }) {
   const { messages } = useChatContext();
   const listRef = useRef<LegendListRef>(null);
@@ -260,7 +262,7 @@ export function Conversation({
 
   return (
     <ConversationCtx value={contextValue}>
-      <View className="flex-1 bg-background">
+      <View className="flex-1 bg-background" style={backgroundColor ? { backgroundColor } : undefined}>
         <KeyboardGestureArea
           interpolator="ios"
           showOnSwipeUp

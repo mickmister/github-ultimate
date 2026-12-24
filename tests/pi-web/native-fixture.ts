@@ -78,14 +78,16 @@ export function remoteFixture(streamPause?: () => Promise<void>, toolCode?: stri
       return rows.map(row => ({ name: row.name, traceId: row.trace_id, spanId: row.span_id, parentSpanId: row.parent_span_id, startTimeUnixNano: String(row.start_time_ns), endTimeUnixNano: String(row.end_time_ns), status: { code: Number(row.status_code) }, attributes: JSON.parse(String(row.attributes_json)) }));
     }, setAgentTelemetryPause(value?: () => Promise<void>) { agentTelemetryPause = value; }, setTelemetryPause(value?: () => Promise<void>) { telemetryPause = value; }, setSavePause(value?: () => Promise<void>) { savePause = value; }, setFailSaves(value: boolean) { failSaves = value; }, setFailTelemetry(value: boolean) { failTelemetry = value; } };
 }
-export async function nativeFixture(page: Page, source: string, remote: ReturnType<typeof remoteFixture>, github?: MobileGitHub, location?: { endpoint: string; region: string }, capabilities?: { imageInput: boolean; transport: 'http-stream-v1' }) {
+export async function nativeFixture(page: Page, source: string, remote: ReturnType<typeof remoteFixture>, github?: MobileGitHub, location?: { endpoint: string; region: string }, capabilities?: { imageInput: boolean; transport: 'http-stream-v1' }, boardProfile?: boolean) {
   const previews = previewFixture(source);
   const url = new URL(source); url.searchParams.set('repository', previews.navigation.repository); url.searchParams.set('workspace', previews.workspace);
   const origin = new URL(source).origin, subpath = new URL(source).pathname;
   const storage: S3ConnectionRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Shared chats', endpoint: 'https://s3.us-west-004.backblazeb2.com/', bucket: 'chats', prefix: 'workspace/', region: 'us-west-004', addressing: 'path', accessKeyId: 'private-key', secretAccessKey: 'private-s3-secret', allowRead: true, allowUpload: true, allowOverwrite: false, hostedGrants: [{ origin, subpath }], ...location };
   const inference: InferenceRecord = { id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Pi model', model: 'fixture-model', url: 'https://inference.example/chat', headers: [{ name: 'Authorization', value: 'Bearer private-fixture-secret' }], hostedGrants: [{ origin, subpath }], ...capabilities };
   const store = <T extends { id: string }>(record: T) => ({ async all() { return [record]; }, async get(id: string) { return id === record.id ? record : undefined; }, async put() {}, async remove() {} });
-  const pi = new MobilePi(new S3Connections(store(storage), remote.fetcher, undefined, undefined, undefined, mobileS3Sign), new InferenceConnections(store(inference), remote.fetcher));
+  const boardStorage = boardProfile ? { ...storage, id: crypto.randomUUID(), revision: crypto.randomUUID(), name: 'Board overwrite', allowOverwrite: true } : undefined;
+  const storageStore = { ...store(storage), async all() { return boardStorage ? [storage, boardStorage] : [storage]; }, async get(id: string) { return [storage, boardStorage].find(value => value?.id === id); } };
+  const pi = new MobilePi(new S3Connections(storageStore, remote.fetcher, undefined, undefined, undefined, mobileS3Sign), new InferenceConnections(store(inference), remote.fetcher));
   const preferences = new Map<string, string>();
   const kv = new AsyncPageKVStore({ getItem: async key => preferences.get(key) ?? null, setItem: async (key, value) => { preferences.set(key, value); } });
   const settings = new PageKVService(kv, () => true);
@@ -105,7 +107,7 @@ export async function nativeFixture(page: Page, source: string, remote: ReturnTy
     } } });
   });
   const bridge: PiBridge = (request) => pi.hosted(source, request, () => true) as never;
-  return { storage, inference, url: url.href, previews,
+  return { storage, boardStorage, inference, url: url.href, previews,
     seedRun(workspace = previews.workspace, run = 123) {
       const binding = { schemaVersion: 2, workspace, workspace_ref: `ws-${createHash('sha256').update(workspace).digest('hex').slice(0, 32)}`, thread: 'conversation', process: `feature-${run}` };
       const reference = `development/${createHash('sha256').update(JSON.stringify(binding)).digest('hex')}`, executionId = `${run}-1`;

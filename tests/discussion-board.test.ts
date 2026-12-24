@@ -19,6 +19,24 @@ function fixture() {
   return { connection, boards, objects, storage: connection.id + ':' + connection.revision };
 }
 describe('production board membership and scoped runtime registry', () => {
+  it('portable exact refs reconstruct current authority only after matching scene and immutable digest validation', async () => {
+    const f = fixture(), id = crypto.randomUUID();
+    const old = f.boards.open(f.connection, 'device-old', id, async image => image);
+    await old.update([{ objectId: 'one', objectRevision: '1' }]);
+    const context = await old.add('one', '1', { base64: png, mimeType: 'image/png' });
+    const sources = old.sources(); old.close();
+    const next = f.boards.open(f.connection, 'device-new', id, async image => image);
+    await next.update([{ objectId: 'one', objectRevision: '1' }]); await next.restore(sources);
+    const access = f.boards.access(f.storage)!;
+    const admission = { scope: 'device-old', contexts: [context] };
+    expect((await access.reauthorize!(admission)).scope).toBe('device-new');
+    const object = [...f.objects.values()][0]; object.base64 = btoa('wrong immutable bytes');
+    await expect(access.reauthorize!(admission)).rejects.toThrow();
+    object.base64 = png;
+    await next.update([]); await next.restore(sources);
+    await expect(access.reauthorize!(admission)).rejects.toThrow();
+    next.close();
+  });
   it('resolves immutable originals and crop through current membership, never cached after deletion/replacement', async () => {
     const f = fixture(); let crops = 0;
     const boardId = crypto.randomUUID();

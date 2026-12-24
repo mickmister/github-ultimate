@@ -51,6 +51,7 @@ test('production board selection → explicit host draft → actual SDK/broker o
     await page.evaluate(({ inference, storage, workspace }) => localStorage.setItem('alohak:connections:v2', JSON.stringify({ inference, storage, workspace })), { inference: fixture.inference, storage: fixture.storage, workspace: { repository: fixture.previews.navigation.repository, workspace: fixture.previews.workspace } });
     const url = new URL(fixture.url); url.pathname = '/review-pilot/'; await page.goto(url.href);
     await expect(page.getByTestId('review-pilot')).toBeVisible();
+    await page.getByRole('button', { name: 'Show controls', exact: true }).click();
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await page.waitForFunction(() => Boolean(localStorage.getItem('alohak.excalidraw-pilot.v1')));
     // Controlled local source: deterministic 4×4 quadrants. Production scene
@@ -69,6 +70,7 @@ test('production board selection → explicit host draft → actual SDK/broker o
       localStorage.setItem(key, JSON.stringify(draft));
     });
     await page.reload(); await expect(page.getByTestId('review-pilot')).toBeVisible();
+    await page.getByRole('button', { name: 'Show controls', exact: true }).click();
     await expect(page.locator('.excalidraw__canvas.interactive')).toBeVisible();
     await page.getByRole('button', { name: 'Fit board', exact: true }).click();
     const canvas = page.locator('.excalidraw__canvas.interactive'); await canvas.click({ position: { x: 10, y: 10 } }); await page.keyboard.press('Control+a');

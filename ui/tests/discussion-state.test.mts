@@ -2,6 +2,38 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './conversations.test.mts';
 import { DiscussionState } from '../src/chat/discussion-state.ts';
+void test('portable restoration binds retained allocation and ordered failed draft to current scope without creating/replaying', async () => {
+  const f = fixture(); await f.setup();
+  const state = new DiscussionState(f.controller, { kind: 'new', creationId: 'same-allocation' });
+  state.add(context); state.edit({ text: 'portable unsent' });
+  const portable = state.export('logical-storage');
+  portable.creations = [{ creationId: 'same-allocation', storage: 'logical-storage', sessionId: 'missing-checkpoint' }];
+  portable.failed = structuredClone(portable.draft);
+  const restored = new DiscussionState(f.controller, { kind: 'new', creationId: 'different' });
+  let creates = 0; f.runtime.create = () => { creates++; throw Error('must not create'); };
+  restored.restore(portable, 'logical-storage');
+  assert.equal(restored.draft.text, 'portable unsent'); assert.equal(restored.failed?.text, 'portable unsent');
+  assert.deepEqual(restored.export('logical-storage').creations, portable.creations);
+  assert.equal(await restored.send(), false); assert.equal(creates, 0);
+  assert.throws(() => restored.restore(portable, 'wrong-storage'));
+  f.controller.dispose();
+});
+void test('failed foreign destination and stale prepared restoration preserve every current field', async () => {
+  const f = fixture(); await f.setup();
+  const state = new DiscussionState(f.controller, { kind: 'new', creationId: 'local' });
+  state.add(context); state.edit({ text: 'local meaningful draft' });
+  const before = state.export('logical-storage');
+  const incoming = structuredClone(before); incoming.draft.text = 'incoming';
+  incoming.failed = { ...structuredClone(incoming.draft), destination: { kind: 'existing', storage: 'foreign', sessionId: 'A' } };
+  assert.throws(() => state.restore(incoming, 'logical-storage'), /original authorized/);
+  assert.deepEqual(state.export('logical-storage'), before);
+  delete incoming.failed;
+  const commit = state.prepareRestore(incoming, 'logical-storage');
+  assert.deepEqual(state.export('logical-storage'), before);
+  state.edit({ text: 'newer while prepared' });
+  assert.throws(commit, /changed/); assert.equal(state.draft.text, 'newer while prepared');
+  f.controller.dispose();
+});
 const context = { boardId: 'board', objectId: 'object', objectRevision: '1', source: { imageId: 'image', revision: '1' } };
 void test('host composer retains one new destination across failures, captures ordered context, and never overwrites newer edits', async () => {
   const f = fixture(); await f.setup(); const c = f.controller; await c.open(f.chats[1]);

@@ -469,13 +469,21 @@ export class BrowserChat {
     if (text !== undefined && (!text.trim() || text.length > 128 * 1024)) throw Error('Enter text up to 128 KiB.');
     if (text && this.checkpoint.phase !== 'idle') throw Error('Resolve the interrupted turn before sending another prompt.');
     let discussion: DiscussionRegistry | undefined;
-    const continuingAdmission = admission ?? this.checkpoint.discussion;
+    let continuingAdmission = admission ?? this.checkpoint.discussion;
     if (continuingAdmission) {
       if (admission && !text) throw Error('Discussion admission requires an explicit prompt');
       if (continuingAdmission.contexts.some(context => context.source) && (!this.inference.imageInput || this.inference.transport !== 'http-stream-v1')) throw Error('Discussion images require explicitly enabled streaming image input');
       const access = this.options.discussionAccess?.();
       if (!access && admission) throw Error('Scoped discussion context is unavailable in this runtime');
-      if (access) discussion = new DiscussionRegistry(continuingAdmission, access, this.checkpoint.discussionHistory ?? this.checkpoint.discussion);
+      if (access) {
+        let history = this.checkpoint.discussionHistory ?? this.checkpoint.discussion;
+        if (!admission && continuingAdmission.scope !== access.scope) {
+          if (!access.reauthorize) throw Error('Restore exact board authority before continuing this discussion');
+          continuingAdmission = await access.reauthorize(continuingAdmission);
+          if (history) history = await access.reauthorize(history);
+        }
+        discussion = new DiscussionRegistry(continuingAdmission, access, history);
+      }
     }
     this.discussion = discussion;
     if (discussion) { this.checkpoint.discussion = discussion.admission; this.checkpoint.discussionHistory = discussion.history; this.sourceController?.abort(); }

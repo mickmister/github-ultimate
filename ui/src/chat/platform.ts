@@ -1,3 +1,4 @@
+import { BoardStore } from '../../../hosted/board-store';
 import { DiscussionBoards } from '../../../hosted/discussion-board';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
@@ -36,7 +37,11 @@ export async function loadRuntime(): Promise<Runtime> {
   const options = (value: { id: string; revision: string }) => ({ foregroundOnly: true, discussionAccess: () => boards.access(value.id + ':' + value.revision) });
   return {
     protocolVersion: 2,
-    discussionBoard: (value, scope, boardId, crop) => boards.open(storage(value), scope, boardId, crop),
+    boardStore: (value, boardId) => {
+      if (!value.allowRead || !value.allowUpload || !value.allowOverwrite) throw Error('Select a board profile with read/upload/overwrite authority');
+      return new BoardStore(async (request, signal) => { signal?.throwIfAborted(); const result = await bridge(request); signal?.throwIfAborted(); return result; }, storage(value), boardId);
+    },
+    discussionBoard: (value, scope, boardId, crop, chatValue) => boards.open(storage(value), scope, boardId, crop, storage(chatValue || value)),
     workspaceFreeChat: true,
     connections: async () => {
       const current = access.fence();

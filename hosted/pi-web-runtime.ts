@@ -1,3 +1,4 @@
+import { BoardStore } from './board-store';
 import { DiscussionBoards } from './discussion-board';
 import { workflowActions } from './workflow-actions';
 import { bridgeRequest as rawBridgeRequest } from './client';
@@ -84,7 +85,11 @@ export function createPiWebRuntime(beads = new PiBeads(bridgeRequest)): PiWebRun
   return {
     workflowAction: workflowActions(bridge),
   protocolVersion: 2,
-  discussionBoard: (storage, scope, boardId, crop) => boards.open(storage, scope, boardId, crop),
+  boardStore: (storage, boardId) => {
+    if (!storage.allowRead || !storage.allowUpload || !storage.allowOverwrite) throw Error('Select a board profile with read/upload/overwrite authority');
+    return new BoardStore(async (request, signal) => { signal?.throwIfAborted(); const result = await bridge(request); signal?.throwIfAborted(); return result; }, storage, boardId);
+  },
+  discussionBoard: (storage, scope, boardId, crop, chatStorage) => boards.open(storage, scope, boardId, crop, chatStorage),
   beads: (selected, connectionId) => beads.select(selected, connectionId),
   preferences,
    runs: () => runs ??= import('./pi-runs').then(({ BrowserRuns }) => new BrowserRuns(runsBridge, preferences)),

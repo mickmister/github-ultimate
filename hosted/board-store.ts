@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { boardDocumentSchema } from '../src/board-document';
 import { storageOutcomeCapability, StorageOutcomeError } from '../src/storage-outcome-contract';
 import { s3ConditionalReceiptSchema, s3HeadResultSchema, s3ETag, s3Key, s3Prefix, type S3HostedRequest, type S3HeadResult } from '../src/s3-protocol';
 
@@ -9,7 +10,7 @@ const context = z.object({
   region: z.object({ id: identity, revision: identity, x: z.number().nonnegative(), y: z.number().nonnegative(), width: z.number().positive(), height: z.number().positive() }).strict().optional(),
   session: z.object({ storageScope: identity, sessionId: identity, reference: z.string().min(1).max(2048) }).strict().optional(),
 }).strict().refine(c => !c.region || !!c.source, 'Region requires exact source identity');
-export const boardPayloadSchema = z.object({ contexts: z.array(context).max(1000) }).strict();
+export const boardPayloadSchema = z.union([z.object({ contexts: z.array(context).max(1000) }).strict(), boardDocumentSchema]);
 export type BoardPayload = z.infer<typeof boardPayloadSchema>;
 const headSchema = z.object({ kind: z.literal('discussion-board-head'), version: z.literal(1), boardId: z.string().uuid(), revisionId: z.string().uuid(), revisionKey: z.string().max(1024) }).strict();
 const revisionSchema = z.object({ kind: z.literal('discussion-board-revision'), version: z.literal(1), boardId: z.string().uuid(), revisionId: z.string().uuid(), base: z.string().uuid().nullable(), sourcePolicy: z.literal('require_board_source'), payload: boardPayloadSchema }).strict();
@@ -65,8 +66,10 @@ export class BoardStore {
     return { base: { etag: validator.etag, revisionId: head.revisionId }, payload: revision.payload };
   }
   async save(payload: BoardPayload, base: BoardBase, signal?: AbortSignal): Promise<BoardSnapshot> {
-    if (!this.ready) await this.capabilities(signal);
+    // Validate the COMPLETE serialized object before even capability effects.
     payload = boardPayloadSchema.parse(payload);
+    if (new TextEncoder().encode(JSON.stringify(payload)).length > 4 * 1024 * 1024) throw Error('Board document exceeds the 4 MiB limit');
+    if (!this.ready) await this.capabilities(signal);
     if (base) base = z.object({ etag: s3ETag, revisionId: z.string().uuid() }).strict().parse(base);
     const revisionId = crypto.randomUUID(), revisionKey = `${this.root}revisions/${revisionId}.json`;
     const revision = { kind: 'discussion-board-revision', version: 1, boardId: this.boardId, revisionId, base: base?.revisionId ?? null, sourcePolicy: 'require_board_source', payload };

@@ -9,15 +9,31 @@ const server = staticPreview(resolve('ui/dist'), '');
 let origin: string;
 test.beforeAll(async () => { await new Promise<void>(done => server.listen(0, '127.0.0.1', done)); origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`; if (evidence) await mkdir(evidence, { recursive: true }); });
 test.afterAll(async () => { await new Promise<void>(done => server.close(() => done())); });
-test('production board selection → explicit host draft → actual SDK/broker original and crop pixels', async ({ browser }) => {
+for (const gatedPreview of [false, true]) test(`production board selection → explicit host draft → actual SDK/broker original and crop pixels${gatedPreview ? ' · preview settles during Send press' : ''}`, async ({ browser }, testInfo) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, ...(evidence ? { recordVideo: { dir: evidence, size: { width: 1440, height: 1000 } } } : {}) });
   const page = await context.newPage();
+  const timeline: unknown[] = [];
+  const stamp = (phase: string, detail?: unknown) => timeline.push({ ms: Date.now(), phase, detail });
+  await page.exposeFunction('recordDiscussionDiagnostic', (value: unknown) => stamp('dom', value));
+  await page.addInitScript(() => {
+    const record = (window as any).recordDiscussionDiagnostic;
+    for (const type of ['pointerdown', 'pointerup', 'click', 'input', 'change', 'focusin', 'focusout']) document.addEventListener(type, event => {
+      const element = event.target as HTMLElement;
+      if (!type.startsWith('pointer') && type !== 'click' && !element.closest('[role="button"], textarea, input')) return;
+      const send = [...document.querySelectorAll('[role="button"]')].find(node => node.textContent === 'Send discussion');
+      void record({ type, label: element.getAttribute('aria-label'), text: element.textContent?.slice(0, 120), value: (element as HTMLInputElement).value, x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY, send: send?.getBoundingClientRect().toJSON(), scrollY: window.scrollY });
+    }, true);
+  });
   const remote = remoteFixture();
+  let releasePreview!: () => void;
+  const previewGate = new Promise<void>(resolve => { releasePreview = resolve; });
+  let imageReads = 0;
   const images = new Map<string, { bytes: Uint8Array; etag: string; type: string }>();
   const requests: any[] = [];
   const fetcher = remote.fetcher;
   remote.fetcher = async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
+    stamp('request', { method: request.method, host: url.hostname, path: url.pathname });
     if (url.hostname === 'inference.example') {
       expect(request.headers.get('Authorization')).toBe('Bearer private-fixture-secret');
       const body = await request.json(); requests.push(body);
@@ -36,6 +52,9 @@ test('production board selection → explicit host draft → actual SDK/broker o
         images.set(key, { bytes, etag, type: request.headers.get('Content-Type')! });
         return new Response('', { headers: { ETag: etag } });
       }
+      // First GET is immutable upload readback; subsequent GETs are the real
+      // asynchronous preview pipeline. Hold only until the physical press starts.
+      if (gatedPreview && ++imageReads > 1) await previewGate;
       const image = images.get(key);
       if (!image) return new Response('', { status: 404 });
       return new Response(new Uint8Array(image.bytes).buffer, { headers: { ETag: image.etag, 'Content-Type': image.type, 'Content-Length': String(image.bytes.length) } });
@@ -51,6 +70,7 @@ test('production board selection → explicit host draft → actual SDK/broker o
     await page.evaluate(({ inference, storage, workspace }) => localStorage.setItem('alohak:connections:v2', JSON.stringify({ inference, storage, workspace })), { inference: fixture.inference, storage: fixture.storage, workspace: { repository: fixture.previews.navigation.repository, workspace: fixture.previews.workspace } });
     const url = new URL(fixture.url); url.pathname = '/review-pilot/'; await page.goto(url.href);
     await expect(page.getByTestId('review-pilot')).toBeVisible();
+    await page.getByRole('button', { name: 'Show controls', exact: true }).click();
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await page.waitForFunction(() => Boolean(localStorage.getItem('alohak.excalidraw-pilot.v1')));
     // Controlled local source: deterministic 4×4 quadrants. Production scene
@@ -69,6 +89,7 @@ test('production board selection → explicit host draft → actual SDK/broker o
       localStorage.setItem(key, JSON.stringify(draft));
     });
     await page.reload(); await expect(page.getByTestId('review-pilot')).toBeVisible();
+    await page.getByRole('button', { name: 'Show controls', exact: true }).click();
     await expect(page.locator('.excalidraw__canvas.interactive')).toBeVisible();
     await page.getByRole('button', { name: 'Fit board', exact: true }).click();
     const canvas = page.locator('.excalidraw__canvas.interactive'); await canvas.click({ position: { x: 10, y: 10 } }); await page.keyboard.press('Control+a');
@@ -77,7 +98,18 @@ test('production board selection → explicit host draft → actual SDK/broker o
     expect(requests).toHaveLength(0);
     const comment = page.getByRole('textbox', { name: 'Discussion comment', exact: true }); await comment.fill('Inspect the controlled red crop and original');
     if (evidence) await page.screenshot({ path: resolve(evidence, 'production-board-explicit-draft.png') });
-    await page.getByRole('button', { name: 'Send discussion', exact: true }).click();
+    const send = page.getByRole('button', { name: 'Send discussion', exact: true });
+    if (gatedPreview) {
+      const before = (await send.boundingBox())!;
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+      await page.mouse.down();
+      releasePreview();
+      await expect(page.getByRole('img', { name: 'Exact selected crop', exact: true })).toBeVisible();
+      const after = (await send.boundingBox())!;
+      // Preview availability must not move the action under an in-flight press.
+      expect(after).toEqual(before);
+      await page.mouse.up();
+    } else await send.click();
     await expect(comment).toHaveValue('');
     expect(requests).toHaveLength(3);
     const decode = async (dataURL: string) => page.evaluate(async data => { const image = await createImageBitmap(await (await fetch(data)).blob()); const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height; const ctx = canvas.getContext('2d')!; ctx.drawImage(image,0,0); const pixels = [...ctx.getImageData(0,0,image.width,image.height).data]; return { width: image.width, height: image.height, pixels }; }, dataURL);
@@ -85,6 +117,18 @@ test('production board selection → explicit host draft → actual SDK/broker o
     const originals = imageURLs(requests[1]), both = imageURLs(requests[2]);
     expect(originals).toHaveLength(1); expect(both).toHaveLength(2);
     const original = await decode(originals[0]), crop = await decode(both[1]);
+    const nativeCrop = page.getByRole('img', { name: 'Exact selected crop', exact: true });
+    await expect(nativeCrop).toBeVisible();
+    const previewPixels = await decode((await nativeCrop.getAttribute('src'))!);
+    expect(previewPixels).toEqual(crop);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(nativeCrop).toBeVisible();
+    const cropBox = await nativeCrop.boundingBox(), commentBox = await comment.boundingBox();
+    expect(cropBox!.y + cropBox!.height).toBeLessThanOrEqual(commentBox!.y);
+    await comment.fill('Narrow composition keeps the exact crop visible');
+    if (evidence) await page.screenshot({ path: resolve(evidence, 'phone-exact-crop-composition.png') });
+    await comment.fill('');
+    await page.setViewportSize({ width: 1440, height: 1000 });
     expect(original.width).toBe(4); expect(original.height).toBe(4);
     expect(crop).toEqual({ width: 2, height: 2, pixels: [255,0,0,255,255,0,0,255,255,0,0,255,255,0,0,255] });
     // A second selected image enters the SAME ordered draft and explicit existing
@@ -108,5 +152,12 @@ test('production board selection → explicit host draft → actual SDK/broker o
     expect(JSON.stringify(checkpoints)).not.toContain('data:image/png');
     expect(errors).toEqual([]);
     if (evidence) { await page.screenshot({ path: resolve(evidence, 'production-board-revoked-source.png') }); await writeFile(resolve(evidence, 'production-board-results.json'), JSON.stringify({ source: 'fcc2a084 + uncommitted recovery source', localControlled: true, requestCount: requests.length, immutableOriginals: images.size, original, crop, errors }, null, 2)); }
-  } finally { fixture.dispose(); await context.close(); }
+  } catch (failure) {
+    {
+      await writeFile(testInfo.outputPath('discussion-timeline.json'), JSON.stringify(timeline, null, 2));
+      await writeFile(testInfo.outputPath('discussion-ui.txt'), await page.locator('body').innerText());
+      await page.screenshot({ path: testInfo.outputPath('discussion-failure.png'), fullPage: true });
+    }
+    throw failure;
+  } finally { releasePreview(); fixture.dispose(); await context.close(); }
 });

@@ -132,6 +132,8 @@ jobs:
             browsers: chromium
           - suite: webapp-storybook
             browsers: chromium webkit
+          - suite: discussion
+            browsers: chromium
           - suite: pi-web
             browsers: chromium webkit
           - suite: pi-web-storybook

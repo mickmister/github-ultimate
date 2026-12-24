@@ -1,6 +1,6 @@
 # Discussion foundation (non-rendering)
 
-This document records the original non-rendering storage foundation. The app now also has a mounted-board PNG image/composition milestone; see [the current image discussion guide](image-discussions.md). The foundation alone adds session-keyed controller actions, plain unsent composite drafts, and conditional board reference storage. Pi remains the transcript owner. Native drawer and full scene restoration remain pending; the historical foundation limits below describe this module, not the entire app.
+This document records the original non-rendering storage foundation. The controlled source now includes portable full-scene restoration and native drawer/contextual transcript presentation; see [portable discussion boards](portable-discussion-boards.md) for current status and acceptance limits and [image discussions](image-discussions.md) for media policy. This does not imply deployed, installed-device or live-provider acceptance. The foundation alone added session-keyed controller actions, plain unsent composite drafts, and conditional board reference storage. Pi remains the transcript owner. The historical foundation limits below describe that original module, not the current entire app.
 
 ## Authority and profile requirements
 

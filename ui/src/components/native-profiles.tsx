@@ -26,7 +26,7 @@ export function NativeProfiles() {
       const headers: unknown = JSON.parse(fields.headers || '[]');
       await nativeServices.inference.handle({ operation: id ? 'update' : 'add', ...(id ? { id } : {}), name: fields.name, url: fields.endpoint, model: fields.model, headers, imageInput: fields.imageInput === 'true' });
     } else {
-      await nativeServices.s3.handle({ operation: id ? 'update' : 'add', ...(id ? { id } : {}), name: fields.name, endpoint: fields.endpoint, bucket: fields.bucket, prefix: fields.prefix || '', region: fields.region, addressing: fields.addressing, accessKeyId: fields.accessKeyId || undefined, secretAccessKey: fields.secretAccessKey || undefined, sessionToken: fields.sessionToken || undefined, allowRead: true, allowUpload: true, allowOverwrite: false });
+      await nativeServices.s3.handle({ operation: id ? 'update' : 'add', ...(id ? { id } : {}), name: fields.name, endpoint: fields.endpoint, bucket: fields.bucket, prefix: fields.prefix || '', region: fields.region, addressing: fields.addressing, accessKeyId: fields.accessKeyId || undefined, secretAccessKey: fields.secretAccessKey || undefined, sessionToken: fields.sessionToken || undefined, allowRead: fields.allowRead !== 'false', allowUpload: fields.allowUpload !== 'false', allowOverwrite: fields.allowOverwrite === 'true' });
     }
   });
   const names = kind === 'inference' ? ['name', 'endpoint', 'model', 'headers', 'imageInput'] : ['name', 'endpoint', 'bucket', 'prefix', 'region', 'addressing', 'accessKeyId', 'secretAccessKey', 'sessionToken'];
@@ -39,13 +39,17 @@ export function NativeProfiles() {
       <View className="flex-row gap-4"><Pressable accessibilityRole="button" disabled={busy} onPress={() => {
         setId(profile.id);
         if ('model' in profile) setFields({ name: profile.name, endpoint: profile.endpoint, model: profile.model, headers: '[]', imageInput: String(profile.imageInput === true) });
-        else setFields({ name: profile.name, endpoint: profile.endpoint, bucket: profile.bucket, prefix: profile.prefix, region: profile.region, addressing: profile.addressing });
+        else setFields({ name: profile.name, endpoint: profile.endpoint, bucket: profile.bucket, prefix: profile.prefix, region: profile.region, addressing: profile.addressing, allowRead: String(profile.allowRead), allowUpload: String(profile.allowUpload), allowOverwrite: String(profile.allowOverwrite) });
       }}><Text className="text-foreground">Edit {profile.name}</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void action(() => nativeServices[kind].handle({ operation: 'remove', id: profile.id })); }}><Text className="text-foreground">Remove {profile.name}</Text></Pressable></View>
     </View>)}
     <Text className="text-foreground">{id ? 'Edit profile' : 'Add profile'}</Text>
     {kind === 'inference' && <Text className="text-muted-foreground">Full completions URL. Headers: JSON array of name/value objects, e.g. Authorization. Editing replaces all headers; re-enter secrets. imageInput: true only for verified image-capable models; otherwise false.</Text>}
-    {kind === 's3' && <Text className="text-muted-foreground">Addressing: path or virtual. Reads/uploads enabled, overwrite disabled. Blank keys on edit retain existing keys.</Text>}
+    {kind === 's3' && <Text className="text-muted-foreground">Addressing: path or virtual. Blank keys on edit retain existing keys. Chat checkpoints need reads/uploads only. Mutable board heads additionally require deliberate overwrite permission; use a separate board profile.</Text>}
+    {kind === 's3' && <View className="gap-2 py-2">{(['allowRead', 'allowUpload', 'allowOverwrite'] as const).map(permission => {
+      const enabled = permission === 'allowOverwrite' ? fields[permission] === 'true' : fields[permission] !== 'false';
+      return <Pressable key={permission} accessibilityRole="checkbox" accessibilityState={{ checked: enabled }} onPress={() => setFields(old => ({ ...old, [permission]: String(!enabled) }))}><Text className="text-foreground">{enabled ? '☑' : '☐'} {permission === 'allowOverwrite' ? 'Allow mutable board heads (overwrite existing objects)' : permission === 'allowRead' ? 'Allow reads' : 'Allow uploads / new checkpoints'}</Text></Pressable>;
+    })}</View>}
     {names.map(name => <View key={name} className="py-1"><Text className="text-foreground">{name}</Text><TextInput accessibilityLabel={name} value={fields[name] || ''} onChangeText={value => setFields(old => ({ ...old, [name]: value }))} autoCapitalize="none" autoCorrect={false} secureTextEntry={['headers', 'accessKeyId', 'secretAccessKey', 'sessionToken'].includes(name)} className="text-foreground border border-border rounded p-3" /></View>)}
     {!!error && <Text accessibilityRole="alert" className="text-foreground">{error}</Text>}
     <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void save(); }} className="py-4"><Text className="text-foreground">{busy ? 'Saving…' : 'Save profile'}</Text></Pressable>

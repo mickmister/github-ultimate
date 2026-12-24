@@ -1,10 +1,14 @@
-import type { ExcalidrawImageElement } from '@excalidraw/excalidraw/element/types';
+export type ImageTransform = {
+  x: number; y: number; width: number; height: number; angle: number;
+  scale: readonly [number, number];
+  crop: { x: number; y: number; width: number; height: number; naturalWidth: number; naturalHeight: number } | null;
+};
 export type PixelRegion = { x: number; y: number; width: number; height: number };
 /** Selection is an image-aligned rectangle in scene coordinates (not screen pixels).
  * Inverse rotation, displayed crop and flips map it to the original pixel grid.
  * Reject non-image-aligned quadrilaterals rather than invent an axis-aligned crop.
  */
-export function sourceRegion(image: Pick<ExcalidrawImageElement, 'x' | 'y' | 'width' | 'height' | 'angle' | 'scale' | 'crop'>,
+export function sourceRegion(image: ImageTransform,
   natural: { width: number; height: number }, corners: readonly { x: number; y: number }[]): PixelRegion {
   const values = [image.x, image.y, image.width, image.height, image.angle, ...image.scale, natural.width, natural.height];
   if (!values.every(Number.isFinite) || image.width <= 0 || image.height <= 0 || !Number.isSafeInteger(natural.width) || !Number.isSafeInteger(natural.height) || natural.width <= 0 || natural.height <= 0 || image.scale.some(value => value !== -1 && value !== 1) || corners.length !== 4) throw Error('Unsupported image transform');

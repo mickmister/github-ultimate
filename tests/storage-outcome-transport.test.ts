@@ -166,7 +166,7 @@ for (const transport of ['extension', 'mobile'] as const) {
       await f.restore();
       const result = await f.board.reconcile((failure as BoardWriteUncertain).attempt);
       expect(result.status).toBe('published');
-      expect(result.snapshot?.payload.contexts[0]?.objectId).toBe('new');
+      expect(result.snapshot && 'contexts' in result.snapshot.payload && result.snapshot.payload.contexts[0]?.objectId).toBe('new');
       expect(f.puts()).toBe(4);
     } finally { f.close(); }
   });

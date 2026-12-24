@@ -54,8 +54,12 @@ void test('bridge serializes slow writes and acknowledges the actual last write'
   const writes: string[] = []; let release!: () => void;
   const writer = new DraftWriter(async raw => { writes.push(raw); if (raw === 'first') await new Promise<void>(r => { release = r; }); });
   const first = writer.save('first'); const second = writer.save('second'); const third = writer.save('third');
+  let settled = false;
+  const staging = writer.settled().then(() => { settled = true; });
+  await Promise.resolve(); assert.equal(settled, false);
   assert.deepEqual(writes, ['first']); release();
   assert.deepEqual(await Promise.all([first, second, third]), ['third', 'third', 'third']);
+  await staging; assert.equal(settled, true);
   assert.deepEqual(writes, ['first', 'third']);
 });
 void test('failed storage retains retry capability and does not run overlapping writes', async () => {

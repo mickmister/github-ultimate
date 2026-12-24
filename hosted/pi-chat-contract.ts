@@ -31,7 +31,8 @@ export interface ChatHandle {
 }
 export interface PiWebRuntime {
   protocolVersion: 2;
-  discussionBoard?: (storage: PublicS3Connection, scope: string, boardId: string, crop: (image: import('./discussion-images').ImageBytes, region: NonNullable<import('../src/discussion-protocol').DiscussionContext['region']>) => Promise<import('./discussion-images').ImageBytes>) => ReturnType<import('./discussion-board').DiscussionBoards['open']>;
+  boardStore?: (storage: PublicS3Connection, boardId: string) => import('./board-store').BoardStore;
+  discussionBoard?: (storage: PublicS3Connection, scope: string, boardId: string, crop: (image: import('./discussion-images').ImageBytes, region: NonNullable<import('../src/discussion-protocol').DiscussionContext['region']>) => Promise<import('./discussion-images').ImageBytes>, chatStorage?: PublicS3Connection) => ReturnType<import('./discussion-board').DiscussionBoards['open']>;
   workflowAction?: (tool: import('../src/workflow-canonical').CanonicalWorkflowTool, input: Record<string, unknown>) => Promise<unknown>;
   beads(workspace?: ChatWorkspace, connectionId?: string): import('./pi-beads').PiBeadsHandle | undefined;
   preferences(): Promise<import('../src/page-storage').HydratedPageStorage>;

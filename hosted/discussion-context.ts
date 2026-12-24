@@ -5,6 +5,7 @@ import { discussionAdmissionSchema, type DiscussionAdmission, type DiscussionCon
 export type DiscussionAccess = {
   scope: string;
   current(): boolean;
+  reauthorize?(admission: DiscussionAdmission): Promise<DiscussionAdmission>;
   read(context: DiscussionContext, variant: 'original' | 'crop', signal?: AbortSignal): Promise<{ base64: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' }>;
 };
 const marker = 'discussion-image-reference-v1:';

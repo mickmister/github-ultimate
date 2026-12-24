@@ -19,7 +19,7 @@
     "test:export": "node --experimental-strip-types --test tests/static-export.test.mts",
     "test:config": "node --experimental-strip-types --test tests/public-config.test.mts",
     "test:keyboard": "node --experimental-strip-types --test tests/keyboard.test.mts",
-    "test:chat": "node --experimental-strip-types --test tests/conversations.test.mts tests/workspaces.test.mts",
+    "test:chat": "node --experimental-strip-types --test tests/conversations.test.mts tests/workspaces.test.mts tests/discussion-state.test.mts",
     "test:browser": "node scripts/browser-smoke.mjs",
     "test:pilot": "node --experimental-strip-types --test tests/review-pilot.test.mts",
     "test:pilot:browser": "node scripts/review-pilot-smoke.mjs"
