@@ -16,9 +16,53 @@ Remote reload durably writes a complete pre-mutation recovery before preparation
 
 ## Conflict and lifecycle behavior
 
+The chosen initial scene is announced separately from renderer edits and legacy
+persistence, including when the first renderer output is unchanged. Initialization
+does not increment the local-edit counter. DOM load epochs and host authority,
+edit and restoration-operation ownership reject stale initial deliveries rather
+than replacing a newer incoming scene. Unchanged connection-catalog polling
+preserves the selected board profile's complete public value and its sync owner;
+any actual profile field/revision/grant change still replaces that owner. Object
+allocation alone is not an authority transition.
+
+Browser image/history/pose fixtures seed both the legacy scene and the complete
+current local recovery document coherently. They do not delete recovery or expect
+the legacy key to override a valid full-board envelope on reload. The first-Save
+regression disables incidental renderer publication and legacy persistence, and
+the renderer-admission journey explicitly completes a real connection refresh
+while acknowledgement is held, before checking the unchanged inert stage.
+
 Polling is foreground-only and never autosaves/reloads. Remote change/access loss blocks saves without replacing local data. Save captures a document/edit counter so an older receipt cannot clear newer edits. Suspend aborts operations and fences completions; resume requires deliberate inspection. Local full-board recovery is separate from the legacy pilot scene key. Selecting another board or explicitly reloading preserves a pre-reload recovery document. Both current local recovery and pre-reload conflict recovery have explicit restore actions.
 
 An uncertain write rejects even if suspension/disposal invalidates its acknowledgement, retains its exact originating attempt, and disables new writes. Process-local shared lookup keyed by board UUID and logical source storage exposes that attempt after screen remount under the same selected authority, including remount before the old acknowledgement settles. A shared pending-write fence blocks that replacement's load/save/reconcile until acknowledgement; late uncertainty notifies current owners and remains blocking until read-only reconciliation. A different board/storage cannot inherit it. This metadata is not a grant. **Process termination does not persist this attempt handle**: after a cold restart, inspect/reload the remote head explicitly; do not replay the prior write. Reconcile performs reads only, then requires explicit reload before another save. No timer, restoration, resume or reconciliation sends/replays a prompt, allocates a session, or retries an uncertain write. The crop boundary uses a shared tested FIFO PixelQueue: IDs/results remain independent under simultaneous occupancy; stale replies and closed authority cannot consume another request.
+
+## Dependency-closure verification
+
+The root and UI static-check jobs install independent graphs. Shared portable
+schemas keep one implementation in `src/`; UI TypeScript explicitly resolves
+`zod` from `ui/node_modules`, matching Metro's existing UI-first production
+resolution. The Node strip-types pilot/chat tests use
+`ui/scripts/register-shared-dependencies.mjs` because Node does not read
+TypeScript paths. That hook resolves only dependencies declared by the UI owner;
+it does not install packages or borrow the root graph.
+
+On Linux with bubblewrap, from the repository root:
+
+```sh
+node scripts/check-dependency-closures.mjs root
+node scripts/check-dependency-closures.mjs ui
+```
+
+These execute the actual root compiler/workflow-package check and the actual UI
+deny-warning check plus static-CI test sequence, with the opposite dependency
+directory hidden in a private child mount. Installed files and symlinks are not
+modified. A missing dependency fails the real tool rather than a config-string
+assertion. `ui-types` and `ui-export` modes additionally expose broader native
+runtime closure limitations: standalone UI `tsc` follows native host/workflow type
+imports, and Metro currently prepares native bundles using root-owned build tools
+and workflow definitions even on web exports. Those paths still require the
+existing root build graph; the UI static job does not install it. A passing static
+closure is not a claim that standalone native preparation is UI-only.
 
 ## Pinned-renderer and acceptance limits
 

@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { staticPreview } from '../ui/scripts/static-preview.mts';
 import { nativeFixture, remoteFixture } from './pi-web/native-fixture';
 import { resolve } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 const evidence = process.env.DISCUSSION_CAPTURE_DIR;
 const server = staticPreview(resolve('ui/dist'), '');
 let origin: string;
@@ -43,7 +43,7 @@ async function background(page: Page, name: string) {
   expect(rgba, `${name}: final composited screenshot pixel`).toEqual([22, 27, 38, 255]);
 }
 for (const path of ['picker', 'drop'] as const) {
-test(`document-boundary ownership rejects delayed ${path}, preserves files and composited background`, async ({ browser }) => {
+test(`document-boundary ownership rejects delayed ${path}, preserves files and composited background`, async ({ browser }, testInfo) => {
   const alreadyOpen = false;
   const a = await browser.newContext({ colorScheme: 'light', viewport: { width: 1400, height: 1000 } }), b = await browser.newContext({ colorScheme: 'light', viewport: { width: 1400, height: 1000 }, ...(evidence ? { recordVideo: { dir: evidence } } : {}) });
   const pages = [await a.newPage(), await b.newPage()];
@@ -64,13 +64,34 @@ test(`document-boundary ownership rejects delayed ${path}, preserves files and c
   try {
     for (const page of pages) {
       const fixture = await nativeFixture(page, origin + '/', remote, undefined, { endpoint: 'https://fixture.r2.cloudflarestorage.com/', region: 'auto' }, { transport: 'http-stream-v1', imageInput: true }, true); fixtures.push(fixture);
-      await page.addInitScript(() => { (window as any).__astraAckGate = new Promise(resolve => { (window as any).__astraRelease = resolve; }); });
+      await page.addInitScript(() => {
+        (window as any).__admissionEvents = [];
+        for (const type of ['pointerdown', 'pointerup', 'click']) document.addEventListener(type, event => {
+          const target = event.target as HTMLElement;
+          (window as any).__admissionEvents.push({ type, text: target.textContent?.slice(0, 100), x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY });
+        }, true);
+        (window as any).__astraAckGate = new Promise(resolve => { (window as any).__astraRelease = resolve; });
+      });
       await page.route('**/board-dom-*.js', async route => {
         const response = await route.fetch(); const raw = await response.text();
         const matches = [...raw.matchAll(/await ([\w$]+\([\w$]+\.id,[\w$]+\.current,[\w$]+\))/g)];
         expect(matches).toHaveLength(1);
         const call = matches[0][1];
         await route.fulfill({ response, body: raw.replace(`await ${call}`, `await (window.__astraPauseAck?window.__astraAckGate:Promise.resolve()).then(()=>${call})`) });
+      });
+      await page.addInitScript(() => {
+        const nativeRequest = (window as any).fixtureNativeRequest;
+        (window as any).__connectionRefreshes = 0;
+        (window as any).fixtureNativeRequest = async (id: string, raw: string) => {
+          const result = await nativeRequest(id, raw);
+          if (raw.includes('s3Connections')) (window as any).__connectionRefreshes++;
+          return result;
+        };
+        const original = window.setInterval;
+        window.setInterval = ((callback: TimerHandler, ms?: number, ...args: any[]) => {
+          if (ms === 15000 && typeof callback === 'function') (window as any).__refreshConnections = callback;
+          return original(callback, ms, ...args);
+        }) as typeof window.setInterval;
       });
       await page.goto(fixture.url);
       await page.evaluate(({ inference, storage, workspace }) => localStorage.setItem('alohak:connections:v2', JSON.stringify({ inference, storage, workspace })), { inference: fixture.inference, storage: fixture.storage, workspace: { repository: fixture.previews.navigation.repository, workspace: fixture.previews.workspace } });
@@ -213,6 +234,13 @@ test(`document-boundary ownership rejects delayed ${path}, preserves files and c
     await second.getByRole('button', { name: 'Open discussion', exact: true }).click();
     await second.getByRole('button', { name: 'Reload remote board (retain local recovery)' }).click();
     await expect(second.locator('.pilot-canvas')).toHaveAttribute('inert', '');
+    // Force the maintained 15s provider poll while acknowledgement is held.
+    // Unchanged connection snapshots must not dispose the active sync owner.
+    const refreshes = await second.evaluate(() => (window as any).__connectionRefreshes);
+    await second.evaluate(() => (window as any).__refreshConnections());
+    await expect.poll(() => second.evaluate(() => (window as any).__connectionRefreshes)).toBeGreaterThan(refreshes);
+    await second.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(second.locator('.pilot-canvas')).toHaveAttribute('inert', '');
     await second.getByRole('button', { name: /Board profile: Board overwrite/ }).click();
     await second.evaluate(() => { (window as any).__astraRelease(); });
     await expect(second.locator('.pilot-canvas')).not.toHaveAttribute('inert', '');
@@ -253,6 +281,9 @@ test(`document-boundary ownership rejects delayed ${path}, preserves files and c
     expect(undone.files[inserted.fileId], 'original bytes retained even if image is deleted by undo').toEqual(accepted.files[inserted.fileId]);
     await second.getByRole('button', { name: 'Redo', exact: true }).click();
     await expect.poll(async () => second.evaluate(() => JSON.parse(localStorage.getItem('alohak.excalidraw-pilot.v1')!).elements.filter((element: { isDeleted: boolean }) => !element.isDeleted).length)).toBe(visibleBeforeUI);
-  } finally { for (const fixture of fixtures) fixture.dispose(); await a.close(); await b.close(); }
+  } finally {
+    await writeFile(testInfo.outputPath('admission-physical-events-and-state.json'), JSON.stringify(await pages[1].evaluate(() => ({ events: (window as any).__admissionEvents, paused: (window as any).__astraPauseAck, inert: document.querySelector('.pilot-canvas')?.hasAttribute('inert'), body: document.body.innerText })), null, 2));
+    for (const fixture of fixtures) fixture.dispose(); await a.close(); await b.close();
+  }
 });
 }

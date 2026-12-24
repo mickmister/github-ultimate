@@ -4,6 +4,7 @@ import { nativeFixture, remoteFixture } from './pi-web/native-fixture';
 import { resolve } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { chatStorageId } from '../hosted/pi-chat-core';
 const evidence = process.env.DISCUSSION_CAPTURE_DIR;
 const server = staticPreview(resolve('ui/dist'), '');
 let origin: string;
@@ -72,11 +73,11 @@ for (const gatedPreview of [false, true]) test(`production board selection → e
     await expect(page.getByTestId('review-pilot')).toBeVisible();
     await page.getByRole('button', { name: 'Show controls', exact: true }).click();
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-    await page.waitForFunction(() => Boolean(localStorage.getItem('alohak.excalidraw-pilot.v1')));
+    await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
     // Controlled local source: deterministic 4×4 quadrants. Production scene
     // parser/editor receives PNG and a real image-aligned rectangle, not a mock
     // composer or pixel algorithm.
-    await page.evaluate(() => {
+    await page.evaluate(storageId => {
       const key = 'alohak.excalidraw-pilot.v1', draft = JSON.parse(localStorage.getItem(key)!);
       const canvas = document.createElement('canvas'); canvas.width = 4; canvas.height = 4;
       const ctx = canvas.getContext('2d')!;
@@ -86,8 +87,15 @@ for (const gatedPreview of [false, true]) test(`production board selection → e
       draft.elements = [image, { ...draft.elements.find((element: any) => element.type === 'embeddable'), id: 'controlled-region', type: 'rectangle', link: null, x: 100, y: 100, width: 200, height: 200 }];
       draft.files[image.fileId] = { ...draft.files[image.fileId], mimeType: 'image/png', dataURL: canvas.toDataURL('image/png') };
       draft.camera = { scrollX: 30, scrollY: 30, zoom: 1 };
-      localStorage.setItem(key, JSON.stringify(draft));
-    });
+      const raw = JSON.stringify(draft);
+      localStorage.setItem(key, raw);
+      // Full-board recovery is authoritative on reload. Seed a coherent complete
+      // document instead of asking the legacy scene to override that recovery.
+      const boardId = localStorage.getItem('alohak.board-identity.v1')!;
+      const recoveryKey = `alohak.board-document.v2:${boardId}`;
+      const recovery = { version: 2, scene: raw, chatStorage: storageId, sourceStorage: storageId, sources: [], draft: { text: '', contexts: [], destination: { kind: 'new', creationId: crypto.randomUUID() }, revision: 0 }, creations: [], links: [] };
+      localStorage.setItem(recoveryKey, JSON.stringify(recovery));
+    }, chatStorageId(fixture.storage));
     await page.reload(); await expect(page.getByTestId('review-pilot')).toBeVisible();
     await page.getByRole('button', { name: 'Show controls', exact: true }).click();
     await expect(page.locator('.excalidraw__canvas.interactive')).toBeVisible();

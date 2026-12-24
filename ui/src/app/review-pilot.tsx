@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -39,7 +39,7 @@ export default function ReviewPilotScreen() {
   const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [restoreScene, setRestoreScene] = useState<{ id: string; raw: string }>();
   const [error, setError] = useState('');
-  const [, redraw] = useState(0);
+  const [syncStatus, setSyncStatus] = useState<{ key: string; text: string }>();
   const board = useRef<DiscussionBoard | undefined>(undefined);
   const sync = useRef<BoardSync | undefined>(undefined);
   const scene = useRef('');
@@ -76,11 +76,23 @@ export default function ReviewPilotScreen() {
   const pixelQueue = useRef<PixelQueue | undefined>(undefined);
   const scope = controller.scope;
   const storage = controller.storage;
-  const sourceStorage = controller.connections.storage.find(value => value.id === boardProfile && value.allowRead && value.allowUpload && value.allowOverwrite);
+  const sourceStorageSnapshot = JSON.stringify(controller.connections.storage.find(value => value.id === boardProfile && value.allowRead && value.allowUpload && value.allowOverwrite));
+  // Catalog polling returns fresh objects for unchanged profiles. Authority owns
+  // the complete public profile value, not the transport object's allocation.
+  // Include every field (revision, grants and permissions too): real changes
+  // still replace/dispose the owner and invalidate any pending restoration.
+  const sourceStorage = useMemo(() => sourceStorageSnapshot ? JSON.parse(sourceStorageSnapshot) as typeof controller.connections.storage[number] : undefined, [sourceStorageSnapshot]);
   const imageStorage = sourceStorage || storage;
   const chatIdentity = storage && controller.runtime?.storageId(storage);
   const sourceIdentity = imageStorage && controller.runtime?.storageId(imageStorage);
-  useEffect(() => { authority.current++; sceneApplication.current?.reject(Error('Board lifecycle or authority changed')); previewOwner.clear(); sync.current?.suspend(); return () => { authority.current++; sceneApplication.current?.reject(Error('Board lifecycle or authority changed')); previewOwner.clear(); sync.current?.suspend(); }; }, [boardId, scope, sourceIdentity, foreground, previewOwner]);
+  const invalidateAuthority = useCallback(() => {
+    // These are mutable operation owners, not rendered nodes: invalidate the
+    // operation current at cancellation time, including one begun since setup.
+    authority.current++;
+    sceneApplication.current?.reject(Error('Board lifecycle or authority changed'));
+    previewOwner.clear(); sync.current?.suspend();
+  }, [previewOwner]);
+  useEffect(() => { invalidateAuthority(); return invalidateAuthority; }, [boardId, scope, sourceIdentity, foreground, invalidateAuthority]);
   const close = useCallback(() => { Keyboard.dismiss(); setPanel(false); setFocusReturn(value => value + 1); }, []);
   useEffect(() => {
     let active = true;
@@ -123,8 +135,12 @@ export default function ReviewPilotScreen() {
   }, [boardId, controller, scope, storage, imageStorage, sourceIdentity, foreground]);
   useEffect(() => {
     if (!boardId || !sourceStorage || !controller.runtime?.boardStore) return;
-    const owner = new BoardSync(controller.runtime.boardStore(sourceStorage, boardId), () => redraw(value => value + 1), JSON.stringify([boardId, controller.runtime.storageId(sourceStorage)]));
+    const key = JSON.stringify([boardId, controller.runtime.storageId(sourceStorage)]);
+    const publish = () => { if (sync.current === owner) setSyncStatus({ key, text: owner.status }); };
+    const owner = new BoardSync(controller.runtime.boardStore(sourceStorage, boardId), publish, key);
     sync.current = owner;
+    // Publish the initial external snapshot too; no mutation/poll is required.
+    queueMicrotask(publish);
     return () => { owner.dispose(); if (sync.current === owner) sync.current = undefined; };
   }, [boardId, sourceStorage, controller]);
   useEffect(() => { if (foreground) sync.current?.resume(); else sync.current?.suspend(); }, [foreground]);
@@ -212,11 +228,15 @@ export default function ReviewPilotScreen() {
   }, [chatIdentity, sourceIdentity, discussion]);
   // Local recovery is separate from the legacy scene key; never destroy old pilot data.
   const localWrite = useRef(Promise.resolve());
-  useEffect(() => {
+  const retainLocal = useCallback(async () => {
     if (!localReady.current || !boardId || !chatIdentity || !scene.current) return;
-    try { const value = capture(); restored.current = value; localWrite.current = localWrite.current.then(() => AsyncStorage.setItem(localKey(boardId), JSON.stringify(value))).catch(failure => setError(String(failure))); }
-    catch (failure) { setError(String(failure)); }
-  }, [discussionVersion, boardId, chatIdentity, capture]);
+    // Capture synchronously before queuing storage, preserving edit ordering.
+    // An async persistence operation reports validation and I/O failures alike.
+    const value = capture(); restored.current = value;
+    localWrite.current = localWrite.current.then(() => AsyncStorage.setItem(localKey(boardId), JSON.stringify(value))).catch(failure => setError(String(failure)));
+    await localWrite.current;
+  }, [boardId, chatIdentity, capture]);
+  useEffect(() => { void retainLocal().catch(failure => setError(String(failure))); }, [discussionVersion, retainLocal]);
   const onPixels = useCallback(async (id: string, base64: string, failure: string) => {
     pixelQueue.current?.complete(id, base64, failure);
   }, []);
@@ -252,9 +272,16 @@ export default function ReviewPilotScreen() {
     }
     setPanel(true);
   }, [chatIdentity, controller, discussion, previewOwner]);
+  const initialOwner = useRef<{ authority: number; edit: number; operation: number } | undefined>(undefined);
   const loadDraft = useCallback(async () => {
-    const raw = await AsyncStorage.getItem(PILOT_KEY); if (raw) scene.current = raw;
-    return raw;
+    initialOwner.current = { authority: authority.current, edit: editIdentity.current, operation: restoreOperation.current };
+    return AsyncStorage.getItem(PILOT_KEY);
+  }, []);
+  const onInitialScene = useCallback(async (raw: string) => {
+    const owner = initialOwner.current;
+    initialOwner.current = undefined;
+    if (!owner || owner.authority !== authority.current || owner.edit !== editIdentity.current || owner.operation !== restoreOperation.current || sceneApplication.current) return;
+    parseDraft(raw); scene.current = raw;
   }, []);
   const onScene = useCallback(async (raw: string) => { parseDraft(raw); scene.current = raw; editIdentity.current++; sync.current?.edited(); }, []);
   const saveDraft = useCallback(async (raw: string) => {
@@ -267,7 +294,7 @@ export default function ReviewPilotScreen() {
   return <View style={{ flex: 1, minHeight: 0, flexDirection: 'row', backgroundColor: '#161b26' }}>
     <View style={{ flex: 1, minWidth: 0 }} accessibilityElementsHidden={panel && !wide} importantForAccessibility={panel && !wide ? 'no-hide-descendants' : 'auto'}>
       {boardId && <Suspense fallback={<View accessibilityLabel="Loading review board" />}>
-        <ReviewBoard loadDraft={loadDraft} saveDraft={saveDraft} onScene={onScene} restoreScene={restoreScene} restorationBoard={boardId} restorationScope={JSON.stringify([boardId, scope, sourceIdentity, foreground])} onRestoreFailed={onRestoreFailed} onRestoreReady={onRestoreReady} onRestoreApplied={onRestoreApplied} onOpenDiscussion={onOpenDiscussion} onNavigate={async () => router.push('/')} focusReturn={focusReturn} onMembers={onMembers} onAddContext={onAddContext} pixelRequest={pixelRequest} onPixels={onPixels} dom={{ scrollEnabled: false, style: { flex: 1 } }} />
+        <ReviewBoard loadDraft={loadDraft} saveDraft={saveDraft} onScene={onScene} onInitialScene={onInitialScene} restoreScene={restoreScene} restorationBoard={boardId} restorationScope={JSON.stringify([boardId, scope, sourceIdentity, foreground])} onRestoreFailed={onRestoreFailed} onRestoreReady={onRestoreReady} onRestoreApplied={onRestoreApplied} onOpenDiscussion={onOpenDiscussion} onNavigate={async () => router.push('/')} focusReturn={focusReturn} onMembers={onMembers} onAddContext={onAddContext} pixelRequest={pixelRequest} onPixels={onPixels} dom={{ scrollEnabled: false, style: { flex: 1 } }} />
       </Suspense>}
     </View>
     {panel && <View accessibilityLabel="Discussion drawer" accessibilityViewIsModal={!wide} onAccessibilityEscape={close} style={{ ...(wide ? { width: 440 } : { position: 'absolute', right: 0, top: 0, bottom: 0, width: Math.min(width, 440) }), backgroundColor: '#161b26', borderLeftWidth: 1, borderColor: '#42516b', minHeight: 0 }}>
@@ -288,7 +315,7 @@ export default function ReviewPilotScreen() {
         <Pressable accessibilityRole="button" style={button} onPress={() => run(async () => { if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(identityInput)) throw Error('Enter an exact board UUID'); if (scene.current && chatIdentity) await AsyncStorage.setItem(`alohak.board-recovery:${boardId}`, JSON.stringify(capture())); authority.current++; sync.current?.suspend(); previewOwner.clear(); sceneApplication.current?.reject(Error('Board identity changed')); localReady.current = false; await AsyncStorage.setItem(BOARD_KEY, identityInput); setBoardId(identityInput); restored.current = undefined; })}><Text style={fg}>Select shared board identity (then reload explicitly)</Text></Pressable>
         <Text style={fg}>Board storage — separate explicit read/upload/overwrite authority</Text>
         {controller.connections.storage.filter(value => value.allowRead && value.allowUpload && value.allowOverwrite).map(value => <Pressable key={value.id} accessibilityRole="button" style={button} onPress={() => { authority.current++; sync.current?.suspend(); previewOwner.clear(); sceneApplication.current?.reject(Error('Board profile changed')); setBoardProfile(value.id); }}><Text style={fg}>Board profile: {value.name}{boardProfile === value.id ? ' ✓' : ''}</Text></Pressable>)}
-        <Text style={fg}>{sync.current?.status || 'Select an already-authorized board profile. No permissions are enabled automatically.'}</Text>
+        <Text style={fg}>{(syncStatus?.key === JSON.stringify([boardId, sourceIdentity]) && syncStatus.text) || 'Select an already-authorized board profile. No permissions are enabled automatically.'}</Text>
         <Pressable accessibilityRole="button" style={button} onPress={() => run(async () => { if (!sync.current) throw Error('Select board storage'); const owner = sync.current; await owner.load(async (document, guard) => { guard(); const generation = authority.current, edit = editIdentity.current; const recovery = JSON.stringify(capture()); await AsyncStorage.setItem(`alohak.board-recovery:${boardId}`, recovery); guard(); if (generation !== authority.current || edit !== editIdentity.current) throw Error('Local state changed while retaining recovery'); return prepareApply(document, true, guard); }); })}><Text style={fg}>Reload remote board (retain local recovery)</Text></Pressable>
         <Pressable accessibilityRole="button" style={button} onPress={() => run(async () => { if (!sync.current) throw Error('Select board storage'); await sync.current.save(capture()); })}><Text style={fg}>Save full board conditionally</Text></Pressable>
         <Pressable accessibilityRole="button" style={button} onPress={() => run(async () => { await sync.current?.reconcile(); })}><Text style={fg}>Reconcile uncertain write (read only)</Text></Pressable>

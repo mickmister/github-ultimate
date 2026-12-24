@@ -7,7 +7,7 @@ import { cropPNG } from './image-pixels';
 import { sourceRegion } from './image-region';
 import { imageSourceIdentity } from './source-identity';
 import type { BoardMember, BoardSelection, PixelRequest } from './discussion-boundary';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CaptureUpdateAction, Excalidraw, newElementWith, restoreElements } from '@excalidraw/excalidraw';
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
@@ -26,6 +26,7 @@ type Props = {
   restorationBoard: string;
   onRestoreFailed: (id: string, error: string) => Promise<void>;
   onScene: (raw: string) => Promise<void>;
+  onInitialScene: (raw: string) => Promise<void>;
   onRestoreReady: (id: string) => Promise<boolean>;
   onRestoreApplied: (id: string, raw: string, members: BoardMember[]) => Promise<boolean>;
   onOpenDiscussion: (selection?: BoardSelection) => Promise<void>;
@@ -40,7 +41,7 @@ type Props = {
 };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Draft storage is unavailable.';
 
-export default function ReviewBoard({ loadDraft, saveDraft, restoreScene, restorationScope, restorationBoard, onRestoreFailed, onScene, onRestoreReady, onRestoreApplied, onOpenDiscussion, onNavigate, focusReturn, pixelRequest, onPixels, onMembers, onAddContext }: Props) {
+export default function ReviewBoard({ loadDraft, saveDraft, restoreScene, restorationScope, restorationBoard, onRestoreFailed, onScene, onInitialScene, onRestoreReady, onRestoreApplied, onOpenDiscussion, onNavigate, focusReturn, pixelRequest, onPixels, onMembers, onAddContext }: Props) {
   const [controls, setControls] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (focusReturn) toggle.current?.focus(); }, [focusReturn]);
@@ -123,13 +124,16 @@ export default function ReviewBoard({ loadDraft, saveDraft, restoreScene, restor
     void loadDraft().then(raw => {
       if (!current || epoch !== loadEpoch.current) return;
       const value = raw ? parseDraft(raw) : seedDraft();
-      draft.current = value; latest.current = serializeDraft(value); saved.current = raw ? latest.current : '';
       const prepared = prepareRenderer(value);
+      draft.current = value; latest.current = serializeDraft(value); saved.current = raw ? latest.current : '';
+      // Initialization is not an edit. Announce even when the renderer's first
+      // output is byte-identical; host ownership rejects a late bridge delivery.
+      void onInitialScene(latest.current).catch(error => setNotice(messageOf(error)));
       rendererBaseline.current = prepared.baseline;
       setNotes(value.notes); setInitial(prepared.initial); setStatus(raw ? 'Restored on this device' : 'New pilot draft');
     }).catch(error => { if (current && epoch === loadEpoch.current) setLoadError(messageOf(error)); });
     return () => { current = false; };
-  }, [loadDraft, attempt, prepareRenderer]);
+  }, [loadDraft, attempt, prepareRenderer, onInitialScene]);
 
   useEffect(() => {
     alive.current = true;
@@ -145,17 +149,22 @@ export default function ReviewBoard({ loadDraft, saveDraft, restoreScene, restor
 
   const editorRestoration = useRef(new EditorRestoration());
   const canvas = useRef<HTMLElement>(null);
-  const liveBoard = useRef(restorationBoard); liveBoard.current = restorationBoard;
+  const liveBoard = useRef(restorationBoard);
+  // Publish committed board identity before passive transaction cleanup, not
+  // during a potentially abandoned render.
+  useLayoutEffect(() => { liveBoard.current = restorationBoard; }, [restorationBoard]);
   const restored = useRef('');
   useEffect(() => {
-    if (!api || !restoreScene || restored.current === restoreScene.id) return;
+    if (!rendererAvailable || !restoreScene || restored.current === restoreScene.id) return;
+    const restoration = editorRestoration.current;
+    ++loadEpoch.current; // A pending initial load cannot replace incoming authority.
     let active = true;
     let release: ((rollback: boolean) => void) | undefined;
     void (async () => {
     const value = parseDraft(restoreScene.raw);
     // Reject unsupported content repairs before permission/staging/local mutation.
     prepareRenderer(value);
-    const transaction = editorRestoration.current.begin(), board = restorationBoard;
+    const transaction = restoration.begin(), board = restorationBoard;
     if (!await onRestoreReady(restoreScene.id) || !active) throw Error('Restoration permission expired');
     // Drain already accepted bridge writes before taking the rollback snapshot.
     await writer.settled();
@@ -196,7 +205,7 @@ export default function ReviewBoard({ loadDraft, saveDraft, restoreScene, restor
       throw error;
     } finally { release(false); }
     })().catch(error => { setNotice(messageOf(error)); void onRestoreFailed(restoreScene.id, messageOf(error)); });
-    return () => { active = false; release?.(true); editorRestoration.current.invalidate(); };
+    return () => { active = false; release?.(true); restoration.invalidate(); };
   // Renderer API identity changes at the explicit boundary, not the transaction.
   }, [rendererAvailable, restoreScene, restorationScope, restorationBoard, onRestoreReady, onRestoreApplied, onRestoreFailed, writer, replaceDocument, prepareRenderer]);
 
