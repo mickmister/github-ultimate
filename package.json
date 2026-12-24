@@ -10,6 +10,10 @@
     "github-ultimate-form": "bin/github-ultimate-form"
   },
   "scripts": {
+    "lint:padding": "node --experimental-strip-types scripts/lint-padding.mts",
+    "lint:padding:all": "pnpm run lint:padding --all",
+    "lint:unstaged": "pnpm run lint:padding",
+    "lint:range": "pnpm run lint:padding --range",
     "lint:eas-preview": "oxlint scripts/eas-update-check.mts",
     "lint:ui": "ol check --policy-dir .github/openlint --preset ui-mobile-first --target . src hosted webapp/src",
     "lint:ui:changed": "ol check --policy-dir .github/openlint --preset ui-mobile-first --changed --target .",

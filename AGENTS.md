@@ -20,3 +20,21 @@ adapters. Existing references include `webapp/src/features/runs/` and
 `hosted/workflow-runs.ts`.
 
 Generated output directories such as `hosted-dist/` are build products.
+
+## Padding lint
+
+The root [`.oxlintrc.json`](.oxlintrc.json) is the source of truth for the padding
+policy and exclusions. Use the pinned root Oxlint installation (`pnpm install
+--frozen-lockfile`), including when changing a nested application. Existing
+project-specific correctness/type checks still apply.
+
+- `pnpm run lint:unstaged` checks tracked unstaged changes and untracked source files.
+- `pnpm run lint:unstaged --fix` fixes those files; review the diff before staging.
+- `pnpm run lint:range HEAD` selects files changed by one commit.
+- `pnpm run lint:range main...HEAD` selects files changed since the merge base.
+- `pnpm run lint:padding:all` checks the full maintained scope, as CI does.
+
+Range checks inspect selected files' **current worktree contents**, not historical
+or staged contents. Commands resolve their own worktree root and never stage files.
+The configuration excludes Pi Web for now and excludes vendored/generated output.
+Do not reformat retained `.workflow-evidence` captures or source snapshots.

@@ -1,21 +1,23 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "off" },
   "jsPlugins": ["@stylistic/eslint-plugin"],
-  "overrides": [
-    {
-      "files": ["scripts/eas-update-check.mts"],
-      "rules": {
-        "@stylistic/padding-line-between-statements": [
-          "error",
-          { "blankLine": "always", "prev": "import", "next": "*" },
-          { "blankLine": "any", "prev": "import", "next": "import" },
-          { "blankLine": "always", "prev": ["const", "let", "var"], "next": "*" },
-          { "blankLine": "any", "prev": ["const", "let", "var"], "next": ["const", "let", "var"] },
-          { "blankLine": "always", "prev": "*", "next": ["block-like", "if"] },
-          { "blankLine": "always", "prev": ["block-like", "if"], "next": "*" },
-          { "blankLine": "always", "prev": "*", "next": ["return", "throw"] }
-        ]
-      }
-    }
-  ]
+  "ignorePatterns": [
+    "pi-web/**", "**/vendor/**", "**/node_modules/**", "**/dist/**",
+    "dist-safari/**", "hosted-dist/**", "playground-dist/**",
+    "**/dist-native/**", "**/.expo/**", "**/storybook-static/**",
+    "test-results/**", "playwright-report/**", "**/coverage/**"
+  ],
+  "rules": {
+    "@stylistic/padding-line-between-statements": [
+      "error",
+      { "blankLine": "always", "prev": "import", "next": "*" },
+      { "blankLine": "any", "prev": "import", "next": "import" },
+      { "blankLine": "always", "prev": ["const", "let", "var"], "next": "*" },
+      { "blankLine": "any", "prev": ["const", "let", "var"], "next": ["const", "let", "var"] },
+      { "blankLine": "always", "prev": "*", "next": ["block-like", "if"] },
+      { "blankLine": "always", "prev": ["block-like", "if"], "next": "*" },
+      { "blankLine": "always", "prev": "*", "next": ["return", "throw"] }
+    ]
+  }
 }
