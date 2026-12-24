@@ -52,6 +52,7 @@ const ALL_MODELS = [...MODELS, ...MORE_MODELS];
 
 function ThemeProvider(props: { children: React.ReactNode }) {
   const colorScheme = useColorScheme();
+
   return (
     <RNTheme value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
       <SafeAreaListener onChange={({ insets }) => Uniwind.updateInsets(insets)}>

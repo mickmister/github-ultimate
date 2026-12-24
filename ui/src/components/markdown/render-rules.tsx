@@ -25,6 +25,7 @@ const renderRules: RenderRules = {
   ),
   paragraph: ({ node, styles, children, parentStack }) => {
     const inListItem = parentStack.some((p) => p.type === 'listItem');
+
     return (
       <Text
         key={node.key}
@@ -83,16 +84,19 @@ const renderRules: RenderRules = {
       source: { uri: node.url },
       style: styles.image as ImageStyle,
     };
+
     if (node.alt) {
       imageProps.accessibilityLabel = node.alt;
       imageProps.alt = node.alt;
       imageProps.accessible = true;
     }
+
     return <Image key={node.key} {...imageProps} />;
   },
   link: ({ node, styles, children, extras }) => {
     const onPress = () =>
       extras?.onPress(node.url) || (() => Linking.openURL(node.url));
+
     return (
       <Text key={node.key} onPress={onPress} style={getTextStyle(styles, 'link')}>
         {children}
@@ -155,6 +159,7 @@ const renderRules: RenderRules = {
   ),
   unknown: ({ node }) => {
     console.warn('Unknown node type encountered', node.type);
+
     return null;
   },
 };

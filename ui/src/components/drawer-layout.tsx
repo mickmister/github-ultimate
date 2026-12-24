@@ -42,6 +42,7 @@ const PROGRESS_EPSILON = 0.05;
 
 function getDrawerWidth(layoutWidth: number, drawerWidth?: number): number {
   if (drawerWidth != null) return drawerWidth;
+
   return layoutWidth - APPROX_APP_BAR_HEIGHT <= DEFAULT_DRAWER_WIDTH
     ? layoutWidth - APPROX_APP_BAR_HEIGHT
     : DEFAULT_DRAWER_WIDTH;
@@ -49,6 +50,7 @@ function getDrawerWidth(layoutWidth: number, drawerWidth?: number): number {
 
 const minmax = (value: number, start: number, end: number) => {
   "worklet";
+
   return Math.min(Math.max(value, start), end);
 };
 
@@ -77,6 +79,7 @@ export function DrawerLayout({
   // Use refs for callbacks to keep toggleDrawer stable
   const onOpenRef = React.useRef(onOpen);
   const onCloseRef = React.useRef(onClose);
+
   React.useEffect(() => {
     onOpenRef.current = onOpen;
     onCloseRef.current = onClose;
@@ -136,6 +139,7 @@ export function DrawerLayout({
   React.useEffect(() => {
     openValue.value = open;
     toggleDrawer(open);
+
     if (open) {
       Keyboard.dismiss();
     }
@@ -151,6 +155,7 @@ export function DrawerLayout({
       endInteraction();
       // Haptics are optional on unsupported devices and must not break gestures.
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
       if (nextOpen) {
         Keyboard.dismiss();
       }
@@ -317,6 +322,7 @@ function Overlay({
 
   const animatedProps = useAnimatedProps(() => {
     const active = progress.value > PROGRESS_EPSILON;
+
     return {
       pointerEvents: active ? "auto" : "none",
       "aria-hidden": !active,
@@ -349,6 +355,7 @@ function DrawerDim({
     // Counter-scale to fill the full area when parent is scaled down
     const parentScale = interpolate(progress.value, [0, 1], [0.95, 1]);
     const counterScale = 1 / parentScale;
+
     return {
       opacity: interpolate(progress.value, [0, 1], [0.5, 0]),
       transform: [{ scale: counterScale }],

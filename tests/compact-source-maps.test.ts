@@ -11,6 +11,7 @@ describe('production source map compaction', () => {
       mappings: encode([[[0, 0, 0, 0, 0], [5, 1, 2, 3, 1], [10, 0, 4, 5, 0], [15, 2, 0, 0], [20, 1, 6, 7, 1]], [[0, 0, 0, 0]]]),
     };
     const compacted = compactSourceMap(map);
+
     expect(compacted.sources).toEqual(['src/app.ts']);
     expect(compacted.sourcesContent).toEqual(['application source']);
     expect(compacted.names).toEqual(['application']);
@@ -20,6 +21,7 @@ describe('production source map compaction', () => {
 
   it('keeps a valid empty vendor-only map without adding embedded sources', () => {
     const map = compactSourceMap({ version: 3, sources: ['node_modules/vendor.js'], names: ['vendor'], mappings: encode([[[0, 0, 0, 0, 0]]]) });
+
     expect(map).toEqual({ version: 3, sources: [], names: [], mappings: '' });
   });
 });

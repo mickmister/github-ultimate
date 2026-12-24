@@ -10,5 +10,6 @@ export async function openBrowserPilot(remote: string, token: string, database: 
   const fs = new LightningFS(database);
   const measurements: Measurement[] = [];
   const client = await ArtifactsGitPilot.open({ fs, dir: '/repo', url: remote, http: pilotHTTP(remote, token, measurements, localTest) });
+
   return { client, measurements };
 }

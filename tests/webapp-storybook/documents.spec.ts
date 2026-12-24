@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 test('Markdown renders Mermaid flowcharts and keeps source mode and ordinary code intact', async ({ page }) => {
   await page.goto('/iframe.html?id=web-app-document-browser--mermaid-diagrams&viewMode=story');
   const preview = page.getByRole('region', { name: 'Markdown preview', exact: true });
+
   await expect(preview.getByRole('img', { name: 'Mermaid diagram' })).toHaveCount(2, { timeout: 20000 });
   await expect(preview.locator('svg').first()).toBeVisible();
   await expect(preview.locator('svg').first()).toContainText('Read snapshot');
@@ -18,9 +19,11 @@ test('Markdown renders Mermaid flowcharts and keeps source mode and ordinary cod
 
 test('invalid Mermaid preserves readable source and does not block later diagrams', async ({ page }) => {
   const errors: string[] = [];
+
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/iframe.html?id=web-app-document-browser--invalid-mermaid&viewMode=story');
   const preview = page.getByRole('region', { name: 'Markdown preview', exact: true });
+
   await expect(preview).toContainText('Unable to render Mermaid diagram', { timeout: 20000 });
   await expect(preview.locator('code.language-mermaid').first()).toContainText('A[Unclosed node');
   await expect(preview).toContainText('The rest of the document still renders.');
@@ -30,15 +33,20 @@ test('invalid Mermaid preserves readable source and does not block later diagram
 
 test('interactive mock host runs the real document controller without extension or API requests', async ({ page }) => {
   const messages: string[] = [], errors: string[] = [];
+
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     const send = window.postMessage.bind(window);
+
     window.postMessage = ((message: unknown, ...rest: unknown[]) => {
       if ((message as { channel?: string })?.channel === 'github-ultimate-page-v1') throw new Error('Story attempted to use the extension bridge.');
+
       return (send as (...args: unknown[]) => void)(message, ...rest);
     }) as typeof window.postMessage;
   });
-  await page.route('https://api.github.com/**', route => { messages.push(route.request().url()); return route.abort(); });
+  await page.route('https://api.github.com/**', route => { messages.push(route.request().url());
+
+    return route.abort(); });
   await page.goto('/iframe.html?id=web-app-document-browser--interactive&viewMode=story');
   await page.getByLabel('Storage repository').fill('');
   await expect(page.getByRole('button', { name: 'Discover workspaces', exact: true })).toBeDisabled();
@@ -51,9 +59,11 @@ test('interactive mock host runs the real document controller without extension 
   await page.getByRole('treeitem', { name: 'planning', exact: true }).click();
   await page.getByRole('treeitem', { name: 'planning/product-brief.md', exact: true }).click();
   const preview = page.getByRole('region', { name: 'Markdown preview', exact: true });
+
   await expect(preview).toContainText('deterministic Storybook fixture data');
   await expect(page.locator('.document-fullscreen')).toBeVisible();
   const bounds = await page.getByRole('main').boundingBox();
+
   expect(bounds?.x).toBe(0);
   expect(bounds?.y).toBe(0);
   expect(bounds?.width).toBe(page.viewportSize()!.width);
@@ -77,9 +87,13 @@ test('interactive mock host runs the real document controller without extension 
 
 test('rich Markdown strips active HTML and remote embeds', async ({ page }) => {
   const requests: string[] = [];
-  await page.route('https://example.invalid/**', route => { requests.push(route.request().url()); return route.abort(); });
+
+  await page.route('https://example.invalid/**', route => { requests.push(route.request().url());
+
+    return route.abort(); });
   await page.goto('/iframe.html?id=web-app-document-browser--untrusted-markdown&viewMode=story');
   const preview = page.getByRole('region', { name: 'Markdown preview', exact: true });
+
   await expect(preview).toContainText('Safe document text');
   await expect(preview.locator('script, img, iframe')).toHaveCount(0);
   await expect(preview.getByText('Unsafe link')).not.toHaveAttribute('href');
@@ -94,6 +108,7 @@ test('real controller supports keyboard tree browsing, ancestor-preserving searc
   await page.getByLabel('Stored workspace').selectOption('product-research');
   await page.getByRole('button', { name: 'Browse documents', exact: true }).click();
   const research = page.getByRole('treeitem', { name: 'research', exact: true });
+
   await page.getByRole('button', { name: 'research', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(research).toHaveAttribute('aria-expanded', 'true');
@@ -101,6 +116,7 @@ test('real controller supports keyboard tree browsing, ancestor-preserving searc
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   const nested = page.getByRole('treeitem', { name: 'research/interviews/notes.md', exact: true });
+
   await expect(nested).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Select a document', exact: true })).toBeVisible();
   await page.keyboard.press('Enter');
@@ -134,6 +150,7 @@ test('nested tree uses full-path names and supports CSS customization and narrow
   await expect(page.getByRole('treeitem', { name: 'research/interviews/notes.md', exact: true })).toBeVisible();
   await page.addStyleTag({ content: '.document-tree { --document-tree-indent: 24px; --document-tree-row-height: 56px; --document-tree-accent: rgb(120, 40, 90); }' });
   const row = page.getByRole('treeitem', { name: 'planning/notes.md', exact: true });
+
   expect(await row.evaluate(element => getComputedStyle(element).minHeight)).toBe('56px');
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -141,6 +158,7 @@ test('nested tree uses full-path names and supports CSS customization and narrow
 
 test('Monaco JSON source is read-only, uses a local worker and supports find', async ({ page }) => {
   const errors: string[] = [], workers: string[] = [];
+
   page.on('pageerror', error => errors.push(error.message));
   page.on('worker', worker => workers.push(worker.url()));
   await page.goto('/iframe.html?id=web-app-document-browser--json-source&viewMode=story');
@@ -148,6 +166,7 @@ test('Monaco JSON source is read-only, uses a local worker and supports find', a
   const editor = page.getByRole('textbox', { name: 'Read-only document source' });
   const lines = page.locator('.monaco-editor .view-lines');
   const original = await lines.innerText();
+
   await editor.focus();
   await page.keyboard.insertText('MUTATED');
   await expect.poll(() => lines.innerText()).toBe(original);
@@ -162,14 +181,20 @@ test('presentation fixtures cover ready, loading, error, empty and long-content 
   for (const story of ['reading-document', 'loading', 'read-error', 'empty-workspace', 'no-connections', 'long-content']) {
     await page.goto(`/iframe.html?id=web-app-document-browser--${story}&viewMode=story`);
     await expect(page.getByRole('main')).toBeVisible();
+
     if (story === 'reading-document') {
       await expect(page.getByRole('region', { name: 'Markdown preview', exact: true })).toContainText('Product brief');
       await expect(page.getByRole('button', { name: 'Back to documents' })).toBeVisible();
     }
+
     if (story === 'loading') await expect(page.getByRole('status').first()).toContainText('Reading and verifying');
+
     if (story === 'read-error') await expect(page.getByRole('alert')).toContainText('approved access route');
+
     if (story === 'empty-workspace') await expect(page.getByText('No documents match this search.')).toBeVisible();
+
     if (story === 'no-connections') await expect(page.getByRole('button', { name: 'Discover workspaces', exact: true })).toBeDisabled();
+
     await page.setViewportSize({ width: 375, height: 812 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }

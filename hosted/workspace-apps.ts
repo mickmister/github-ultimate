@@ -7,10 +7,13 @@ export type WorkspaceApp = { id: string; kind: string; title: string; descriptio
 
 export function defineWorkspaceApps(definitions: WorkspaceApp[]): ReadonlyMap<string, WorkspaceApp> {
   const apps = new Map<string, WorkspaceApp>();
+
   for (const app of definitions) {
     if (!/^[a-z][a-z0-9.-]{0,79}$/.test(app.id) || apps.has(app.id)) throw new Error('Workspace apps require unique stable IDs.');
+
     apps.set(app.id, app);
   }
+
   return apps;
 }
 

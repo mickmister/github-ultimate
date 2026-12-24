@@ -3,12 +3,16 @@ import { test, expect } from '@playwright/test';
 for (const zen of [false, true]) {
   test(`Finalize reveals and emphasizes submission choices without submitting (${zen ? 'zen' : 'inline'})`, async ({ page }) => {
     await page.goto('/iframe.html?id=corner-cases--thirty-questions-review&viewMode=story');
+
     if (zen) await page.getByRole('button', { name: 'View in Zen Mode', exact: true }).click();
+
     const form = zen ? page.getByRole('dialog') : page.locator('[data-story-renderer]');
     const finalize = form.getByRole('button', { name: 'Finalize', exact: true });
+
     await expect(finalize).toHaveCount(2);
     await expect(form.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
     const choices = form.getByRole('group', { name: 'Choose how to continue', exact: true });
+
     await expect(choices).not.toBeInViewport();
     await finalize.first().focus();
     await finalize.first().press('Enter');
@@ -31,6 +35,7 @@ test('phone Finalize respects reduced motion and always offers both submission c
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/iframe.html?id=forms--discussion-only&viewMode=story');
   const choices = page.getByRole('group', { name: 'Choose how to continue', exact: true });
+
   await page.getByRole('button', { name: 'Finalize', exact: true }).last().click();
   await expect(choices).toBeInViewport({ ratio: 1 });
   await expect(choices).toBeFocused();

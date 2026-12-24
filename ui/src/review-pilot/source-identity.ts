@@ -6,5 +6,6 @@ import { bytesToHex } from '@noble/hashes/utils.js';
  */
 export function imageSourceIdentity(file: { dataURL: string; mimeType: string } | undefined): string {
   if (!file) return 'image-source-missing';
+
   return `image-source-sha256:${bytesToHex(sha256(new TextEncoder().encode(`${file.mimeType}\n${file.dataURL}`)))}`;
 }

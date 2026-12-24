@@ -9,6 +9,7 @@ export function DocumentTreeView({ model, actions, tree, collection }: DocumentB
   collection: ReturnType<typeof createTreeCollection<DocumentTreeNode>>;
 }) {
   const expanded = model.query.trim() ? tree.folders : model.expandedFolders;
+
   return <>
     <TreeView.Root className="document-tree" collection={collection} aria-label="Documents"
       data-density={model.treeAppearance.density} data-accent={model.treeAppearance.accent}
@@ -16,6 +17,7 @@ export function DocumentTreeView({ model, actions, tree, collection }: DocumentB
       onExpandedChange={details => actions.setExpandedFolders(details.expandedValue.map(id => id.slice('folder:'.length)))}
       onSelectionChange={details => {
         const document = details.selectedValue[0] ? collection.findNode(details.selectedValue[0])?.document : undefined;
+
         if (document) actions.selectDocument(document.id);
       }}>
       <TreeView.Tree aria-label="Documents">

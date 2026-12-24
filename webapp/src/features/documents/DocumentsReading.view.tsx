@@ -12,6 +12,7 @@ export function DocumentsReading({ model, actions }: DocumentBrowserProps) {
   const selected = model.snapshot?.documents.find(d => d.id === model.documentId);
   const markdown = selected && model.documentMode === 'markdown' && isMarkdown(selected.path);
   const target = selected && documentFeedbackTarget(model, selected, markdown ? 'documents.markdown-renderer' : 'documents.source-editor', markdown ? 'rendered-markdown' : 'source');
+
   return <article className="document-preview"><header><h2>{selected?.path ?? copy.select}</h2>
     {selected && <details><summary>{copy.details}</summary><p>{copy.readonly}</p><code>{model.snapshot?.commit}</code></details>}
   </header>{selected && model.content !== null && target ? <>

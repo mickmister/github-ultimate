@@ -3,6 +3,7 @@ import { nativeWebViewEvent } from '../src/mobile-webview';
 
 it('decodes native document identity independently of mutable browser-navigation state', () => {
   const identity = { documentId: 'native-generation', documentURL: 'https://pages.example/original/app/' };
+
   expect(nativeWebViewEvent(JSON.stringify({ type: 'document', ...identity, state: 'ready' }))).toEqual({ type: 'document', ...identity, state: 'ready' });
   expect(nativeWebViewEvent(JSON.stringify({ type: 'message', ...identity, isMainFrame: true, replyId: 'reply-2', data: '{"id":"request-2"}' }))).toMatchObject({ ...identity, replyId: 'reply-2' });
   // RNWV's general navigation events must never activate the broker.

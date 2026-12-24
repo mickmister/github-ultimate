@@ -186,9 +186,11 @@ function removeTextStyleProps<T extends ViewStyle | TextStyle>(
     "writingDirection",
   ];
   const result = { ...style };
+
   textOnlyKeys.forEach((key) => {
     delete (result as any)[key];
   });
+
   return result as ViewStyle;
 }
 
@@ -223,9 +225,11 @@ export function getMergedStyles(
 // Generate unique keys for nodes based on position
 function getKey(node: Node): string {
   const { start, end } = node.position ?? {};
+
   if (start && end) {
     return `${node.type}-${start.line}:${start.column}-${end.line}:${end.column}`;
   }
+
   return `${node.type}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
@@ -233,6 +237,7 @@ function addKeysRecursively(node: Node): void {
   if (node.position) {
     node.key = getKey(node);
   }
+
   if ("children" in node && Array.isArray((node as Parent).children)) {
     for (const child of (node as Parent).children) {
       addKeysRecursively(child);
@@ -262,10 +267,12 @@ const transform = (
 ): void => {
   if (node.type === "linkReference" || node.type === "imageReference") {
     const def = definitions.get(normalizeIdentifier(node.identifier));
+
     if (!def) return;
 
     if (node.type === "linkReference") {
       const linkNode: any = node;
+
       linkNode.type = "link";
       linkNode.url = def.url;
       linkNode.title = def.title ?? null;
@@ -273,6 +280,7 @@ const transform = (
 
     if (node.type === "imageReference") {
       const imageNode: any = node;
+
       imageNode.type = "image";
       imageNode.url = def.url;
       imageNode.title = def.title ?? null;

@@ -1,5 +1,7 @@
 import { z } from 'zod';
+
 const identity = z.string().min(1).max(2048);
+
 export const discussionContextSchema = z.object({
   boardId: identity, objectId: identity, objectRevision: identity,
   source: z.object({ imageId: identity, revision: identity }).strict().optional(),

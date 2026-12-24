@@ -48,10 +48,12 @@ const ConversationCtx = createContext<ConversationContextValue | null>(null);
 
 export function useConversationContext() {
   const ctx = use(ConversationCtx);
+
   if (!ctx)
     throw new Error(
       "useConversationContext must be used within <Conversation>",
     );
+
   return ctx;
 }
 
@@ -83,10 +85,12 @@ export function Conversation({
   // Tracks whether the current keyboard transition originated from an
   // interactive dismiss gesture (vs a programmatic tap-to-open).
   const wasInteractive = useSharedValue(false);
+
   useKeyboardHandler(
     {
       onStart: (e) => {
         "worklet";
+
         // Track if keyboard is opening from a tap (not from interactive dismiss)
         if (e.height > 0 && !wasInteractive.value) {
           wasInteractive.value = false;
@@ -108,9 +112,11 @@ export function Conversation({
       onEnd: (e) => {
         "worklet";
         const shouldScroll = e.height > 0 && !wasInteractive.value;
+
         keyboardHeight.value = e.height;
         keyboardHeightForInset.value = withTiming(e.height, { duration: 250 });
         wasInteractive.value = false;
+
         if (shouldScroll) {
           runOnJS(scrollToBottomRef.current)();
         }
@@ -136,20 +142,25 @@ export function Conversation({
 
   const bottomInset = useDerivedValue(() => {
     const keyboard = Math.abs(keyboardHeight.value);
+
     return composerHeight.value + Math.max(insets.bottom, keyboard);
   });
 
   const isAtBottom = useDerivedValue(() => {
     const maxScrollY =
       totalContentHeight.value - scrollViewHeight.value + bottomInset.value;
+
     if (maxScrollY <= 0) return true;
+
     return maxScrollY - scrollY.value <= SCROLL_THRESHOLD;
   });
 
   const shouldShowScrollButton = useDerivedValue(() => {
     const maxScrollY =
       totalContentHeight.value - scrollViewHeight.value + bottomInset.value;
+
     if (maxScrollY <= 50) return false;
+
     return !isAtBottom.value;
   });
 
@@ -193,6 +204,7 @@ export function Conversation({
       viewOffset: -bottomInset.value,
     });
   }, [bottomInset]);
+
   useLayoutEffect(() => {
     scrollToBottomRef.current = scrollToBottom;
   }, [scrollToBottom]);
@@ -202,6 +214,7 @@ export function Conversation({
 
   const footerSpacerStyle = useAnimatedStyle(() => {
     const scrollHeight = scrollViewHeight.value;
+
     if (scrollHeight <= 0) return { height: 0 };
 
     const keyboard = Math.abs(keyboardHeight.value);
@@ -210,6 +223,7 @@ export function Conversation({
     const footerHeight = Math.max(0, blankSpace - topPadding);
 
     currentFooterHeight.value = footerHeight;
+
     return { height: footerHeight };
   });
 
@@ -237,6 +251,7 @@ export function Conversation({
   const listAnimatedProps = useAnimatedProps(() => {
     const keyboard = Math.abs(keyboardHeightForInset.value);
     const bottom = composerHeight.value + Math.max(insets.bottom, keyboard);
+
     return {
       contentInset: { top: topPadding, left: 0, right: 0, bottom },
       scrollIndicatorInsets: { top: 0, left: 0, right: 0, bottom },
@@ -245,6 +260,7 @@ export function Conversation({
 
   const onPromptInputLayout = useCallback((e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
+
     composerHeight.value = h;
     setComposerOffsetHeight(h);
   }, [composerHeight]);

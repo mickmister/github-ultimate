@@ -5,6 +5,7 @@ import { decodeTelemetryArchive } from '../../src/otel-tables';
 import { archive, members } from '../fixtures/workflow-runs';
 
 let server: ViteDevServer, origin: string;
+
 test.beforeAll(async () => {
   server = await createServer({ root: resolve('webapp'), configFile: resolve('webapp/vite.config.ts'), server: { host: '127.0.0.1', port: 0 } });
   await server.listen(); origin = server.resolvedUrls!.local[0];
@@ -19,14 +20,18 @@ test('production DuckDB engine imports independent OTLP rows, locks I/O and exec
     const modulePath = '/src/features/runs/query-engine.ts';
     const { TelemetryQueryEngine } = await import(modulePath);
     const engine = new TelemetryQueryEngine();
+
     try {
       await engine.load(data);
       const result = await engine.query('SELECT count(*) AS n, sum(duration_ms) AS total_ms FROM spans');
       let denied = '';
+
       try { await engine.query("SELECT * FROM read_csv('https://outside.example.test/private.csv')"); } catch (cause) { denied = String(cause); }
+
       return { result, denied };
     } finally { engine.dispose(); }
   }, data);
+
   expect(result.result.rows).toEqual([['2', '400']]);
   expect(result.denied).toMatch(/disabled|Permission|external|not allowed/i);
 });

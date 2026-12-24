@@ -13,20 +13,27 @@ const message = z.discriminatedUnion('role', [
   z.object({ role: z.literal('assistant'), content: z.array(z.union([text, thinking, toolCall])), api: z.enum(['openai-completions', 'openai-codex-responses']), provider: z.literal('extension'), model: z.string().max(200), responseId: z.string().max(1000).optional(), responseModel: z.string().max(200).optional(), endTurn: z.boolean().optional(), usage, stopReason: z.enum(['stop', 'length', 'toolUse', 'error', 'aborted']), errorMessage: z.string().optional(), timestamp: count }),
   z.object({ role: z.literal('toolResult'), toolCallId: z.string().min(1), toolName: z.string(), content: z.array(text), isError: z.boolean(), timestamp: count }),
 ]) satisfies z.ZodType<ChatMessage>;
+
 export const messagesSchema = z.array(message).max(2000);
+
 export function validateTranscript(messages: z.infer<typeof messagesSchema>) {
   const pending = new Map<string, string>(), seen = new Set<string>();
+
   for (const item of messages) {
     if (item.role === 'toolResult') {
       if (pending.get(item.toolCallId) !== item.toolName) throw new Error('Checkpoint has an unmatched tool result.');
+
       pending.delete(item.toolCallId);
     } else {
       if (pending.size) throw new Error('Checkpoint has unresolved tool calls; automatic replay is disabled.');
+
       if (item.role === 'assistant') for (const call of item.content) if (call.type === 'toolCall') {
         if (seen.has(call.id)) throw new Error('Checkpoint has duplicate tool call IDs.');
+
         seen.add(call.id); pending.set(call.id, call.name);
       }
     }
   }
+
   if (pending.size) throw new Error('Checkpoint has unresolved tool calls; automatic replay is disabled.');
 }

@@ -23,11 +23,13 @@ export type CanonicalWorkflowConnection = {
   policy?: import('./workflow-service').WorkflowServiceConfig;
   invoke(request: CanonicalWorkflowRequest, principal: VerifiedWorkflowUser, signal: AbortSignal, token?: string): Promise<unknown>;
 };
+
 export async function invokeCanonicalWorkflow(request: CanonicalWorkflowRequest, principal: VerifiedWorkflowUser,
   service: CanonicalWorkflowConnection, signal: AbortSignal, token?: string) {
   if (principal.actor !== `github:${request.userId}` || principal.installationId !== request.installationId
     || principal.workspace !== request.workspace || principal.repository !== service.repository
     || !['write', 'maintain', 'admin'].includes(principal.role) || principal.actions !== 'write') throw Error('Workflow principal mismatch');
+
   const context: Invocation = { actor: principal.actor, callId: crypto.randomUUID(), signal,
     async authorize(tool, input) {
       if (!canonicalWorkflowTools.includes(tool as CanonicalWorkflowTool) || input.workspace !== undefined && input.workspace !== principal.workspace)
@@ -35,6 +37,8 @@ export async function invokeCanonicalWorkflow(request: CanonicalWorkflowRequest,
     },
     services: Object.fromEntries(canonicalWorkflowTools.map(name => [name, (input: Record<string, unknown>) => service.invoke({ ...request, tool: name, input }, principal, signal, token)])),
   };
+
   return invoke(context, request.tool, request.input);
 }
+
 export const canonicalWorkflowDefinitions = definitions.filter(definition => canonicalWorkflowTools.includes(definition.name as CanonicalWorkflowTool));

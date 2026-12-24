@@ -1,6 +1,7 @@
 import type { InstanceDescriptor } from '../../src/instance-config';
 
 export const instancePin = (n = 'a') => `sha256:${n.repeat(64)}`;
+
 export function instanceDescriptor(): InstanceDescriptor {
   return {
     schema: 'alohak-instance/v1', instanceId: 'private-team', configurationRevision: instancePin(),

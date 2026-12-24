@@ -6,6 +6,7 @@ import { LoadingIndicator } from '../../views/LoadingIndicator.view';
 export function evidenceHref(repository: string, pin: ReviewPin) {
   return `https://github.com/${repository}/blob/${pin.snapshot}/documents/${pin.resource.split('/').map(encodeURIComponent).join('/')}`;
 }
+
 export function ReviewProcessView({ scope, process, loading, evidence, error, checked }: { scope: WorkspaceScope; process: NonNullable<ReviewRequest['process']>; loading: boolean; evidence: ProcessEvidence[]; error?: string; checked?: string }) {
   return <section className="review-summary" data-ui="review-process" aria-label="QRSPI process evidence"><h2>QRSPI · {process.id}</h2>
     <p>Workspace: {process.workspace_ref} · Thread: {process.thread_id}</p>

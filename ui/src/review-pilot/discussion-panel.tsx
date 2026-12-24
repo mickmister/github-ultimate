@@ -12,6 +12,7 @@ export function DiscussionPanel({ sessionId, contexts, preview, hideContext }: {
   const entry = sessionId ? controller.entries.get(sessionId) : undefined;
   const value = { messages: entry?.messages || [], input: entry?.draft || '', setInput: (text: string) => { if (sessionId) controller.setSessionDraft(sessionId, text); }, isGenerating: !entry || !controller.canSend(entry), onSend: () => sessionId ? controller.sendSession(sessionId) : false, streamingStore };
   const renderMessage = ({ item }: { item: ChatMessage }) => <Message from={item.role}><MessageResponse>{item.content}</MessageResponse></Message>;
+
   return <View style={{ flex: 1, minHeight: 180, backgroundColor: '#161b26' }}>
     {!hideContext && <DiscussionContext contexts={contexts} preview={preview} sessionId={sessionId} />}
     <ChatProvider value={value}><Conversation backgroundColor="#161b26" renderMessage={renderMessage}><PromptInput><PromptInputBody><PromptInputTextarea /><PromptInputSubmit /></PromptInputBody></PromptInput></Conversation></ChatProvider>
@@ -21,8 +22,9 @@ export function DiscussionPanel({ sessionId, contexts, preview, hideContext }: {
 export function DiscussionContext({ sessionId, contexts, preview }: { sessionId?: string; contexts: readonly ContextReference[]; preview?: ContextPixels }) {
   const controller = useConversations();
   const entry = sessionId ? controller.entries.get(sessionId) : undefined;
+
   return (
-<View accessibilityLabel="Exact discussion context preview" style={{ padding: 8, borderBottomWidth: 1, borderColor: '#42516b', backgroundColor: '#1b2333' }}>
+    <View accessibilityLabel="Exact discussion context preview" style={{ padding: 8, borderBottomWidth: 1, borderColor: '#42516b', backgroundColor: '#1b2333' }}>
       {/* Reserve the exact preview footprint while bytes are authorized/rendered.
           Async availability must never move the composer during a Send press. */}
       <View style={{ height: contexts.some(context => context.source) ? (contexts.some(context => context.source && context.region) ? 165 : 90) : 0, overflow: 'hidden' }}>

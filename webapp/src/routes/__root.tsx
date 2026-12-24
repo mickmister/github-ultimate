@@ -27,6 +27,7 @@ function Root() {
 
 function RootContent() {
   const reviewing = useRouterState({ select: state => state.location.pathname === '/reviews' || state.location.pathname.startsWith('/reviews/') });
+
   // Focused sessions provide their own remotely backed queue. Mounting the
   // general shell as well would expose two overlapping, unrelated queue buttons.
   return <CustomizationProvider><MobileHandoff /><AppFrameView navigation={<Navigation />}><FeedbackProvider uiSuppressed={reviewing}><Outlet /></FeedbackProvider></AppFrameView></CustomizationProvider>;

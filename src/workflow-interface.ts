@@ -6,6 +6,7 @@ import {genericOperation,workspaceSeed} from './workflow-generic';
 /** Shared MCP interface. Hosts own transport, credentials and implementation. */
 export const workflowScope = { id: z.string().uuid(), installationId: z.number().int().positive(), userId: z.number().int().positive() };
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+
 export const workflowDeliverySchema = z.object({
   executionReference: z.string().uuid(), digest: z.string().regex(/^[a-f0-9]{64}$/), workspace: z.string().min(1).max(160), thread: z.string().min(1).max(80), process: slug,
   engineCommit: z.string().regex(/^[a-f0-9]{40}$/), userId: z.number().int().positive(), installationId: z.number().int().positive(), attemptedAt: z.string().datetime(),
@@ -27,6 +28,7 @@ export const workflowStatusSchema = z.object({ ...workflowScope, executionRefere
 // GitHub actor/installation checks and Kody credential picks stay adapter-owned.
 const connectionRef = z.string().min(1).max(1024);
 const deliveryOutput = z.object({ executionReference: z.string(), workspace: z.string(), thread: z.string(), process: z.string(), state: z.enum(['dispatch-unknown', 'dispatched']) }).passthrough();
+
 export const workflowTools = [
   {name:'publish_review_request',description:'Publish a review packet using the common Spec Kit Actions launcher. Authored request and document/form members are data. Returns a durable run handle; use workflow_operation status to get the pinned review link. Preserve requestId after uncertainty.',schema:z.object({connectionRef,workspace:z.string(),workspaceContext:workspaceSeed,requestId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,159}$/),packet:z.object({request:z.record(z.string(),z.unknown()),members:z.array(z.record(z.string(),z.unknown())).min(1).max(8),previous:z.record(z.string(),z.unknown()).optional()}).strict()}).strict(),outputSchema:z.object({schemaVersion:z.literal(1),ok:z.boolean()}).passthrough()},
   {name:'workflow_operation',description:'Shared pinned Spec Kit workflow operations: list, describe, validate, run, status, inspect, evidence, wait and cancel. Use the workflow catalog and schema; roles and acceptance belong to YAML. run has durable effects. wait only observes. Preserve requestId on uncertainty.',schema:z.object({connectionRef,workspace:z.string(),envelope:genericOperation,workspaceContext:workspaceSeed.optional(),allowSourceEffects:z.boolean().default(false)}).strict(),outputSchema:z.object({schemaVersion:z.literal(1),ok:z.boolean()}).passthrough()},
@@ -54,8 +56,11 @@ export const workflowReportSchema = z.object({
   ]).optional(), analysis: z.enum(['pending', 'running', 'complete', 'failed']).optional(), reviewRequestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/).optional(),
 }).strict().superRefine((report, ctx) => {
   const roles = new Set(report.evaluations.map(e => e.role));
+
   if (roles.size !== report.evaluations.length || (report.schemaVersion === 1 || report.status === 'accepted') && (!report.candidate || report.cycle < 1 || !roles.has('tester') || roles.size < 2 || report.schemaVersion === 1 && roles.size !== 3) || report.evaluations.some(e => e.candidate !== report.candidate) || report.status === 'accepted' && (!report.testsPassed || report.evaluations.some(e => e.approval !== 'approve'))) ctx.addIssue({ code: 'custom', message: 'Candidate acceptance lacks bound checks and distinct explicit approvals.' });
+
   if (report.schemaVersion === 2 && (!report.delivery || !report.analysis || !report.reviewRequestId || report.delivery.status === 'delivered' && (report.status !== 'accepted' || report.delivery.candidate !== report.candidate))) ctx.addIssue({ code: 'custom', message: 'Delivery requires a bound accepted candidate and review/analysis state.' });
+
   if (report.delivery?.status === 'delivered' && (report.delivery.baseCommit === report.delivery.candidate || report.delivery.commits && (!report.delivery.commits.includes(report.delivery.candidate) || new Set(report.delivery.commits).size !== report.delivery.commits.length))) ctx.addIssue({ code: 'custom', message: 'Delivered source range must include its unique candidate commits.' });
 });
 export const workflowProgressSchema = z.object({ schemaVersion: z.literal(1), workspace: z.string(), thread: z.string(), process: z.string(), executionId: z.string().regex(/^\d+-\d+$/),
@@ -71,6 +76,7 @@ export const workflowObservationSchema = workflowDeliverySchema.extend({ executi
 }).strip();
 export type WorkflowObservation = z.infer<typeof workflowObservationSchema>;
 export type WorkflowDelivery = z.infer<typeof workflowDeliverySchema>;
+
 export function workflowRunName(delivery: Pick<WorkflowDelivery, 'workspace' | 'thread' | 'process'>) {
   return `Development ${delivery.workspace} / ${delivery.thread} / ${delivery.process} · run`;
 }

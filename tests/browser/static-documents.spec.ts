@@ -10,15 +10,22 @@ test('staged Pages subpath loads compressed diagrams, source editor and JSON lan
   const server = createServer(async (request, response) => {
     const path = new URL(request.url!, 'http://local.test').pathname;
     const file = resolve(root, path.slice(base.length) || 'index.html');
-    if (!path.startsWith(base) || !file.startsWith(root + '/')) { response.writeHead(404).end(); return; }
+
+    if (!path.startsWith(base) || !file.startsWith(root + '/')) { response.writeHead(404).end();
+
+      return; }
+
     try { response.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream'); response.end(await readFile(file)); }
     catch { response.writeHead(404).end(); }
   });
+
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const address = server.address() as { port: number }, origin = `http://127.0.0.1:${address.port}${base}storybook/`;
   const errors: string[] = [], compressed: string[] = [];
+
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', response => { if (response.url().endsWith('.gz') && response.ok()) compressed.push(response.url()); });
+
   try {
     await page.goto(origin + 'iframe.html?id=web-app-document-browser--mermaid-diagrams&viewMode=story');
     await expect(page.getByRole('img', { name: 'Mermaid diagram' })).toHaveCount(2, { timeout: 30000 });

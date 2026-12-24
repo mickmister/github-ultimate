@@ -13,6 +13,7 @@ const result = await build({
   bundle: true, platform: 'browser', format: 'esm', target: 'es2020',
   write: false, metafile: true, plugins: [portableDevframePlugin],
 });
+
 assertPortableDevframeBundle(result);
 await mkdir(new URL('./', output), { recursive: true });
 await writeFile(output, result.outputFiles[0].contents);

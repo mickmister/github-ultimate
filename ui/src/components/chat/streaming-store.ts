@@ -8,6 +8,7 @@ export type StreamingStore = {
 export function createStreamingStore(): StreamingStore {
   let text = "";
   const listeners = new Set<() => void>();
+
   return {
     get: () => text,
     set: (value: string) => {
@@ -16,6 +17,7 @@ export function createStreamingStore(): StreamingStore {
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
+
       return () => listeners.delete(listener);
     },
   };

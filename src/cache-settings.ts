@@ -21,11 +21,14 @@ export class CacheSettingsService {
   constructor(private storage: SettingsStorage) {}
   async read() {
     const raw = await this.storage.getItem(cacheSettingsKey);
+
     return raw === null ? defaultCacheSettings() : cacheSettingsSchema.parse(JSON.parse(raw));
   }
   async save(input: unknown) {
     const settings = cacheSettingsSchema.parse(input);
+
     await this.storage.setItem(cacheSettingsKey, JSON.stringify(settings));
+
     return settings;
   }
 }

@@ -23,6 +23,7 @@ interface Props {
   documentZen: ReviewDocumentZen;
   actions: { select(id: string): void; toggleSidebar(): void; retryContents(): void; answer(id: string, answers: Answers, intent: 'discussion' | 'approved-next-steps'): void; progress(id: string, checked: boolean): void; saveDraft(): void; submit(id?: string): void; retry(value: ReviewArtifact): void; refresh(): void };
 }
+
 export function ReviewSessionView({ scope, review, listing, latest, service, selected, forms, progress, responses, submitted, busy, dirty, notice, error, sidebarOpen, contents, documentZen, actions }: Props) {
   const member = review.request.members.find(member => member.id === selected)!;
   const formMembers = review.request.members.filter(item => item.kind === 'form');
@@ -32,6 +33,7 @@ export function ReviewSessionView({ scope, review, listing, latest, service, sel
   const failed = [...contents.values()].filter(item => item.status === 'error').length;
   const downloading = downloaded + failed < contents.size;
   const contentProgress = downloading ? copy.downloading.text(downloaded + failed, contents.size) : failed ? copy.unavailableContents.text(failed) : '';
+
   return <section aria-label={copy.session.text}><header className="review-summary"><p>{review.request.purpose}</p><p><strong>{copy.requested.text}</strong> {review.request.question}</p>
     <p>{review.request.change_kind === 'implemented' ? copy.implemented.text : review.request.change_kind === 'proposal' ? copy.proposed.text : copy.mixed.text}{copy.separator.text}{review.request.bead_id ?? review.request.execution?.process}</p>
     <button onClick={actions.refresh} disabled={busy}>{copy.checkUpdates.text}</button>

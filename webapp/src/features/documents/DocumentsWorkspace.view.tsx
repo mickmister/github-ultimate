@@ -1,5 +1,6 @@
 import type { DocumentBrowserProps } from './contracts';
 import { copy } from './Documents.copy';
+
 export function DocumentsWorkspace({ model, actions }: DocumentBrowserProps) {
   return <section className="connection-panel" aria-label={copy.workspace}>
     <div className="section-heading"><h2>{copy.workspace}</h2><button disabled={model.busy} onClick={actions.connect}>{copy.reconnect}</button>{actions.forgetWorkspace && <button disabled={model.busy} onClick={actions.forgetWorkspace}>{copy.forget}</button>}</div>

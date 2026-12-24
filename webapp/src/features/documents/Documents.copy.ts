@@ -1,4 +1,5 @@
 import { defineCopy } from '../../presentation/copy';
+
 export const copy = defineCopy({
   title: { purpose: 'heading', text: 'Documents' },
   piWeb: { purpose: 'action', text: 'Pi Web' },

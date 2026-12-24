@@ -25,11 +25,14 @@ const ChatContext = createContext<ComposerContextValue | null>(null);
 export function ChatProvider({ value, children }: { value: ChatContextValue; children: ReactNode }) {
   const composerRef = useRef<TextInput>(null);
   const onSend = () => submitAccepted(value.onSend, () => composerRef.current?.blur(), () => Keyboard.dismiss());
+
   return <ChatContext value={{ ...value, composerRef, onSend }}>{children}</ChatContext>;
 }
 
 export function useChatContext() {
   const ctx = use(ChatContext);
+
   if (!ctx) throw new Error("useChatContext must be used within <Chat>");
+
   return ctx;
 }

@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 const external = process.env.STORYBOOK_URL;
 const built = process.env.TEST_BUILT_ASSETS === 'true';
+
 export default defineConfig({
   testDir: './tests/storybook', outputDir: './test-results/storybook', workers: 1,
   timeout: 120000,

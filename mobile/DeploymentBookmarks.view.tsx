@@ -17,4 +17,5 @@ export function DeploymentBookmarksView({ model: m }: { model: DeploymentBookmar
     <Button title="Save bookmark" disabled={m.busy || !m.name.trim() || !m.url.trim()} onPress={() => void m.save()} />
   </View>;
 }
+
 const styles = StyleSheet.create({ section: { gap: 8 }, input: { borderWidth: 1, padding: 12, fontSize: 16 } });

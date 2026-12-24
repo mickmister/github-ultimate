@@ -1,15 +1,19 @@
 import { test, expect } from '@playwright/test';
 
 test('browses native-shaped issues, filters readiness and keeps card density independent of selection', async ({ page }) => {
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const errors: string[] = [];
+
+  page.on('pageerror', error => errors.push(error.message));
   await page.goto('/iframe.html?id=web-app-beads-kanban--compact&viewMode=story');
   await expect(page.locator('.beads-count')).toHaveText('6 / 7', { timeout: 20000 });
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByRole('combobox', { name: /^Readiness/ }).selectOption('blocked');
   await expect(page.locator('.beads-count')).toHaveText('1 / 7');
   const card = page.getByRole('button', { name: 'Open demo-1.2:', exact: false });
+
   await card.focus(); await page.keyboard.press('Enter');
   const details = page.getByRole('complementary', { name: 'Issue details: demo-1.2' });
+
   await expect(details).toBeFocused();
   await expect(details).toContainText('dependency-blocked, not stored as blocked');
   await page.getByLabel('Card density').selectOption('comfortable');
@@ -42,6 +46,7 @@ test('adapts to narrow dark screens and keeps browsing read-only', async ({ page
   await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/iframe.html?id=web-app-beads-kanban--compact&viewMode=story');
   const card = page.getByRole('button', { name: 'Open demo-1:', exact: false });
+
   await card.click();
   await expect(page.getByRole('complementary')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -78,14 +83,24 @@ test('remembers the workspace, auto-loads on return and persists active and name
   await page.addInitScript(() => {
     window.githubUltimateStorageAdapter = { protocolVersion: 1, backend: 'browser', async request(input) {
       if (input.operation !== 'kvSnapshot') await new Promise(resolve => setTimeout(resolve, 150));
+
       const current = JSON.parse(localStorage.getItem('kanban-test-host') ?? '{"revision":0,"entries":[]}');
+
       if (input.operation === 'kvSnapshot') return current;
+
       const entries = new Map<string, string>(current.entries);
+
       if (input.operation === 'kvSet') entries.set(input.key, input.value);
+
       if (input.operation === 'kvRemove') entries.delete(input.key);
+
       if (input.operation === 'kvClear') entries.clear();
+
       const next = { revision: current.revision + 1, entries: [...entries] };
-      localStorage.setItem('kanban-test-host', JSON.stringify(next)); return next;
+
+      localStorage.setItem('kanban-test-host', JSON.stringify(next));
+
+        return next;
     } };
   });
   await page.goto('/iframe.html?id=web-app-beads-kanban--remembered-workspace&viewMode=story');
@@ -169,6 +184,7 @@ test('preserves the write-denial reason for later filter saves after initial hyd
   await page.addInitScript(() => {
     window.githubUltimateStorageAdapter = { protocolVersion: 1, backend: 'extension', async request(input) {
       if (input.operation === 'kvSnapshot') return { revision: 0, entries: [['github-ultimate:storage-migration:v1', '1']] };
+
       throw new Error('Page storage access changed during this request.');
     } };
   });
@@ -185,6 +201,7 @@ test('does not rewrite an unchanged remembered workspace on page load', async ({
   await page.addInitScript(() => {
     window.githubUltimateStorageAdapter = { protocolVersion: 1, backend: 'extension', async request(input) {
       if (input.operation !== 'kvSnapshot') throw new Error('Unexpected preference write during restoration.');
+
       return { revision: 1, entries: [
         ['github-ultimate:storage-migration:v1', '1'],
         ['github-ultimate:beads:last-workspace:v1', JSON.stringify({ connection: '11111111-1111-4111-8111-111111111111', repository: 'example/storage', workspace: 'first' })],

@@ -14,6 +14,7 @@ const highlightSchema = z.object({
   paragraph: z.number().int().min(0).max(PARAGRAPHS.length - 1),
   start: z.number().int().nonnegative(), end: z.number().int().positive(), quote: z.string().max(2000),
 }).strict().refine(h => h.end > h.start && PARAGRAPHS[h.paragraph].slice(h.start, h.end) === h.quote, 'Highlight no longer matches its source');
+
 export type Highlight = z.infer<typeof highlightSchema>;
 export const notesSchema = z.object({
   revision: z.literal(DOCUMENT_REVISION), highlights: z.array(highlightSchema).max(100),
@@ -64,12 +65,19 @@ const elementStructure = z.discriminatedUnion('type', [
 ]);
 const elementSchema = z.custom<z.infer<typeof elementStructure>>(value => {
   const result = elementStructure.safeParse(value);
+
   if (!result.success) return false;
+
   const el = result.data;
+
   if (el.type === 'arrow' && el.elbowed && [el.startBinding, el.endBinding].some(b => b && !b.fixedPoint)) return false;
+
   if (el.id === DOCUMENT_ID && (el.type !== 'embeddable' || el.link !== cardUrl(DOCUMENT_ID))) return false;
+
   if (el.id === QUESTION_ID && (el.type !== 'embeddable' || el.link !== cardUrl(QUESTION_ID))) return false;
+
   if (SHOTS.some(id => id === el.id) && el.type !== 'image') return false;
+
   return true;
 }, 'Invalid canvas element');
 const draftSchema = z.object({
@@ -84,17 +92,25 @@ const draftSchema = z.object({
   })),
   camera: z.object({ scrollX: z.number().finite(), scrollY: z.number().finite(), zoom: z.number().min(0.1).max(30) }),
 }).strict().refine(value => new Set(value.elements.map(el => el.id)).size === value.elements.length, 'Duplicate scene IDs');
+
 export type PilotDraft = z.infer<typeof draftSchema>;
 export const MAX_DRAFT_BYTES = 4 * 1024 * 1024;
+
 export function parseDraft(raw: string): PilotDraft {
   if (new TextEncoder().encode(raw).length > MAX_DRAFT_BYTES) throw Error('Pilot draft exceeds the 4 MiB limit.');
+
   return draftSchema.parse(JSON.parse(raw)) as PilotDraft;
 }
+
 export function serializeDraft(draft: unknown): string {
   draftSchema.parse(draft);
   const raw = JSON.stringify(draft);
+
   if (new TextEncoder().encode(raw).length > MAX_DRAFT_BYTES) throw Error('Pilot draft exceeds the 4 MiB limit. Remove large imported images before saving.');
+
   return raw;
 }
+
 export function cardUrl(id: string) { return `${CARD_ORIGIN}/review-pilot/${id}`; }
+
 export function permittedCard(url: string) { return url === cardUrl(DOCUMENT_ID) || url === cardUrl(QUESTION_ID); }

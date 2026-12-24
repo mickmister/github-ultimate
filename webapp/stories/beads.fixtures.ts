@@ -9,7 +9,9 @@ export const fixtureIssues: BeadsIssue[] = [
   { id: 'demo-4', title: 'Document the snapshot contract', status: 'closed', priority: 2, issue_type: 'task', labels: ['engine'] },
   { id: 'demo-5', title: 'A custom workflow state remains visible', status: 'awaiting_review', priority: 4, issue_type: 'task', labels: [] },
 ];
+
 export function fixtureResults(issues = fixtureIssues): BeadsResult[] {
   const result = (operation: BeadsOperation, records: BeadsIssue[]): BeadsResult => ({ operation, issues: records, request: { operation }, durationMs: 4 });
+
   return [result('list', issues), result('ready', issues.filter(issue => issue.id === 'demo-1')), result('blocked', issues.filter(issue => issue.id === 'demo-1.2'))];
 }

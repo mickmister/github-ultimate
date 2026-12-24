@@ -7,6 +7,7 @@ import { documentFeedbackTarget } from '../src/features/documents/feedback-targe
 import { mockDocumentContents, mockSnapshot, readyModel } from './documents.fixtures';
 
 const meta = { title: 'Web app/Feedback', component: AttachableContext, parameters: { layout: 'padded' } } satisfies Meta<typeof AttachableContext>;
+
 export default meta;
 type Story = StoryObj;
 
@@ -20,6 +21,7 @@ function FeedbackExample({ includePageUrl = false }: { includePageUrl?: boolean 
   </AttachableContext>
 </FeedbackProvider>;
 }
+
 export const NestedTargets: Story = { render: () => <FeedbackExample /> };
 export const UrlOptIn: Story = { render: () => <FeedbackExample includePageUrl /> };
 export const InlineComments: Story = { render: () => <FeedbackExample />, parameters: { docs: { description: { story: 'Select a passage and add a content or feature comment. Queued comments highlight the passage and appear beside it; edit or delete from either the document or the queue.' } } } };

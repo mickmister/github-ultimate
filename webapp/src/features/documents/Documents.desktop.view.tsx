@@ -8,8 +8,10 @@ import { DocumentTreeAppearance } from './DocumentTreeAppearance.view';
 import { FeedbackProvider } from '../feedback/FeedbackProvider';
 import { copy } from './Documents.copy';
 import { LoadingIndicator } from '../../views/LoadingIndicator.view';
+
 export function DocumentsDesktopView({ model, actions, presentation }: SurfaceProps<DocumentBrowserProps>) {
   const reading = model.documentFullscreen && Boolean(model.snapshot?.documents.some(d => d.id === model.documentId));
+
   return <FeedbackProvider><main className={`app-shell documents-desktop${reading ? ' document-fullscreen' : ''}`} data-surface="desktop" data-orientation={presentation.orientation}>
     <DocumentNavigation model={model} actions={actions} />
     {!reading && <DocumentsWorkspace model={model} actions={actions} />}

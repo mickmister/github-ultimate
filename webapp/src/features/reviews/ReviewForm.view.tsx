@@ -17,6 +17,7 @@ export interface ReviewFormProps {
   feedbackTarget?: FeedbackTarget;
   submissionNotice?: string;
 }
+
 export function ReviewFormView({ form, answer, submitted, busy, onAnswer, onSubmit, onNextForm, onSubmitReview, onSaveDraft, formStatus, feedbackTarget, submissionNotice, step, heading, onStep, zen, onZen, dialog, zenButton }: ReviewFormProps & {
   step: number; heading: RefObject<HTMLHeadingElement | null>; onStep(step: number): void;
   zen: boolean; onZen(value: boolean): void; dialog: RefObject<HTMLDialogElement | null>; zenButton: RefObject<HTMLButtonElement | null>;
@@ -24,7 +25,9 @@ export function ReviewFormView({ form, answer, submitted, busy, onAnswer, onSubm
   const answers = answer?.answers ?? {};
   const intent = answer?.intent ?? 'discussion';
   const question = form.questions[step];
-  const content = <form className="review-form" data-ui="form" data-feedback-content="true" onSubmit={event => { event.preventDefault(); if (!question) onSubmit(); }}><h3>{form.title}</h3>{form.goal && <p>{form.goal}</p>}{form.description && <ReviewDescription source={form.description} />}
+  const content = <form className="review-form" data-ui="form" data-feedback-content="true" onSubmit={event => { event.preventDefault();
+
+    if (!question) onSubmit(); }}><h3>{form.title}</h3>{form.goal && <p>{form.goal}</p>}{form.description && <ReviewDescription source={form.description} />}
     <p className="muted">{question ? `Question ${step + 1} of ${form.questions.length}` : 'Finish response'}</p>
     <h4 ref={heading} tabIndex={-1} className="review-question-heading">{question ? `${question.title}${question.required ? ' (required)' : ''}` : 'Finish and submit'}</h4>
     <fieldset disabled={submitted || busy}><legend>{submitted ? 'Submitted for this revision' : 'Your response'}</legend>
@@ -32,6 +35,7 @@ export function ReviewFormView({ form, answer, submitted, busy, onAnswer, onSubm
         {question.type === 'choices' ? <div>{choiceOptions(form, question).map(choice => <div className="review-choice" data-ui="review-choice" key={choice.id}><ReviewCheckbox label={choice.label} disabled={submitted || busy} checked={typeof answers[question.id] === 'object' && Boolean((answers[question.id] as Record<string, boolean>)[choice.id])}
           onChange={checked => {
             const selected = { ...(typeof answers[question.id] === 'object' ? answers[question.id] as Record<string, boolean> : {}), [choice.id]: checked };
+
             onAnswer({ ...answers, [question.id]: selected }, intent);
           }} />{choice.description && <ReviewDescription source={choice.description} />}{choice.is_recommended_reason && <p>Recommendation: {choice.is_recommended_reason}</p>}
           {(choice.prosAndCons?.pros?.length || choice.prosAndCons?.cons?.length) ? <section aria-label={`Tradeoffs for ${choice.label}`}>
@@ -63,6 +67,7 @@ export function ReviewFormView({ form, answer, submitted, busy, onAnswer, onSubm
     </div>}
   </form>;
   const attached = feedbackTarget ? <AttachableContext target={feedbackTarget}>{content}</AttachableContext> : content;
+
   return zen ? createPortal(<dialog ref={dialog} className="review-zen" aria-label={`${form.title} — Zen mode`} onCancel={event => { event.preventDefault(); onZen(false); }}>
     <header className="review-zen-toolbar"><button type="button" className="review-zen-back" onClick={() => onZen(false)}>← Back</button></header>
     <div className="review-zen-content">{attached}</div>

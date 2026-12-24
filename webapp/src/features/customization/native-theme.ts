@@ -4,14 +4,20 @@ import { shellColorNames, type ShellTheme } from '../../../../src/mobile-theme';
 // Only concrete RGB colors cross the bridge; native never interprets CSS.
 export function syncNativeTheme() {
   if (!window.alohakNative) return;
+
   const variables = ['--bg', '--panel', '--fg', '--muted', '--line', '--accent', '--selected', '--error'];
   const probe = document.createElement('span'), canvas = document.createElement('canvas');
+
   canvas.width = canvas.height = 1;
   const context = canvas.getContext('2d', { willReadFrequently: true });
+
   if (!context) return;
+
   probe.style.display = 'none'; document.body.append(probe);
+
   try {
     const theme = {} as ShellTheme;
+
     shellColorNames.forEach((key, index) => {
       probe.style.color = `var(${variables[index]})`;
       context.fillStyle = '#ffffff'; context.fillRect(0, 0, 1, 1);

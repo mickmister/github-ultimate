@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { discussionContextSchema } from './discussion-protocol';
 import { imageSourceSchema } from '../hosted/discussion-images';
+
 // Portable references contain logical storage identity, never device profile IDs,
 // epochs, credentials, executable authority or transcript/pixel checkpoints.
 const identity = z.string().min(1).max(2048);
+
 export const portableDestinationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('new'), creationId: identity }).strict(),
   z.object({ kind: z.literal('existing'), storage: identity, sessionId: identity }).strict(),

@@ -6,20 +6,27 @@ test('published Storybook loads its manager, stories and Monaco workers under a 
   test.setTimeout(60000);
   const base = 'https://pages.example/github-ultimate/previews/test-branch/storybook/';
   const errors: string[] = [], workers: string[] = [];
+
   page.on('pageerror', error => errors.push(error.message));
   page.on('worker', worker => workers.push(worker.url()));
   await page.route('https://pages.example/**', async route => {
     const url = new URL(route.request().url());
+
     if (!url.href.startsWith(base)) return route.fulfill({ status: 404 });
+
     const name = decodeURIComponent(url.pathname.slice(new URL(base).pathname.length)) || 'index.html';
     const root = resolve('hosted-dist/storybook'), path = resolve(root, name);
+
     if (!path.startsWith(root + sep)) return route.fulfill({ status: 404 });
+
     const mime = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.json') ? 'application/json' : path.endsWith('.svg') ? 'image/svg+xml' : path.endsWith('.woff2') ? 'font/woff2' : path.endsWith('.ttf') ? 'font/ttf' : 'text/html';
+
     try { return await route.fulfill({ body: await readFile(path), contentType: mime }); }
     catch { return route.fulfill({ status: 404 }); }
   });
   await page.goto(base + '?path=/story/web-app-document-browser--reading-document');
   const frame = page.frameLocator('#storybook-preview-iframe');
+
   await expect(frame.getByRole('heading', { name: 'planning/product-brief.md', exact: true })).toBeVisible({ timeout: 20000 });
   await expect(frame.getByRole('region', { name: 'Markdown preview', exact: true }).getByRole('table')).toBeVisible();
   await expect(frame.getByRole('tree')).toHaveCount(0);
@@ -30,6 +37,7 @@ test('published Storybook loads its manager, stories and Monaco workers under a 
   await frame.getByRole('button', { name: 'Comment on planning/product-brief.md', exact: true }).click();
   await frame.getByRole('menuitem', { name: 'Comment on Feature', exact: true }).click();
   const composer = frame.getByRole('dialog', { name: 'Comment on Feature', exact: true });
+
   await composer.getByLabel('Your comment').fill('Make the rendered table easier to scan.');
   await composer.getByRole('button', { name: 'Add to queue', exact: true }).click();
   await expect(frame.getByRole('button', { name: 'Comments · 1', exact: true })).toBeVisible();
@@ -41,9 +49,12 @@ test('published Storybook loads its manager, stories and Monaco workers under a 
   expect(workers.every(url => url.startsWith(base))).toBe(true);
   const metadata = await page.evaluate(async () => {
     const response = await fetch('./build.json');
+
     if (!response.ok) throw new Error('Missing Storybook build metadata.');
+
     return response.json();
   });
+
   expect(metadata).toEqual(JSON.parse(await readFile('hosted-dist/build.json', 'utf8')));
   expect(errors).toEqual([]);
 });

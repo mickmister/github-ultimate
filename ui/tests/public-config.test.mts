@@ -7,5 +7,6 @@ void test('public Expo config retains client-only web output', () => {
     cwd: new URL('..', import.meta.url), encoding: 'utf8',
     env: { ...process.env, EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' },
   }));
+
   assert.equal(config.web.output, 'single');
 });

@@ -14,17 +14,26 @@ export function InteractionReview({ binding, services }: InteractionReviewProps)
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
+
   function invalidate() { active.current?.abort(); setBusy(false); setPreview(null); setError(''); }
-  useEffect(() => { invalidate(); return () => active.current?.abort(); }, [binding, services]);
+
+  useEffect(() => { invalidate();
+
+    return () => active.current?.abort(); }, [binding, services]);
+
   return <InteractionReviewView inputId={inputId} json={json} legacy={legacy} preview={preview} error={error} busy={busy} actions={{
     setJson(value) { invalidate(); setJson(value); },
     setLegacy(value) { invalidate(); setLegacy(value); },
     async review() {
       invalidate();
-      const controller = new AbortController(); active.current = controller; setBusy(true);
+      const controller = new AbortController();
+
+      active.current = controller; setBusy(true);
+
       try {
         const batch = importBatch(json, binding, legacy ? documentsV1Adapter(binding) : undefined);
         const result = await previewBatch(batch, binding, services, controller.signal);
+
         if (!controller.signal.aborted) setPreview(result);
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to preview this batch.');

@@ -1,6 +1,7 @@
 import type { SurfaceProps } from '../../presentation/Presentation';
 import type { DocumentBrowserProps } from './contracts';
 import { copy } from './Documents.copy';
+
 export function DocumentNavigationPhoneView({ model, actions, presentation }: SurfaceProps<DocumentBrowserProps>) {
   return <header className="document-phone-navigation" data-region="documents.navigation" data-orientation={presentation.orientation}>
     {model.documentFullscreen ? <button autoFocus onClick={() => actions.setDocumentFullscreen(false)}>{copy.back}</button> : <h1>{copy.title}</h1>}

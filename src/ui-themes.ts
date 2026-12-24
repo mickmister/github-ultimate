@@ -1,6 +1,7 @@
 import { defaultCustomization, type Customization } from './ui-customization';
 
 const theme = (name: string, mode: Customization['mode'], tokens: Customization['tokens']): Customization => ({ ...defaultCustomization(), name, mode, tokens });
+
 export const builtInThemes = [
   { id: 'system', description: 'Follow your device appearance and app defaults.', value: defaultCustomization() },
   { id: 'daylight', description: 'A clean light palette with violet accents.', value: theme('Daylight', 'light', { background: '#f5f7fb', surface: '#ffffff', text: '#19283d', muted: '#53647b', border: '#d6deeb', accent: '#4e38bd', selected: '#f0edff', error: '#a01d32' }) },

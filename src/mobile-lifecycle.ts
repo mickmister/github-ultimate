@@ -12,20 +12,26 @@ export class MobileLifecycle {
   documentChanged(document: MobileDocumentEvent) {
     this.broker.invalidate();
     this.document = { ...document };
+
     return this.activate();
   }
 
   stateChanged(state: string) {
     const active = state === 'active';
+
     if (active === this.active) return;
+
     this.active = active;
     this.broker.invalidate();
+
     return this.activate();
   }
 
   private activate() {
     if (!this.active || this.document?.state !== 'ready') return;
+
     this.broker.activate(this.document);
+
     return this.document;
   }
 }

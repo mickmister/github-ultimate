@@ -7,8 +7,10 @@ import type { Presentation } from '../src/presentation/geometry';
 
 function Pilot({ value }: { value?: Presentation }) {
   const appHooks = useMemo(createMockAppHooks, []);
+
   return <PresentationProvider value={value}><DocumentBrowser appHooks={appHooks} /></PresentationProvider>;
 }
+
 export default { title: 'Web app/Documents surfaces', parameters: { layout: 'fullscreen' } };
 type Story = StoryObj;
 export const PhonePortrait: Story = { render: () => <Pilot value={{ surface: 'phone', orientation: 'portrait' }} /> };

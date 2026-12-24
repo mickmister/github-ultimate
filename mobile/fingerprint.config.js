@@ -6,9 +6,13 @@ module.exports = {
   // dependency/patch bytes; GitHub connections have no release-time switch.
   fileHookTransform(source, chunk) {
     if (source.type !== 'contents' || source.id !== 'expoConfig' || chunk === null) return chunk;
+
     const config = JSON.parse(chunk.toString());
+
     if (!config.extra) return chunk;
+
     delete config.extra.buildCommit;
+
     return JSON.stringify(config);
   },
 };

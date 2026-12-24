@@ -7,6 +7,7 @@ import {reviewHref} from './ReviewWorkspace';
 export function ReviewWorkflowView({scope,response,progress,next,error,busy,storageHref,refresh}:{scope:WorkspaceScope;response:StoredReviewArtifact;progress?:ReviewWorkflowProgress;next:OpenReview[];error:string;busy:boolean;storageHref?:string;refresh():void}) {
   const dispatch=progress?.dispatch??response.dispatch;
   const status=next.length?'A follow-up review is available':progress?.state==='completed'?`Workflow finished: ${progress.run?.conclusion??'outcome unknown'}`:progress?.state==='running'?'Workflow is running':progress?.state==='queued'?'Workflow is queued':'Waiting for verified workflow progress';
+
   return <section aria-label="Workflow after submission" className="review-summary" data-ui="review-workflow-progress">
     <h2>What happens after your submission</h2>
     <p role="status"><strong>{status}</strong></p>

@@ -7,6 +7,7 @@ import { ReviewQueueFilterView } from '../reviews/ReviewQueueFilter.view';
 export function HomeHeader({ state, actions }: HomeModel) {
   return <header className="home-heading"><h1>{copy.title.text}</h1><button disabled={state.busy} onClick={actions.reconnect}>{copy.reconnect.text}</button></header>;
 }
+
 export function HomeSources({ state, actions, connectionId, repository }: HomeModel) {
   return <section aria-label={copy.sources.text} className="home-sources"><h2>{copy.sources.text}</h2>
     {state.busy && <LoadingIndicator compact label={copy.loading.text} />}
@@ -27,11 +28,14 @@ export function HomeSources({ state, actions, connectionId, repository }: HomeMo
     {!state.busy && !state.error && state.supported && state.connections.length > 0 && state.canEnumerate && state.sources.length > 0 && state.sources.every(source => !source.busy && !source.error && source.kind !== 'workspace') && <p>{copy.noSources.text}</p>}
   </section>;
 }
+
 export function HomeRequests({ state, actions, queueFilter }: HomeModel) {
   const requests = homeRequests(state)
     .filter(({ category }) => queueFilter === 'all' || category === queueFilter);
   const loading = state.busy || state.sources.some(source => source.busy);
+
   if (loading && !state.sources.some(source => source.listing)) return <section aria-label={copy.requests.text} className="home-requests"><LoadingIndicator label={copy.loading.text} /></section>;
+
   return <section aria-label={copy.requests.text} className="home-requests"><h2>{copy.requests.text}</h2>
     <ReviewQueueFilterView value={queueFilter} onChange={actions.setQueueFilter} />
     <p>{copy.order.text}</p>{state.categoryError && <p role="alert">{state.categoryError}</p>}

@@ -57,10 +57,13 @@ export default class ASTRenderer {
 
   private getRenderFunction(type: keyof RenderRules): RenderFunction {
     const fn = this._renderRules[type];
+
     if (!fn) {
       console.warn(`Missing render rule for node type: ${type}`);
+
       return (this._renderRules.unknown ?? (() => null)) as RenderFunction;
     }
+
     return fn as RenderFunction;
   }
 
@@ -109,8 +112,10 @@ export default class ASTRenderer {
       } else if (type === 'table') {
         // Handle table with header row detection
         const tableNode = node as import('mdast').Table;
+
         for (let i = 0; i < tableNode.children.length; i++) {
           const rowNode = tableNode.children[i];
+
           if (rowNode) {
             children.push(
               this.renderNode(rowNode, [node, ...parentStack], {
@@ -123,8 +128,10 @@ export default class ASTRenderer {
       } else if (type === 'tableRow') {
         // Handle table row with cell rendering
         const tableRowNode = node as import('mdast').TableRow;
+
         for (let i = 0; i < tableRowNode.children.length; i++) {
           const cellNode = tableRowNode.children[i];
+
           if (cellNode) {
             children.push(
               this.renderNode(cellNode, [node, ...parentStack], {
@@ -142,6 +149,7 @@ export default class ASTRenderer {
     }
 
     const renderFunction = this.getRenderFunction(type);
+
     this.debugLog(parentStack.length, type);
 
     return renderFunction({

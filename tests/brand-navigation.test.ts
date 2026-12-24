@@ -3,6 +3,7 @@ import { brandDestination } from '../pi-web/client/chat/brand-navigation';
 import { mobileHandoff } from '../src/mobile-handoff';
 
 const href = 'https://example.com/previews/work/pi-web/?repository=owner%2Fstore&workspace=work&session=id&checkpoint=pin#message';
+
 test('Alohak brand preserves the exact mobile handoff route and revision', () => {
   for (const [agent, touch] of [['iPhone', 0], ['Android', 0], ['iPad', 0], ['Macintosh', 5]] as const) {
     expect(brandDestination(href, agent, touch, false)).toBe(mobileHandoff(href, agent, touch)!.appURL);

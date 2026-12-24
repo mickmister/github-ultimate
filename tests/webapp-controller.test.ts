@@ -4,6 +4,7 @@ import { createDocumentBrowserController } from '../webapp/src/features/document
 
 const connection = { id: 'connection-a', name: 'Personal App', account: 'owner', installationId: 123 };
 const snapshot: DocumentSnapshotDTO = { id: 'snapshot-a', commit: 'a'.repeat(40), purpose: 'Research', documents: [{ id: 'note-a', path: 'notes/a.md', size: 5 }] };
+
 function setup(navigation?: NonNullable<AppHooksV1['modules']['documents']['navigation']>) {
   const module = {
     version: 1 as const,
@@ -16,9 +17,12 @@ function setup(navigation?: NonNullable<AppHooksV1['modules']['documents']['navi
   };
   const host: AppHooksV1 = { contractVersion: 1, modules: { documents: module } };
   const controller = createDocumentBrowserController(host);
+
   controller.actions.setRepository('example/workspace-storage');
+
   return { module, ...controller };
 }
+
 async function ready(controller: ReturnType<typeof setup>, expected = snapshot) {
   controller.actions.connect();
   await vi.waitFor(() => expect(controller.getSnapshot().canDiscover).toBe(true));
@@ -33,8 +37,10 @@ describe('document browser behavior independent of presentation', () => {
   it('opens and refreshes metadata without warming unopened documents, even with a legacy cache hook', async () => {
     const controller = setup();
     const extended = { ...snapshot, documents: [...snapshot.documents, { id: 'unopened', path: 'notes/unopened.md', size: 10 }, { id: 'form', path: 'review-requests/other/forms/decision.json', size: 20 }] };
+
     controller.module.open.mockResolvedValue(extended);
     const legacyCache = vi.fn(async () => {});
+
     Object.assign(controller.module, { cache: legacyCache });
     await ready(controller, extended);
     controller.actions.setQuery('unopened');
@@ -53,6 +59,7 @@ describe('document browser behavior independent of presentation', () => {
     const saved = { connectionId: connection.id, installationId: 123, repository: 'owner/storage', workspace: 'workspace-a', documentId: 'old-object-id', documentPath: 'notes/a.md' };
     const navigation = { load: vi.fn(async () => saved), save: vi.fn(async () => {}), forget: vi.fn(async () => {}) };
     const controller = setup(navigation);
+
     controller.actions.connect();
     await vi.waitFor(() => expect(controller.getSnapshot().content).toBe('Hello'));
     expect(controller.module.discover).not.toHaveBeenCalled();
@@ -67,6 +74,7 @@ describe('document browser behavior independent of presentation', () => {
   it('does not replace an unavailable saved installation with a usable connection', async () => {
     const navigation = { load: vi.fn(async () => ({ connectionId: connection.id, installationId: 999, repository: 'owner/storage', workspace: 'workspace-a' })), save: vi.fn(async () => {}), forget: vi.fn(async () => {}) };
     const controller = setup(navigation);
+
     controller.actions.connect();
     await vi.waitFor(() => expect(controller.getSnapshot().error).toContain('no fallback'));
     expect(controller.module.open).not.toHaveBeenCalled();
@@ -77,6 +85,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('restores a cold document link through approved connections, discovery and verified reads', async () => {
     const controller = setup();
+
     controller.actions.openLocation(linked);
     await vi.waitFor(() => expect(controller.getSnapshot().content).toBe('Hello'));
     expect(controller.getSnapshot()).toMatchObject({ connectionId: connection.id, repository: 'owner/storage', workspaceId: 'workspace-a', documentId: 'note-a', documentFullscreen: true, documentMode: 'markdown' });
@@ -95,6 +104,7 @@ describe('document browser behavior independent of presentation', () => {
     const navigation = { load: vi.fn(async () => null), save: vi.fn(async () => {}), forget: vi.fn(async () => {}) };
     const controller = setup(navigation);
     const location = { ...linked, connection: undefined };
+
     controller.actions.openLocation(location);
     await vi.waitFor(() => expect(controller.getSnapshot().content).toBe('Hello'));
     expect(controller.module.open).toHaveBeenCalledWith({ connectionId: connection.id, installationId: 123, repository: 'owner/storage', workspace: 'workspace-a' });
@@ -109,6 +119,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('requires a connection ID for ambiguous links even when a connection was previously selected', async () => {
     const controller = setup();
+
     controller.module.connect.mockResolvedValue([connection, { ...connection, id: 'connection-b', installationId: 456 }]);
     controller.actions.openLocation(linked);
     await vi.waitFor(() => expect(controller.getSnapshot().content).toBe('Hello'));
@@ -125,6 +136,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('reports missing approval for a connection-free link without attempting document requests', async () => {
     const controller = setup();
+
     controller.module.connect.mockResolvedValue([]);
     controller.actions.openLocation({ ...linked, connection: undefined });
     await vi.waitFor(() => expect(controller.getSnapshot().error).toContain('No approved signed-in connection'));
@@ -134,6 +146,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('rejects incomplete, unapproved and unavailable link scopes without substituting another connection', async () => {
     const controller = setup();
+
     controller.actions.openLocation({ documentId: 'note-a' });
     await vi.waitFor(() => expect(controller.getSnapshot().error).toContain('needs a valid repository and workspace'));
     expect(controller.module.connect).not.toHaveBeenCalled();
@@ -149,6 +162,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('rejects missing documents without reading a different resource', async () => {
     const controller = setup();
+
     controller.actions.openLocation({ ...linked, documentId: 'missing' });
     await vi.waitFor(() => expect(controller.getSnapshot().error).toContain('not in this workspace snapshot'));
     expect(controller.getSnapshot().snapshot).toEqual(snapshot);
@@ -158,6 +172,7 @@ describe('document browser behavior independent of presentation', () => {
   it('stops stale deep-link restoration before it opens or reads the old scope', async () => {
     const controller = setup();
     let finish!: (value: { id: string; hasDocuments: boolean }[]) => void;
+
     controller.module.discover.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     controller.actions.openLocation(linked);
     await vi.waitFor(() => expect(controller.module.discover).toHaveBeenCalledTimes(1));
@@ -174,6 +189,7 @@ describe('document browser behavior independent of presentation', () => {
   it('cancels a pending linked workspace when history returns to the unscoped browser', async () => {
     const controller = setup();
     let finish!: (value: { id: string; hasDocuments: boolean }[]) => void;
+
     controller.module.discover.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     controller.actions.openLocation(linked);
     await vi.waitFor(() => expect(controller.module.discover).toHaveBeenCalledTimes(1));
@@ -188,6 +204,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('keeps expansion separate from reads, reveals selected ancestors and resets navigation on scope changes', async () => {
     const controller = setup();
+
     await ready(controller);
     controller.actions.setExpandedFolders(['notes', 'not-a-folder']);
     expect(controller.getSnapshot().expandedFolders).toEqual(['notes']);
@@ -208,6 +225,7 @@ describe('document browser behavior independent of presentation', () => {
   it('switches Markdown/source without another read and resets the mode for non-Markdown or a new scope', async () => {
     const controller = setup();
     const value = { ...snapshot, documents: [...snapshot.documents, { id: 'config', path: 'config.json', size: 2 }] };
+
     controller.module.open.mockResolvedValueOnce(value);
     await ready(controller, value);
     controller.actions.selectDocument('note-a');
@@ -227,6 +245,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('opens every selection fullscreen with the appropriate format and keeps browsing context on return', async () => {
     const controller = setup();
+
     await ready(controller);
     controller.actions.setQuery('a.md');
     controller.actions.selectDocument('note-a');
@@ -245,6 +264,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('guards commands, binds the selected installation, and rejects missing-document workspaces', async () => {
     const controller = setup();
+
     controller.actions.discoverWorkspaces(); controller.actions.browseDocuments();
     expect(controller.module.discover).not.toHaveBeenCalled(); expect(controller.module.open).not.toHaveBeenCalled();
     await ready(controller);
@@ -259,9 +279,11 @@ describe('document browser behavior independent of presentation', () => {
 
   it('ignores a discovery response after a repository change', async () => {
     const controller = setup();
+
     controller.actions.connect();
     await vi.waitFor(() => expect(controller.getSnapshot().canDiscover).toBe(true));
     let finish!: (value: { id: string; hasDocuments: boolean }[]) => void;
+
     controller.module.discover.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     controller.actions.discoverWorkspaces();
     controller.actions.setRepository('other/storage');
@@ -272,6 +294,7 @@ describe('document browser behavior independent of presentation', () => {
 
   it('keeps only the latest document read and clears content on a failed retry', async () => {
     const controller = setup();
+
     controller.module.open.mockResolvedValueOnce({ ...snapshot, documents: [...snapshot.documents, { id: 'note-b', path: 'b.md', size: 5 }] });
     controller.actions.connect();
     await vi.waitFor(() => expect(controller.getSnapshot().canDiscover).toBe(true));
@@ -280,6 +303,7 @@ describe('document browser behavior independent of presentation', () => {
     controller.actions.selectWorkspace('workspace-a'); controller.actions.browseDocuments();
     await vi.waitFor(() => expect(controller.getSnapshot().snapshot).not.toBeNull());
     let finish!: (value: string) => void;
+
     controller.module.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     controller.actions.selectDocument('note-a');
     controller.actions.selectDocument('note-b');
@@ -296,10 +320,15 @@ describe('document browser behavior independent of presentation', () => {
   it('stops updates when disposed while a request is pending', async () => {
     const controller = setup();
     let finish!: (value: typeof connection[]) => void;
+
     controller.module.connect.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    const listener = vi.fn(); controller.subscribe(listener);
+    const listener = vi.fn();
+
+    controller.subscribe(listener);
     controller.actions.connect();
-    const before = controller.getSnapshot(); controller.dispose();
+    const before = controller.getSnapshot();
+
+    controller.dispose();
     listener.mockClear(); finish([connection]);
     await Promise.resolve(); await Promise.resolve();
     expect(controller.getSnapshot()).toBe(before);

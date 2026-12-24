@@ -1,7 +1,9 @@
 import type { ColumnSource } from 'hyparquet-writer/src/index.js';
 import { maxPiTelemetryParquetBytes, piTelemetrySchema, type PiTelemetryData } from './pi-telemetry-protocol';
+
 function resourceString(attributes: PiTelemetryData['resourceSpans'][number]['resource']['attributes'], key: string) {
   const value = attributes.find(item => item.key === key)?.value;
+
   return value && 'stringValue' in value ? value.stringValue : '';
 }
 
@@ -21,6 +23,8 @@ export async function telemetryParquet(input: PiTelemetryData): Promise<Uint8Arr
   }))));
   const columns: ColumnSource[] = Object.keys(rows[0]).map(name => ({ name, data: rows.map(row => row[name as keyof typeof row]) as ColumnSource['data'], type: name.endsWith('_time_ns') ? 'INT64' : ['kind', 'status_code'].includes(name) ? 'INT32' : name === 'duration_ms' ? 'DOUBLE' : 'STRING', nullable: name === 'parent_span_id' }));
   const bytes = new Uint8Array(parquetWriteBuffer({ columnData: columns, codec: 'SNAPPY', createdBy: 'github-ultimate-otel-v1', kvMetadata: [{ key: 'telemetry.schema', value: 'otel-spans-v1' }] }));
+
   if (bytes.length > maxPiTelemetryParquetBytes) throw Error('Telemetry Parquet exceeds its output limit.');
+
   return bytes;
 }

@@ -9,6 +9,7 @@ export const interactionBinding = { workspaceRef: 'ws-' + '1'.repeat(32), reposi
 const commit = '1'.repeat(40), tree = '2'.repeat(40), build = '3'.repeat(40);
 const bytes = new TextEncoder().encode('The **retry owner** is the dispatcher.');
 const context = { target: { elementId: 'reader', label: 'plan.md', uiPath: ['Documents', 'Reader'], featureId: 'documents.markdown-renderer', resource: { kind: 'document' as const, id: 'plan', path: 'plan.md', revisionKind: 'git-commit' as const, revision: commit } }, selection: { text: 'retry owner', representation: 'source' }, appBuild: build, capturedAt: '2026-11-11T00:00:00Z' };
+
 export const interactionExample: InteractionBatch = {
   schemaVersion: 2, batchId: '22222222-2222-4222-8222-222222222222', exportedAt: '2026-11-11T00:00:00Z',
   workspace: { workspaceRef: interactionBinding.workspaceRef, repository: interactionBinding.repository, namespace: interactionBinding.namespace },
@@ -22,15 +23,22 @@ export const interactionExample: InteractionBatch = {
     ] } },
   ],
 };
+
 const send: GitTransport = async <T>(request: GitRead): Promise<T> => {
   const header = new TextEncoder().encode(`blob ${bytes.length}\0`), object = new Uint8Array(header.length + bytes.length);
+
   object.set(header); object.set(bytes, header.length);
   const blob = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', object)), byte => byte.toString(16).padStart(2, '0')).join('');
+
   if (request.operation === 'gitCommit' && request.oid === commit) return { sha: commit, tree: { sha: tree } } as T;
+
   if (request.operation === 'gitTree' && request.oid === tree) return { sha: tree, truncated: false, tree: [{ path: 'documents/plan.md', sha: blob, mode: '100644', type: 'blob', size: bytes.length }] } as T;
+
   if (request.operation === 'gitBlob' && request.oid === blob) return { sha: blob, size: bytes.length, encoding: 'base64', content: btoa(String.fromCharCode(...bytes)) } as T;
+
   throw new Error('Unexpected fixture read');
 };
+
 export const interactionServices: PreviewServices = {
   ...currentDocumentAdapters(build),
   resolve: createGitResourceResolver({ send, scope: { connectionId: '66666666-6666-4666-8666-666666666666', installationId: 1, repository: interactionBinding.repository, workspace: interactionBinding.namespace }, binding: interactionBinding, snapshotCommit: commit }),

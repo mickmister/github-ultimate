@@ -8,14 +8,17 @@ import { LoadingIndicator } from '../../views/LoadingIndicator.view';
 
 export type BoardProps = BeadsBoardModel;
 type BoardCard = BoardProps['model']['cards'][number];
+
 export function BeadsCardView({ card }: { card: KanbanCard }) {
   const value = card as BoardCard, issue = value.issue;
+
   return <button id={`beads-task-${issue.id}`} type="button" className="beads-card" data-selected={value.selected || undefined} aria-label={openLabel(issue.id, issue.title)} onClick={event => { event.stopPropagation(); value.open(); }}>
     <span className="beads-card-meta"><code>{issue.id}</code><span>{priorityLabel(issue.priority)}</span></span>
     <strong>{issue.title}</strong><span className="beads-card-meta"><span>{[issue.type, issue.status].join(' · ')}</span>{value.ready && <span className="beads-badge">{copy.ready}</span>}{value.blocked && <span className="beads-badge">{copy.blocked}</span>}</span>
     {value.density === 'comfortable' && <><span>{issue.assignee || copy.unassigned}</span><span>{issue.labels.join(' · ')}</span><span className="beads-card-preview">{issue.description}</span></>}
   </button>;
 }
+
 export function BoardControls({ model, actions }: BoardProps) {
   return <><fieldset className="beads-controls" disabled={!model.preferencesReady} aria-label={copy.boardFilters} aria-busy={!model.preferencesReady || model.preferencesSaving}>
     <div className="beads-toolbar">
@@ -34,11 +37,14 @@ export function BoardControls({ model, actions }: BoardProps) {
     </div><form className="beads-save-filter" onSubmit={event => { event.preventDefault(); actions.saveFilter(); }}><input aria-label={copy.filterName} placeholder={copy.filterName} maxLength={60} value={model.filterName} onChange={event => actions.filterName(event.target.value)} /><button type="submit" disabled={!model.filterName.trim() || model.preferencesSaving}>{model.preferencesSaving ? copy.saving : copy.save}</button><button type="button" disabled={!model.selectedView || model.preferencesSaving} onClick={actions.deleteView}>{copy.delete}</button></form></div>}
   </fieldset>{model.preferencesError && <aside role="status" aria-label={copy.filterStorage}><p>{model.preferencesError}</p><button type="button" onClick={actions.dismissPreferencesError}>{copy.dismissFilters}</button></aside>}</>;
 }
+
 export function BoardStatus({ model }: BoardProps) {
   return model.error ? <p role="alert" className="error">{model.error}</p> : !model.loaded ? model.loading ? <LoadingIndicator label={copy.loading} /> : <p role="status">{copy.unavailable}</p> : model.total === 0 ? <p role="status">{copy.empty}</p> : model.cards.length === 0 ? <p role="status">{copy.noMatches}</p> : null;
 }
+
 export function BoardDetails({ model, actions, detailsRef, phone = false }: BoardProps & { phone?: boolean }) {
   const issue = model.selected;
+
   return issue && <aside className="beads-detail connection-panel" aria-label={detailsLabel(issue.id)} tabIndex={detailTabIndex} ref={detailsRef} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); actions.close(); } }}>
     <div className="section-heading"><h2>{issue.id}</h2><button onClick={actions.close}>{phone ? copy.back : copy.close}</button></div><h3>{issue.title}</h3>
     <dl className="beads-metadata"><dt>{copy.status}</dt><dd>{issue.status}</dd><dt>{copy.priority}</dt><dd>{priorityLabel(issue.priority)}</dd><dt>{copy.type}</dt><dd>{issue.type}</dd><dt>{copy.assignee}</dt><dd>{issue.assignee || copy.unassigned}</dd><dt>{copy.labels}</dt><dd>{issue.labels.join(', ') || copy.none}</dd>
@@ -47,10 +53,13 @@ export function BoardDetails({ model, actions, detailsRef, phone = false }: Boar
     </dl><h4>{copy.description}</h4><p className="beads-description">{issue.description || copy.noDescription}</p>
   </aside>;
 }
+
 export function BoardPagination({ model, actions }: BoardProps) {
   return model.cards.length > 60 && <nav className="beads-pagination" aria-label={copy.tasks}><button disabled={model.page === 0} onClick={actions.previous}>{copy.previous}</button><span>{pageLabel(model.page, model.cards.length)}</span><button disabled={(model.page + 1) * 60 >= model.cards.length} onClick={actions.next}>{copy.next}</button></nav>;
 }
+
 export function DesktopKanban({ model }: BoardProps) {
   const Theme = model.dark ? WillowDark : Willow;
+
   return model.loaded && !model.error && model.cards.length > 0 && <div className="beads-board-viewport"><Theme><Kanban readonly cards={model.cards} columns={model.columns} cardContent={BeadsCardView} render={{ fixedColumnWidth: true, columnScroll: true, virtualizeCards: true, estimatedCardHeight: model.density === 'compact' ? 150 : 240, cardOverscan: 4 }} /></Theme></div>;
 }

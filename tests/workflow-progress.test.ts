@@ -14,9 +14,11 @@ test('workflow progress binds engine, conversation identity and attempt; Actions
   const paths: string[] = [];
   const result = await readWorkflowProgress(delivery, { id: 123, run_attempt: 1 }, async path => {
     paths.push(path);
+
     return path.includes('/jobs?') ? { total_count: 2, jobs: [{ id: 4, name: 'Development', status: 'in_progress', conclusion: null, started_at: progress.updatedAt, completed_at: null,
       steps: [{ number: 1, name: 'Setup', status: 'completed', conclusion: 'success' }, { number: 2, name: 'Work', status: 'in_progress', conclusion: null }] }] } : { check_runs: [check()] };
   });
+
   expect(result.progress).toEqual(progress); expect(result.jobsPartial).toBe(true);
   expect(result.jobs?.[0].steps?.[1].status).toBe('in_progress');
   expect(paths.some(path => path.includes('/attempts/1/jobs?'))).toBe(true);
@@ -25,6 +27,7 @@ test('workflow progress binds engine, conversation identity and attempt; Actions
 test('foreign check apps, duplicate matches and wrong attempts never become workflow progress', async () => {
   for (const checks of [[{ ...check(), app: { slug: 'other-app' } }], [check(), check()], [{ ...check(), output: { text: '```json\n' + JSON.stringify({ ...progress, executionId: '123-2' }) + '\n```' } }]]) {
     const result = await readWorkflowProgress(delivery, { id: 123, run_attempt: 1 }, async path => path.includes('/jobs?') ? { total_count: 0, jobs: [] } : { check_runs: checks });
+
     expect(result.progress).toBeUndefined(); expect(result.progressState).toBe('unavailable-or-unconfirmed');
   }
 });
@@ -32,8 +35,10 @@ test('foreign check apps, duplicate matches and wrong attempts never become work
 test('revoked progress access preserves independent job status without leaking transport errors', async () => {
   const result = await readWorkflowProgress(delivery, { id: 123, run_attempt: 1 }, async path => {
     if (path.includes('/jobs?')) return { total_count: 0, jobs: [] };
+
     throw Error('PRIVATE auth error');
   });
+
   expect(result.jobs).toEqual([]); expect(result.progress).toBeUndefined(); expect(JSON.stringify(result)).not.toContain('PRIVATE');
 });
 
@@ -41,6 +46,7 @@ test('execution-owned review is tracker-free while legacy Bead/thread ownership 
   const request = { kind: 'review-request', schema_version: 2, request_id: 'delivery-review', revision_id: 'revision-1', workspace: 'workspace',
     execution: { kind: 'development', id: '123-1', process: 'process', thread_id: 'thread' }, thread: 'threads/thread', title: 'Changes', purpose: 'Inspect delivery', question: 'Any findings?',
     status: 'published', change_kind: 'implemented', members: [{ kind: 'document', id: 'delivery', label: 'Changes and analysis', target: { resource: 'threads/thread/delivery.md', version_kind: 'git-blob', version: 'b'.repeat(40), snapshot: 'c'.repeat(40) } }] };
+
   expect(reviewRequestSchema.parse(request).bead_id).toBeUndefined();
   expect(reviewRequestSchema.safeParse({ ...request, thread: 'threads/other' }).success).toBe(false);
   expect(reviewRequestSchema.safeParse({ ...request, bead_id: 'fake-bead' }).success).toBe(false);

@@ -19,12 +19,24 @@ const identity = { id: z.string().uuid(), revision: z.string().uuid(), hostedGra
 const s3Store = new MobilePiStore('s3', AsyncStorage, vault, randomUUID, s3ConfigurationSchema.extend(identity).strict(), ['accessKeyId', 'secretAccessKey', 'sessionToken']);
 const inferenceStore = new MobilePiStore('inference', AsyncStorage, vault, randomUUID, mobileInferenceRecordSchema, mobileInferenceSecretFields);
 const fetcher = createMobileFetch(expoFetch as unknown as typeof fetch, value => nativeTelemetry.http(value));
-const timeout = (ms: number) => { const controller = new AbortController(); setTimeout(() => controller.abort(), ms); return controller.signal; };
+
+const timeout = (ms: number) => { const controller = new AbortController();
+
+  setTimeout(() => controller.abort(), ms);
+
+  return controller.signal; };
+
 const combine = (signals: AbortSignal[]) => {
   const controller = new AbortController();
+
   const abort = () => { controller.abort(); for (const signal of signals) signal.removeEventListener('abort', abort); };
-  for (const signal of signals) { if (signal.aborted) { abort(); break; } signal.addEventListener('abort', abort, { once: true }); }
+
+  for (const signal of signals) { if (signal.aborted) { abort(); break; }
+
+    signal.addEventListener('abort', abort, { once: true }); }
+
   return controller.signal;
 };
+
 export const pi = new MobilePi(new S3Connections(s3Store, fetcher, undefined, undefined, randomUUID, mobileS3Sign, timeout), new InferenceConnections(inferenceStore, fetcher, undefined, randomUUID, timeout, combine));
 nativeTelemetry.configureUpload((destination, batchId, data) => pi.s3.nativeTelemetry(destination, batchId, data));

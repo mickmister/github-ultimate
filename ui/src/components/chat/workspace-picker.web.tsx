@@ -10,6 +10,7 @@ export function WorkspacePicker({ workspaces, selected, onSelect }: WorkspacePic
     </tr></thead>
     <tbody>{workspaces.map(workspace => {
       const active = sameWorkspace(workspace, selected);
+
       return <tr key={JSON.stringify(workspace)} className={`border-b border-border ${active ? 'bg-accent' : ''}`}>
         <td className="p-2 align-top [overflow-wrap:anywhere]">{workspace.workspace}</td>
         <td className="p-2 align-top [overflow-wrap:anywhere]">{workspace.repository}</td>

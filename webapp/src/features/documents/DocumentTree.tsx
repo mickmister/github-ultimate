@@ -9,5 +9,6 @@ export function DocumentTree(props: DocumentBrowserProps) {
   const collection = useMemo(() => createTreeCollection<DocumentTreeNode>({
     rootNode: tree.root, nodeToValue: node => node.id, nodeToString: node => node.name, nodeToChildren: node => node.children ?? [],
   }), [tree]);
+
   return <DocumentTreeView {...props} tree={tree} collection={collection} />;
 }

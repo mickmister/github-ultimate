@@ -4,6 +4,7 @@ import { form, json } from './fixtures';
 import { baseArgs, controls, renderRecord, type StoryArgs } from './render';
 
 const topics = ['Scope', 'Dependencies', 'Compatibility', 'Verification', 'Rollout', 'Recovery'];
+
 function manyQuestions(count: number): TaskForm {
   return {
     ...form, id: `stress_${count}_questions`, title: `${count}-question planning session`,
@@ -26,6 +27,7 @@ const meta = {
   title: 'Corner cases', render: renderRecord, argTypes: controls,
   args: { ...baseArgs, source: json(thirtyQuestions) },
 } satisfies Meta<StoryArgs>;
+
 export default meta;
 type Story = StoryObj<StoryArgs>;
 
@@ -115,6 +117,7 @@ export const AllRequestedAnswersSkipped: Story = {
 };
 
 const longAnswer = 'A saved observation with punctuation, Unicode café 🧪, and a newline.\n'.repeat(250).slice(0, 16000);
+
 export const MaximumLengthSavedAnswer: Story = {
   args: { width: 'phone', stage: 'submitted', source: json({ ...form, id: 'long_saved_answer', title: 'A 16,000-character submitted answer', questions: [{ id: 'report', type: 'textarea', title: 'Investigation report' }] }), seed: { report: longAnswer } },
 };
@@ -133,6 +136,7 @@ const conversationForms = ['Scope and priorities', 'Compatibility decisions', 'V
   goal: `Resolve decision ${index + 1} independently of the other four forms in this PR.`,
   description: 'This form has its own source comment, answers, wizard position, and submitted history. Use the PR workspace to switch between forms.',
 }));
+
 export const TwentyCommentsFiveForms: Story = {
   args: { commentCount: 20, source: json(conversationForms[0]), additionalSources: conversationForms.slice(1).map(json) },
 };

@@ -67,14 +67,17 @@ function TouchableGlassFallback({
   const { fallbackTint: _fallbackTint, fallbackIntensity: _fallbackIntensity, glassEffectStyle: _glassEffectStyle, tintColor: _tintColor, isInteractive: _isInteractive, colorScheme: _colorScheme, animatedProps: _animatedProps, ...viewProps } = rest as Record<string, unknown>;
   const safeViewProps = viewProps as ViewOnlyProps;
   const [pressed, setPressed] = useState(false);
+
   const onTouchBegin = () => {
     setPressed(true);
     onPressIn?.();
   };
+
   const onTouchEnd = () => {
     setPressed(false);
     onPressOut?.();
   };
+
   const onTouchEndSuccess = () => {
     setPressed(false);
     onPress?.();

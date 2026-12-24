@@ -46,7 +46,9 @@ function AttachmentButton({
 
 async function openCamera() {
   const perm = await ImagePicker.requestCameraPermissionsAsync();
+
   if (!perm.granted) return;
+
   await ImagePicker.launchCameraAsync({
     mediaTypes: ["images"],
   });
@@ -54,7 +56,9 @@ async function openCamera() {
 
 async function openPhotos() {
   const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
   if (!perm.granted) return;
+
   await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
   });

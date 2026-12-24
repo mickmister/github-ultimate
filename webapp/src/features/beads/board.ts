@@ -14,12 +14,17 @@ export const statusColumns = [
 ];
 export const text = (value: unknown) => typeof value === 'string' ? value : '';
 export const detailTabIndex = -1;
+
 export function boardIssues(records: BeadsIssue[]): BoardIssue[] {
   const ids = new Set<string>();
+
   return records.map(raw => {
     const id = text(raw.id);
+
     if (!id || ids.has(id)) throw new Error('The snapshot contains a missing or duplicate issue ID. Refresh before browsing.');
+
     ids.add(id);
+
     return {
       id, title: text(raw.title) || '(Untitled issue)', status: text(raw.status) || 'unknown',
       priority: Number.isInteger(raw.priority) && Number(raw.priority) >= 0 && Number(raw.priority) <= 4 ? Number(raw.priority) : null,
@@ -29,9 +34,12 @@ export function boardIssues(records: BeadsIssue[]): BoardIssue[] {
     };
   });
 }
+
 export function resultIds(result?: BeadsResult) { return new Set((result?.issues ?? []).map(issue => text(issue.id))); }
+
 export function filterIssues(issues: BoardIssue[], filters: BoardFilters, ready: Set<string>, blocked: Set<string>) {
   const query = filters.query.trim().toLocaleLowerCase();
+
   return issues.filter(issue => (filters.closed || issue.status !== 'closed')
     && (!query || `${issue.id} ${issue.title} ${issue.description} ${issue.assignee} ${issue.type} ${issue.status} ${issue.labels.join(' ')}`.toLocaleLowerCase().includes(query))
     && (!filters.label || issue.labels.includes(filters.label))

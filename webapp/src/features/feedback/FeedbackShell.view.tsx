@@ -13,8 +13,10 @@ interface Props extends Omit<FeedbackModel, 'api'> {
   submission?: FeedbackSubmission;
   children: ReactNode;
 }
+
 export function FeedbackShellView({ children, active, composer, review, state, notice, commentRef, dockRef, textareaRef, returnFocusEl, portalContainer, selectionPoint, actions, uiSuppressed = false, submission }: Props) {
   const container = portalContainer ? { current: portalContainer } : undefined;
+
   return <>
     <Menu.Root aria-label={copy.commentActions.text} open={!uiSuppressed && Boolean(active)} positioning={{ placement: 'bottom-start', strategy: 'fixed' }}
       onOpenChange={details => { if (!uiSuppressed && !details.open) actions.closeMenu(); }} onSelect={details => actions.select(details.value)}
@@ -72,6 +74,7 @@ export function FeedbackShellView({ children, active, composer, review, state, n
 
 function CaptureDetails({ context, kind }: { context: FeedbackCapture; kind: FeedbackKind }) {
   const resource = context.target.resource;
+
   return <details><summary>{copy.context.text}</summary><p>{context.target.uiPath.join(' → ')}</p>
     <p className="feedback-context-detail">{kind === 'content-comment' ? resource?.path ?? resource?.id : context.target.featureId}</p>
     {resource && <dl className="feedback-context-detail">

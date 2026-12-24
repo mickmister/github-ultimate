@@ -18,11 +18,13 @@ type Props = ViewProps & {
 export default forwardRef<AlohakWebViewHandle, Props>(function AlohakWebView(props, ref) {
   const web = useRef<WebView>(null), documentId = useRef('');
   const configuration = useMemo(() => ({ alohakScope: props.scopeURL }), [props.scopeURL]);
+
   useImperativeHandle(ref, () => ({
     async respond(replyId, data) { web.current?.postMessage(JSON.stringify({ documentId: documentId.current, replyId, data })); },
     goBack() { web.current?.goBack(); }, goForward() { web.current?.goForward(); }, reload() { web.current?.reload(); },
   }), []);
   useEffect(() => { if (props.bootstrap) web.current?.injectJavaScript(props.bootstrap); }, [props.bootstrap]);
+
   return <WebView ref={web} style={props.style} source={{ uri: props.entryURL }}
     injectedJavaScriptObject={configuration} applicationNameForUserAgent="Alohak/1"
     originWhitelist={['https://*']} onShouldStartLoadWithRequest={() => false}
@@ -35,7 +37,9 @@ export default forwardRef<AlohakWebViewHandle, Props>(function AlohakWebView(pro
     onError={() => props.onDocument({ nativeEvent: { state: 'error', documentId: 'unavailable', documentURL: '', message: 'Document load failed; reload to retry.' } })}
     onMessage={({ nativeEvent }) => {
       const event = nativeWebViewEvent(nativeEvent.data);
+
       if (!event) return;
+
       if (event.type === 'document') { documentId.current = event.documentId; props.onDocument({ nativeEvent: event }); }
       else props.onMessage({ nativeEvent: event });
     }} />;

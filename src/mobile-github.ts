@@ -5,6 +5,7 @@ import { ZodError } from 'zod';
 import { workflowOperations } from './workflow-interface';
 
 const contextReads = ['agentGraphql', 'agentTree', 'agentBlob', 'commitCi', 'actionsRead', 'sourceCompare'];
+
 export const mobileGitHubCapabilities = ['workflowScope', 'workflowCapability', 'connections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', ...contextReads, 'beadsServingPacks', 'implicitWorkspaces', 'rememberNavigation', 'reviewWrite', 'reviewQueue', 'qrspiProcessReview', 'qrspiWorkflowProgress', 'mobileReviewTransfer', ...workflowOperations];
 const operations = new Set(['workflowScope', 'workflowCapability', 'discover', 'connections', 'vdConnections', 'repositories', 'probe', 'gitRefs', 'gitCommit', 'gitTree', 'gitBlob', 'gitBlobPart', ...contextReads, 'loadNavigation', 'saveNavigation', 'forgetNavigation', 'documentCache', 'reviewWrite', 'reviewProgress', ...workflowOperations]);
 
@@ -17,21 +18,26 @@ export class MobileGitHub {
     // Invalidate disclosure immediately, before an in-flight HTTP operation
     // releases the engine's serialized queue to a revoke/disconnect operation.
     if (['disconnect', 'remove', 'revokeOrigin', 'selectInstallation'].includes(request.operation)) { this.epoch++; this.cancelTransfers(); }
+
     try { return await this.connections.handle(request); }
     catch (cause) { throw this.publicError(cause); }
   }
   async hosted(documentURL: string, input: unknown, current: () => boolean) {
     try {
       const request = hostedRequestSchema.parse(input);
+
       if (!operations.has(request.operation)) throw new ConnectionError('This operation is not available through the mobile GitHub bridge.');
+
       const epoch = this.epoch;
       const result = await this.connections.handleHosted(documentURL, request, () => current() && epoch === this.epoch);
+
       return request.operation === 'discover' ? { protocolVersion: 1, capabilities: [...mobileGitHubCapabilities, ...(result as { capabilities: string[] }).capabilities.filter(capability => ['persistedWorkspaceCache', 'documentSnapshots'].includes(capability))] } : result;
     } catch (cause) { throw this.publicError(cause); }
   }
   cancelTransfers() { this.transfers.clear(); }
   async transfer(documentURL: string, input: unknown, current: () => boolean) {
     const epoch = this.epoch;
+
     try {
       return await this.transfers.handle(documentURL, input, () => current() && epoch === this.epoch,
         (request, originalCurrent) => this.hosted(documentURL, request, originalCurrent));

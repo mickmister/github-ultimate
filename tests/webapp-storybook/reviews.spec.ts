@@ -7,6 +7,7 @@ async function finishForm(page: Page) {
 
 function pinnedReviewURL() {
   const query = new URLSearchParams({ repository: 'example/storage', workspace: 'reader-workspace', version: 'e'.repeat(40), snapshot: '1'.repeat(40) });
+
   return `/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true#/reviews/reader-01?${query}`;
 }
 
@@ -18,8 +19,10 @@ for (const [device, width, height] of [
   test(`queued content submits through the review on ${device}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     let state: any = { artifacts: [], revision: 1 };
+
     await page.route('**/__review-fixture', async route => {
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
       await route.fulfill({ json: state });
     });
     await page.goto(pinnedReviewURL());
@@ -32,10 +35,12 @@ for (const [device, width, height] of [
     await expect(page.getByRole('status')).toContainText('Draft saved remotely');
     await page.getByRole('button', { name: 'Comments · 1', exact: true }).click();
     const queue = page.getByRole('dialog', { name: 'Queued comments', exact: true });
+
     await expect(queue.getByRole('button', { name: 'Copy Content & clear Content', exact: true })).toHaveCount(0);
     await queue.getByRole('button', { name: 'Submit review feedback', exact: true }).click();
     await expect(queue.getByRole('status')).toContainText('Response saved remotely');
     const response = state.artifacts.find((item: any) => item.value.kind === 'review-response').value;
+
     expect(response.comments).toEqual([expect.objectContaining({ member_id: 'plan', text: 'Submit this pinned document comment.' })]);
     expect(response.request.version).toBe('e'.repeat(40));
     await expect(queue.getByLabel('Comment 1', { exact: true })).toHaveCount(0);
@@ -53,15 +58,19 @@ for (const [device, width, height] of [
     let release!: () => void;
     const listing = new Promise<void>(resolve => { release = resolve; });
     let state: any = { artifacts: [], revision: 1 };
+
     await page.route('**/__review-fixture', async route => {
       if (route.request().headers()['x-review-operation'] === 'list') await listing;
+
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
       await route.fulfill({ json: state });
     });
     await page.goto(pinnedReviewURL());
     await expect(page.getByText('The full target document is pinned to this packet.')).toBeVisible({ timeout: 30000 });
     await page.getByRole('button', { name: 'Zen mode', exact: true }).click();
     const zen = page.getByRole('dialog', { name: 'Reader plan — Zen mode', exact: true });
+
     await expect(zen).toBeVisible();
     release();
     await expect(page.getByRole('region', { name: 'Pinned review preview', exact: true })).toHaveCount(0);
@@ -79,22 +88,30 @@ for (const [device, width, height] of [
 test('failed review submission retains content and feature queues; retry submits only content', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1 };
   let fail = true;
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') {
-      if (fail) { await route.abort('failed'); return; }
+      if (fail) { await route.abort('failed');
+
+        return; }
+
       state = route.request().postDataJSON();
     }
+
     await route.fulfill({ json: state });
   });
   await page.goto(pinnedReviewURL());
+
   for (const kind of ['Content', 'Feature']) {
     await page.getByText('The full target document is pinned to this packet.').click({ button: 'right' });
     await page.getByRole('menuitem', { name: `Comment on ${kind}`, exact: true }).click();
     await page.getByLabel('Your comment').fill(`${kind} stays until its own submission succeeds.`);
     await page.getByRole('button', { name: 'Add to queue', exact: true }).click();
   }
+
   await page.getByRole('button', { name: 'Comments · 2', exact: true }).click();
   const queue = page.getByRole('dialog', { name: 'Queued comments', exact: true });
+
   await queue.getByRole('button', { name: 'Submit review feedback', exact: true }).click();
   await expect(queue.getByRole('alert')).toBeVisible();
   await expect(queue.getByRole('textbox')).toHaveCount(2);
@@ -103,6 +120,7 @@ test('failed review submission retains content and feature queues; retry submits
   await expect(queue.getByRole('status')).toContainText('Response saved remotely');
   await expect(queue.getByLabel('Comment 1', { exact: true })).toHaveValue('Feature stays until its own submission succeeds.');
   const response = state.artifacts.find((item: any) => item.value.kind === 'review-response').value;
+
   expect(response.comments).toEqual([expect.objectContaining({ kind: 'content-comment' })]);
   await expect(queue.getByRole('button', { name: 'Submit review feedback', exact: true })).toBeDisabled();
 });
@@ -111,17 +129,22 @@ for (const exit of ['Back', 'Escape'] as const) {
   test(`leaving document Zen mode with ${exit} before restoration keeps it closed`, async ({ page }) => {
     let release!: () => void;
     const listing = new Promise<void>(resolve => { release = resolve; });
+
     await page.route('**/__review-fixture', async route => {
       if (route.request().headers()['x-review-operation'] === 'list') await listing;
+
       await route.fulfill({ json: { artifacts: [], revision: 1 } });
     });
     await page.goto(pinnedReviewURL());
     await expect(page.getByText('The full target document is pinned to this packet.')).toBeVisible({ timeout: 30000 });
     await page.getByRole('button', { name: 'Zen mode', exact: true }).click();
     const zen = page.getByRole('dialog', { name: 'Reader plan — Zen mode', exact: true });
+
     await expect(zen).toBeVisible();
+
     if (exit === 'Back') await zen.getByRole('button', { name: '← Back', exact: true }).click();
     else await page.keyboard.press('Escape');
+
     await expect(zen).toHaveCount(0);
     release();
     await expect(page.getByRole('region', { name: 'Focused review session', exact: true })).toBeVisible();
@@ -136,14 +159,18 @@ for (const exit of ['Back', 'Escape'] as const) {
 
 test('review inbox does not prefetch member content; opening a detail prefetches all documents, forms and baselines', async ({ page }) => {
   const reads: string[] = [];
+
   await page.route('**/__review-fixture', async route => {
     const resource = route.request().headers()['x-review-resource'];
+
     if (resource) reads.push(JSON.parse(resource).version);
+
     await route.fulfill({ json: { artifacts: [], revision: 1 } });
   });
   await page.goto('/iframe.html?id=web-app-reviews--inbox&viewMode=story&remoteFixture=true');
   await expect(page.getByRole('region', { name: 'Review inbox', exact: true })).toBeVisible({ timeout: 30000 });
   const detail = page.getByRole('link', { name: 'Reader follow-up', exact: true });
+
   await expect(detail).toBeVisible();
   expect(reads).toEqual([]);
   await detail.click();
@@ -157,24 +184,31 @@ test('review inbox does not prefetch member content; opening a detail prefetches
 for (const fullReview of [false, true]) {
   test(`choice notes and multiple suggested-single selections survive remote drafts and ${fullReview ? 'full-review' : 'form-only'} submission`, async ({ page }) => {
     let state: any = { artifacts: [], revision: 1 };
+
     await page.route('**/__review-fixture', async route => {
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
       await route.fulfill({ json: state });
     });
     const url = '/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true';
     const member = fullReview ? 'experience' : 'reader';
     const formButton = fullReview ? 'Review experience' : 'Reader decisions';
+
     await page.goto(url);
+
     if (fullReview) {
       await page.getByRole('button', { name: 'Reader decisions', exact: true }).click();
       await page.getByText('Keep this approach', { exact: true }).click();
     }
+
     await page.getByRole('button', { name: formButton, exact: true }).click();
     const keep = page.locator('[data-ui="review-choice"]').filter({ has: page.getByRole('checkbox', { name: 'Keep this approach', exact: true }) });
+
     await expect(keep.getByRole('heading', { name: 'Pros', exact: true })).toBeVisible();
     await expect(keep.getByRole('heading', { name: 'Cons', exact: true })).toBeVisible();
     await expect(keep.getByText('Retains the verified behavior', { exact: true })).toBeVisible();
     const revise = page.locator('[data-ui="review-choice"]').filter({ has: page.getByRole('checkbox', { name: 'Revise this approach', exact: true }) });
+
     await expect(revise.getByRole('heading', { name: 'Pros', exact: true })).toHaveCount(0);
     await page.getByText('Add note about Keep this approach', { exact: true }).click();
     await page.getByRole('textbox', { name: 'Notes for Keep this approach', exact: true }).fill('Keep the tested behavior.');
@@ -205,6 +239,7 @@ for (const fullReview of [false, true]) {
     await page.getByRole('button', { name: fullReview ? 'Submit full review' : 'Submit just this form', exact: true }).click();
     await expect.poll(() => state.artifacts.filter((item: any) => item.value.kind === 'review-response').length).toBe(1);
     const response = state.artifacts.find((item: any) => item.value.kind === 'review-response').value;
+
     expect(response.forms.find((form: any) => form.member_id === member).answers).toMatchObject({
       decision: { keep: true, revise: true }, decision_keep_more_info: 'Keep the tested behavior.',
       decision_revise_more_info: 'Improve the navigation too.', decision_other_more_info: 'Consider a hybrid.',
@@ -215,28 +250,35 @@ for (const fullReview of [false, true]) {
 
 test('next form retains answers without submitting, and final form submits the full review with locally recovered comments', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1 };
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   const url = '/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true';
+
   await page.goto(url);
   await page.getByText('The full target document is pinned to this packet.').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Comment on Content', exact: true }).click();
   const composer = page.getByRole('dialog', { name: 'Comment on Content', exact: true });
+
   await composer.getByLabel('Your comment').fill('Recover this document comment without a remote draft.');
   await composer.getByRole('button', { name: 'Add to queue', exact: true }).click();
   expect(state.artifacts).toHaveLength(0);
   // A new tab has no answer/session recovery; comments must come from local storage.
   const fresh = await page.context().newPage();
+
   await fresh.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   await fresh.goto(url);
   await expect(fresh.getByRole('button', { name: 'Comments · 1', exact: true })).toBeVisible();
   await fresh.getByRole('button', { name: 'Comments · 1', exact: true }).click();
   const queue = fresh.getByRole('dialog', { name: 'Queued comments', exact: true });
+
   await queue.getByLabel('Comment 1', { exact: true }).fill('Edited locally before submitting.');
   await queue.getByRole('button', { name: 'Close comments', exact: true }).click();
   await fresh.reload();
@@ -261,6 +303,7 @@ test('next form retains answers without submitting, and final form submits the f
   await fresh.getByRole('button', { name: 'Submit full review', exact: true }).click();
   await expect(fresh.getByRole('status')).toContainText('Response saved remotely');
   const response = state.artifacts.find((item: any) => item.value.kind === 'review-response').value;
+
   expect(response.forms).toHaveLength(2);
   expect(response.comments).toEqual([expect.objectContaining({ member_id: 'plan', text: 'Edited locally before submitting.' })]);
   await expect(fresh.locator('.feedback-dock')).toHaveCount(0);
@@ -283,8 +326,10 @@ test('inbox setup discovers repository and workspace without a hidden required f
 test('process submission explains correlated workflow progress and exposes the next checkpoint without resubmitting',async({page})=>{
   let state:any={artifacts:[],revision:1,workflow:{state:'running',checked_at:'2026-11-17T00:00:00Z',dispatch:{state:'dispatched'},run:{id:1,url:'https://github.com/example/source/actions/runs/1',status:'in_progress',conclusion:null}}};
   let saves=0;
+
   await page.route('**/__review-fixture',async route=>{
     if(route.request().method()==='POST'){saves++;state=route.request().postDataJSON();}
+
     await route.fulfill({json:state});
   });
   await page.goto('/iframe.html?id=web-app-reviews--process-context&viewMode=story&remoteFixture=true');
@@ -295,6 +340,7 @@ test('process submission explains correlated workflow progress and exposes the n
   await page.getByRole('button',{name:'Submit just this form',exact:true}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const panel=page.getByRole('region',{name:'Workflow after submission',exact:true});
+
   await expect(panel.getByText('Workflow is running',{exact:true})).toBeVisible();
   await expect(panel.getByRole('link',{name:'Open the correlated workflow run',exact:true})).toHaveAttribute('href','https://github.com/example/source/actions/runs/1');
   state.nextCheckpoint=true;state.workflow={...state.workflow,state:'completed',run:{...state.workflow.run,status:'completed',conclusion:'success'}};
@@ -319,14 +365,19 @@ test('pinned deep links render and preload before targeted saved-state loading, 
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const calls: { operation: string; request?: string; resource?: string }[] = [];
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     const headers = route.request().headers();
     const operation = headers['x-review-operation'];
+
     if (holdListing) {
       calls.push({ operation, request: headers['x-review-request'], resource: headers['x-review-resource'] });
+
       if (operation === 'list') await gate;
     }
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -341,6 +392,7 @@ test('pinned deep links render and preload before targeted saved-state loading, 
   await page.goto(pinnedReviewURL());
   await expect(page.getByRole('heading', { name: 'Reader follow-up', exact: true })).toBeVisible();
   const preview = page.getByRole('region', { name: 'Pinned review preview', exact: true });
+
   await expect(preview.getByText('The full target document is pinned to this packet.')).toBeVisible();
   await expect.poll(() => calls.filter(item => item.resource).length).toBe(4);
   expect(calls[0]).toMatchObject({ operation: 'open', request: 'reader-01' });
@@ -361,8 +413,11 @@ test('pinned deep links render and preload before targeted saved-state loading, 
 
 test('pinned request failure does not fall back to listing the inbox', async ({ page }) => {
   const operations: string[] = [];
+
   await page.route('**/__review-fixture', async route => {
-    const operation = route.request().headers()['x-review-operation']; operations.push(operation);
+    const operation = route.request().headers()['x-review-operation'];
+
+    operations.push(operation);
     await route.fulfill({ status: 503, body: 'Exact request unavailable' });
   });
   await page.goto(pinnedReviewURL());
@@ -375,11 +430,16 @@ test('a background saved-state failure retains the exact preview and retries wit
   let failListing = true;
   const operations: string[] = [];
   let reads = 0;
+
   await page.route('**/__review-fixture', async route => {
     const headers = route.request().headers();
+
     operations.push(headers['x-review-operation']);
+
     if (headers['x-review-resource']) reads++;
+
     if (failListing && headers['x-review-operation'] === 'list') return route.fulfill({ status: 503, body: 'Saved state temporarily unavailable' });
+
     await route.fulfill({ json: { artifacts: [], revision: 1 } });
   });
   await page.goto(pinnedReviewURL());
@@ -399,13 +459,18 @@ test('opening a review downloads every member and baseline before navigation, th
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let blockNewReads = false;
+
   await page.route('**/__review-fixture', async route => {
     const pin = route.request().headers()['x-review-resource'];
+
     if (pin) {
       reads.push(JSON.parse(pin).version);
+
       if (blockNewReads) return route.abort();
+
       await gate;
     }
+
     await route.fulfill({ json: { artifacts: [], revision: 1 } });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -414,6 +479,7 @@ test('opening a review downloads every member and baseline before navigation, th
   release();
   await expect(page.locator('[data-ui="review-content-progress"]')).toHaveText('');
   blockNewReads = true;
+
   for (let pass = 0; pass < 2; pass++) {
     await page.getByRole('button', { name: 'Reader decisions', exact: true }).click();
     await expect(page.locator('.review-form h3')).toHaveText('Reader decisions');
@@ -427,18 +493,25 @@ test('opening a review downloads every member and baseline before navigation, th
     await page.getByRole('button', { name: 'Changes', exact: true }).click();
     await expect(page.locator('[data-change=added]')).toContainText('Remote drafts survive reopening.');
   }
+
   expect(reads).toHaveLength(4);
 });
 
 test('a failed preload leaves other items usable and can be retried independently', async ({ page }) => {
   const reads: string[] = [];
   let failBaseline = true;
+
   await page.route('**/__review-fixture', async route => {
     const header = route.request().headers()['x-review-resource'];
+
     if (header) {
-      const pin = JSON.parse(header); reads.push(pin.version);
+      const pin = JSON.parse(header);
+
+      reads.push(pin.version);
+
       if (failBaseline && pin.version === 'b'.repeat(40)) return route.fulfill({ status: 503, body: 'Unavailable' });
     }
+
     await route.fulfill({ json: { artifacts: [], revision: 1 } });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -462,16 +535,21 @@ for (const width of [1920, 1280, 390]) {
     await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story');
     await page.getByRole('button', { name: 'Baseline', exact: true }).click();
     const originalWidth = (await page.locator('.review-content').boundingBox())!.width;
+
     await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
     const show = page.getByRole('button', { name: 'Show sidebar', exact: true });
+
     await expect(show).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('complementary', { name: 'Review items', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Baseline', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const layout = (await page.locator('.review-layout').boundingBox())!;
     const content = (await page.locator('.review-content').boundingBox())!;
+
     expect(content.x).toBeCloseTo(layout.x);
     expect(content.width).toBeCloseTo(layout.width);
+
     if (width === 1280) expect(content.width).toBeGreaterThan(originalWidth + 200);
+
     await show.click();
     await expect(page.getByRole('button', { name: 'Hide sidebar', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('button', { name: 'Reader decisions', exact: true }).click();
@@ -485,24 +563,31 @@ for (const width of [1920, 1280, 390]) {
   test(`document zen mode keeps comparison, comments and remote drafts usable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     let state: any = { artifacts: [], revision: 1 };
+
     await page.route('**/__review-fixture', async route => {
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
       await route.fulfill({ json: state });
     });
     await page.goto('/iframe.html?id=web-app-reviews--rich-changes&viewMode=story&remoteFixture=true');
     const shell = (await page.locator('.review-workspace').boundingBox())!;
     const padding = await page.locator('.review-workspace').evaluate(node => getComputedStyle(node).paddingLeft);
+
     await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
     await page.getByRole('button', { name: 'Changes', exact: true }).click();
     await page.getByRole('button', { name: 'Zen mode', exact: true }).click();
     const zen = page.getByRole('dialog', { name: 'Reader plan — Zen mode', exact: true });
+
     await expect(zen.getByRole('heading', { name: 'Reader plan', level: 2, exact: true })).toBeFocused();
     expect(await zen.boundingBox()).toMatchObject({ x: 0, y: 0, width, height: 844 });
     const reading = zen.locator('.review-zen-document-content');
+
     expect((await reading.boundingBox())!.x).toBeCloseTo(shell.x);
     expect((await reading.boundingBox())!.width).toBeCloseTo(shell.width);
     expect(await reading.evaluate(node => getComputedStyle(node).paddingLeft)).toBe(padding);
+
     if (width === 1920) expect(shell.x).toBeGreaterThan(100);
+
     expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
     await expect(page.getByRole('link', { name: 'Review inbox', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toHaveCount(0);
@@ -513,14 +598,21 @@ for (const width of [1920, 1280, 390]) {
     await zen.getByRole('button', { name: 'Full document', exact: true }).click();
     await zen.getByText('I have reviewed this item', { exact: true }).click();
     const selection = zen.locator('.markdown-preview strong');
+
     const openMenu = async () => {
       await selection.evaluate(node => {
-        const range = document.createRange(); range.selectNodeContents(node);
-        const selected = getSelection()!; selected.removeAllRanges(); selected.addRange(range);
+        const range = document.createRange();
+
+        range.selectNodeContents(node);
+        const selected = getSelection()!;
+
+        selected.removeAllRanges(); selected.addRange(range);
       });
+
       if (width === 390) await zen.getByRole('button', { name: 'Comment on Reader plan', exact: true }).click();
       else await selection.click({ button: 'right' });
     };
+
     await openMenu();
     await expect(zen.getByRole('menu')).toBeVisible();
     await page.keyboard.press('Escape');
@@ -529,11 +621,13 @@ for (const width of [1920, 1280, 390]) {
     await openMenu();
     await zen.getByRole('menuitem', { name: 'Comment on Content', exact: true }).click();
     const composer = zen.getByRole('dialog', { name: 'Comment on Content', exact: true });
+
     await expect(composer.locator('blockquote')).toHaveText('remote drafts');
     await composer.getByLabel('Your comment').fill('Keep this readable in document zen mode.');
     await composer.getByRole('button', { name: 'Add to queue', exact: true }).click();
     await zen.getByRole('button', { name: 'Comments · 1', exact: true }).click();
     const queue = zen.getByRole('dialog', { name: 'Queued comments', exact: true });
+
     await expect(queue.getByLabel('Comment 1', { exact: true })).toHaveValue('Keep this readable in document zen mode.');
     await page.keyboard.press('Escape');
     await expect(queue).toHaveCount(0);
@@ -541,11 +635,13 @@ for (const width of [1920, 1280, 390]) {
     await zen.getByRole('button', { name: 'Save draft remotely', exact: true }).click();
     await expect(zen.getByRole('status')).toContainText('Draft saved remotely');
     const draft = state.artifacts.find((item: any) => item.value.kind === 'review-draft').value;
+
     expect(draft.progress).toContain('plan');
     expect(draft.comments[0]).toMatchObject({ member_id: 'plan', text: 'Keep this readable in document zen mode.', selection: { text: 'remote drafts', representation: 'rendered-markdown' } });
     await zen.getByRole('button', { name: 'Changes', exact: true }).click();
     await zen.evaluate(node => { node.scrollTop = node.scrollHeight; });
     const back = zen.getByRole('button', { name: '← Back', exact: true });
+
     expect((await back.boundingBox())!.y).toBeLessThan(30);
     expect(await zen.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await back.click();
@@ -567,6 +663,7 @@ test('source document comparisons also work in zen mode', async ({ page }) => {
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   await page.getByRole('button', { name: 'Zen mode', exact: true }).click();
   const zen = page.getByRole('dialog', { name: 'Reader plan — Zen mode', exact: true });
+
   await expect(zen.locator('.monaco-diff-editor')).toBeVisible({ timeout: 30000 });
   await zen.getByRole('button', { name: 'Full document', exact: true }).click();
   await expect(zen.locator('[data-editor-ready=true]')).toBeVisible();
@@ -582,9 +679,11 @@ test('performance capture is available from UI and console and exports local OTL
   await expect.poll(() => page.evaluate(() => window.reviewPerf.summary().some(item => item.operation === 'reviews.load'))).toBe(true);
   await page.getByRole('button', { name: 'Stop performance capture', exact: true }).click();
   const downloading = page.waitForEvent('download');
+
   await page.getByRole('button', { name: 'Export performance JSON', exact: true }).click();
   expect((await downloading).suggestedFilename()).toBe('review-performance.otel.json');
   const exported = await page.evaluate(() => window.reviewPerf.export());
+
   expect(exported.resourceSpans[0].scopeSpans[0].spans.some(span => span.name === 'reviews.load')).toBe(true);
 });
 
@@ -592,13 +691,17 @@ for (const { zenMode, width } of [{ zenMode: false, width: 1280 }, { zenMode: tr
   test(`form comments and unrestricted selections survive remote save and submission${zenMode ? ' in zen mode' : ''} at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     let state: any = { artifacts: [], revision: 1 };
+
     await page.route('**/__review-fixture', async route => {
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
       await route.fulfill({ json: state });
     });
     await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
     await page.getByRole('button', { name: 'Reader decisions', exact: true }).click();
+
     if (zenMode) await page.getByRole('button', { name: 'Zen mode', exact: true }).click();
+
     await expect(page.getByRole('textbox', { name: 'Notes for Keep this approach', exact: true })).toHaveCount(0);
     await page.getByText('Add note about Keep this approach', { exact: true }).click();
     await page.getByRole('textbox', { name: 'Notes for Keep this approach', exact: true }).fill('Keep the tested scope.');
@@ -606,32 +709,46 @@ for (const { zenMode, width } of [{ zenMode: false, width: 1280 }, { zenMode: tr
     await page.getByText('Revise this approach', { exact: true }).click();
     for (const name of ['Keep this approach', 'Revise this approach']) await expect(page.getByRole('checkbox', { name, exact: true })).toBeChecked();
     const description = page.getByText('Continue with the implementation shown in the pinned document.', { exact: true });
+
     await description.evaluate(node => {
-      const range = document.createRange(); range.selectNodeContents(node);
-      const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+      const range = document.createRange();
+
+      range.selectNodeContents(node);
+      const selection = getSelection()!;
+
+      selection.removeAllRanges(); selection.addRange(range);
     });
+
     if (width === 390) await page.getByRole('button', { name: 'Comment on Reader decisions', exact: true }).click();
     else await description.click({ button: 'right' });
+
     await page.getByRole('menuitem', { name: 'Comment on Content', exact: true }).click();
     const composer = page.getByRole('dialog', { name: 'Comment on Content', exact: true });
+
     await expect(composer.locator('blockquote')).toHaveText('Continue with the implementation shown in the pinned document.');
     await composer.getByLabel('Your comment').fill('Clarify the next steps in this form.');
     await composer.getByRole('button', { name: 'Add to queue', exact: true }).click();
     await page.getByRole('button', { name: 'Comments · 1', exact: true }).click();
     const queue = page.getByRole('dialog', { name: 'Queued comments', exact: true });
+
     await expect(queue.getByLabel('Comment 1', { exact: true })).toHaveValue('Clarify the next steps in this form.');
     await page.keyboard.press('Escape');
     await expect(queue).toHaveCount(0);
+
     if (zenMode) await expect(page.getByRole('dialog', { name: 'Reader decisions — Zen mode', exact: true })).toBeVisible();
+
     await page.getByRole('button', { name: 'Save draft remotely', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Draft saved remotely' })).toBeVisible();
     const draft = state.artifacts.find((item: any) => item.value.kind === 'review-draft').value;
+
     expect(draft.forms[0].answers.decision).toMatchObject({ keep: true, revise: true });
     expect(draft.forms[0].answers.decision_keep_more_info).toBe('Keep the tested scope.');
     expect(draft.comments[0]).toMatchObject({ member_id: 'reader', text: 'Clarify the next steps in this form.', selection: { text: 'Continue with the implementation shown in the pinned document.', representation: 'rendered-form' } });
     await page.reload();
     await page.getByRole('button', { name: 'Reader decisions', exact: true }).click();
+
     if (zenMode) await page.getByRole('button', { name: 'Zen mode', exact: true }).click();
+
     for (const name of ['Keep this approach', 'Revise this approach']) await expect(page.getByRole('checkbox', { name, exact: true })).toBeChecked();
     await expect(page.getByRole('textbox', { name: 'Notes for Keep this approach', exact: true })).toHaveValue('Keep the tested scope.');
     await page.getByRole('button', { name: 'Comments · 1', exact: true }).click();
@@ -641,6 +758,7 @@ for (const { zenMode, width } of [{ zenMode: false, width: 1280 }, { zenMode: tr
     await page.getByRole('button', { name: 'Submit just this form', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Response saved remotely' })).toBeVisible();
     const response = state.artifacts.find((item: any) => item.value.kind === 'review-response').value;
+
     expect(response.forms[0].answers.decision).toMatchObject({ keep: true, revise: true });
     expect(response.forms[0].answers.decision_keep_more_info).toBe('Keep the tested scope.');
     expect(response.comments).toEqual(draft.comments);
@@ -657,6 +775,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await page.getByRole('textbox', { name: 'Additional notes', exact: true }).fill('Keep my place and answers in zen mode.');
     await page.getByRole('button', { name: 'Zen mode', exact: true }).click();
     const zen = page.getByRole('dialog', { name: 'Reader decisions — Zen mode', exact: true });
+
     await expect(zen).toBeVisible();
     await expect(zen.getByRole('heading', { name: 'Additional notes', exact: true })).toBeFocused();
     await expect(page.getByRole('link', { name: 'Review inbox', exact: true })).toHaveCount(0);
@@ -664,18 +783,23 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await expect(zen.getByRole('button', { name: /Comments ·/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Check for updates and receipts' })).toHaveCount(0);
     const bounds = (await zen.boundingBox())!;
+
     expect(bounds).toMatchObject({ x: 0, y: 0, width: viewport.width, height: viewport.height });
     expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+
     for (let index = 0; index < 6; index++) {
       await page.keyboard.press('Tab');
       // Native dialogs may hand focus to browser chrome between tab cycles,
       // represented by body; no background application control may receive it.
       expect(await zen.evaluate(node => node.contains(document.activeElement) || document.activeElement === document.body)).toBe(true);
     }
+
     await zen.evaluate(node => { node.scrollTop = node.scrollHeight; });
     const back = zen.getByRole('button', { name: '← Back', exact: true });
+
     await expect(back).toHaveCount(1);
     const position = (await back.boundingBox())!;
+
     expect(position.y).toBeGreaterThanOrEqual(0);
     expect(position.y).toBeLessThan(30);
     expect(position.x).toBeLessThan(30);
@@ -686,6 +810,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await zen.getByRole('button', { name: 'Previous question', exact: true }).click();
     await expect(zen.getByRole('checkbox', { name: 'Keep this approach', exact: true })).toBeChecked();
     const heading = zen.getByRole('heading', { name: 'Next steps', exact: true });
+
     await expect(heading).toBeFocused();
     expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await back.boundingBox())!.y + position.height);
     await zen.getByRole('button', { name: 'Next question', exact: true }).click();
@@ -704,8 +829,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
 
 test('zen mode shows successful submission and transport failures without leaving the form', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1, failSecond: true };
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -731,8 +858,10 @@ test('zen mode shows successful submission and transport failures without leavin
 
 test('remote draft survives a fresh page, two packets stay isolated, and update does not rebind answers', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1 };
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -764,8 +893,10 @@ test('remote draft survives a fresh page, two packets stay isolated, and update 
 });
 test('partial form failure retains the successful response receipt', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1, failSecond: true };
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -784,8 +915,10 @@ test('partial form failure retains the successful response receipt', async ({ pa
 });
 test('failed submission reload restores answers and exact pending response without auto-submit', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1, failSecond: true };
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -795,6 +928,7 @@ test('failed submission reload restores answers and exact pending response witho
   await page.getByRole('button', { name: 'Submit just this form', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Second form transport unavailable');
   const pending = await page.evaluate(() => JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find(key => key.startsWith('review-answer-recovery:'))!)!).pending.id);
+
   expect(state.artifacts).toHaveLength(0);
   state.failSecond = false;
   await page.reload();
@@ -819,6 +953,7 @@ test('pinned Markdown changes render rich text and the baseline remains inspecta
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story');
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   const changes = page.getByRole('region', { name: 'Document changes', exact: true });
+
   await expect(changes.locator('[data-change=removed]')).toContainText('The baseline had browser-only drafts.');
   await expect(changes.locator('[data-change=added]')).toContainText('Remote drafts survive reopening.');
   await expect(changes.getByRole('heading', { name: 'Reader plan', exact: true })).toBeVisible();
@@ -835,6 +970,7 @@ for (const width of [1280, 390]) {
     const changes = page.getByRole('region', { name: 'Document changes', exact: true });
     const removed = changes.locator('[data-change=removed]');
     const added = changes.locator('[data-change=added]');
+
     await expect(changes.getByRole('heading', { name: 'Reader plan', exact: true })).toHaveCount(1);
     await expect(removed.locator('strong')).toHaveText('local drafts');
     await expect(added.locator('strong')).toHaveText('remote drafts');
@@ -867,6 +1003,7 @@ test('identical Markdown revisions show one readable document and a no-changes s
   await page.goto('/iframe.html?id=web-app-reviews--unchanged&viewMode=story');
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   const changes = page.getByRole('region', { name: 'Document changes', exact: true });
+
   await expect(changes.getByRole('status')).toHaveText('No rendered changes between these pinned revisions.');
   await expect(changes.locator('[data-change=added], [data-change=removed]')).toHaveCount(0);
   await expect(changes.getByRole('heading', { name: 'Reader plan', exact: true })).toHaveCount(1);
@@ -880,8 +1017,10 @@ test('non-Markdown changes retain the read-only source diff', async ({ page }) =
 });
 test('repeated packet submission preserves the original receipt without a second response', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1 };
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -894,8 +1033,10 @@ test('repeated packet submission preserves the original receipt without a second
 });
 test('submitted answers take precedence over an older saved draft after reopen', async ({ page }) => {
   let state: any = { artifacts: [], revision: 1 };
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
@@ -922,6 +1063,7 @@ test('phone question navigation preserves answers, scrolls and focuses the new q
   await page.getByRole('button', { name: 'Reader decisions', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Additional notes', exact: true })).toHaveCount(0);
   const checkbox = page.getByRole('checkbox', { name: 'Keep this approach', exact: true });
+
   await page.getByText('Keep this approach', { exact: true }).click();
   await checkbox.focus();
   await checkbox.press('Space');
@@ -929,11 +1071,13 @@ test('phone question navigation preserves answers, scrolls and focuses the new q
   await checkbox.press('Space');
   const control = page.locator('.review-checkbox').first().locator('[data-part=control]');
   const size = (await control.boundingBox())!;
+
   expect(size.width).toBe(24);
   expect(size.height).toBe(24);
   expect((await page.locator('.review-checkbox').first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await page.getByRole('button', { name: 'Next question', exact: true }).click();
   const heading = page.getByRole('heading', { name: 'Additional notes', exact: true });
+
   await expect(heading).toBeFocused();
   expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(0);
   expect((await heading.boundingBox())!.y).toBeLessThan(80);
@@ -951,19 +1095,24 @@ test('document progress appears only after load, stays above content, and is opt
   const loading = new Promise<void>(resolve => { release = resolve; });
   let state: any = { artifacts: [], revision: 1 };
   let reads = 0;
+
   await page.route('**/__review-fixture', async route => {
     if (route.request().method() === 'POST') state = route.request().postDataJSON();
+
     // Resolve the listing, then deterministically hold document reads. Inspecting
     // the DOM in this handler races the very loading state being tested.
     if (route.request().method() === 'GET' && ++reads > 1) await loading;
+
     await route.fulfill({ json: state });
   });
   await page.goto('/iframe.html?id=web-app-reviews--focused&viewMode=story&remoteFixture=true');
   await expect(page.getByText('Loading Reader plan…', { exact: true })).toBeVisible({ timeout: 30000 });
   const marker = page.getByRole('checkbox', { name: 'I have reviewed this item', exact: true });
+
   await expect(marker).toHaveCount(0);
   release();
   const document = page.getByText('The full target document is pinned to this packet.');
+
   await expect(document).toBeVisible();
   await expect(marker).not.toBeChecked();
   expect((await page.locator('.review-progress').boundingBox())!.y).toBeLessThan((await document.boundingBox())!.y);

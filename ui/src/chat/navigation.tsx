@@ -1,11 +1,14 @@
 import { useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { useConversations } from './provider';
+
 export function ChatNavigation({ onNavigate }: { onNavigate?: () => void }) {
   'use no memo'; // Controller mutations are signaled by its external-store version.
   const controller = useConversations(true);
   const router = useRouter();
+
   const navigate = () => { router.replace(controller.route()); onNavigate?.(); };
+
   return <View className="gap-2 p-4">
     <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => { controller.create(); navigate(); }}><Text className="text-foreground">New chat</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={() => { void controller.refreshCatalog(); }}><Text className="text-muted-foreground">Refresh chats</Text></Pressable>

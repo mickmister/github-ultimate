@@ -11,20 +11,24 @@ class IndexedStore<Record extends { id: string }> {
   constructor(private storeName: string) {}
   private database = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('github-ultimate-credentials', 4);
+
     request.onupgradeneeded = () => {
       for (const name of ['connections', 's3Connections', 'vdConnections', 'vdDeliveries', 'inferenceConnections']) if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' });
     };
+
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(new Error('Credential storage unavailable.'));
   });
 
   private async run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     const db = await this.database;
+
     return new Promise((resolve, reject) => {
       // Credentials/grants must survive the same restart as the cached data
       // they authorize. Completion must include the disk flush for writes.
       const transaction = db.transaction(this.storeName, mode, { durability: 'strict' });
       const request = action(transaction.objectStore(this.storeName));
+
       transaction.oncomplete = () => resolve(request.result);
       transaction.onabort = transaction.onerror = () => reject(new Error('Credential storage operation failed.'));
     });

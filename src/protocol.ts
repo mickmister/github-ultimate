@@ -24,29 +24,43 @@ const formSchema = z.object({
   questions: z.array(question).min(1).max(60),
 }).strict().superRefine((form, ctx) => {
   const names = new Set(['next_instruction', 'allow_code_file_changes', 'additional_notes_more_info']);
+
   for (const q of form.questions) {
     const generated = [q.id];
+
     if (q.id !== 'additional_notes') generated.push(`${q.id}_more_info`);
+
     if (q.type === 'choices') for (const c of q.choices) generated.push(`${q.id}_${c.id}_more_info`);
+
     for (const name of generated) {
       if (names.has(name)) ctx.addIssue({ code: 'custom', message: `Duplicate or reserved answer field: ${name}` });
+
       names.add(name);
     }
+
     if (q.type !== 'choices') continue;
+
     const choices = new Set(q.choices.map(c => c.id));
+
     if (choices.size !== q.choices.length) ctx.addIssue({ code: 'custom', message: `Duplicate choice in ${q.id}` });
+
     const grouped = new Set<string>();
     const groups = new Set<string>();
+
     for (const g of q.choiceGroups ?? []) {
       if (groups.has(g.id)) ctx.addIssue({ code: 'custom', message: `Duplicate group: ${g.id}` });
+
       groups.add(g.id);
+
       for (const name of g.choiceIds) {
         if (!choices.has(name) || grouped.has(name)) ctx.addIssue({ code: 'custom', message: `Invalid or repeated grouped choice: ${name}` });
+
         grouped.add(name);
       }
     }
   }
 });
+
 export const statuses = ['submitted', 'queued', 'running', 'needs-input', 'ready-for-review', 'failed', 'cancelled', 'done'] as const;
 const bead = z.object({ id: reference, title: text, status: z.enum(['open', 'in_progress', 'blocked', 'closed']), dependencies: z.array(reference).max(100).optional() }).strict();
 const snapshotSchema = z.object({
@@ -58,6 +72,7 @@ const snapshotSchema = z.object({
   formula: text.optional(), gascity_version: text.optional(), head_sha: z.string().regex(/^[a-f0-9]{7,64}$/i).optional(),
   summary: text.optional(), beads: z.array(bead).max(300).default([]),
 }).strict();
+
 export type TaskForm = z.infer<typeof formSchema>;
 export type Question = TaskForm['questions'][number];
 export type Snapshot = z.infer<typeof snapshotSchema>;
@@ -70,41 +85,59 @@ const responseSchema = z.object({
   omitted_questions: z.array(id).max(60).optional(),
   answers: z.record(z.string().max(250), z.union([text, z.boolean(), z.record(id, z.boolean())])).refine(value => Object.keys(value).length <= 400, 'Too many answer fields'),
 }).strict().refine(value => value.allow_code_file_changes === (value.intent === 'approved-next-steps'), 'Response intent and permission must agree');
+
 export type ResponseRecord = z.infer<typeof responseSchema>;
 export type RecordData = TaskForm | Snapshot | ResponseRecord;
 export type Answers = Record<string, string | boolean | Record<string, boolean>>;
 
 export function parseRecord(raw: string): RecordData {
   if (raw.length > 100000) throw new Error('Record exceeds 100 KB.');
+
   let body = raw.trim();
   let instructions = '';
+
   if (body.startsWith('---\n') || body.startsWith('---\r\n')) {
     const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/.exec(body);
+
     if (!match) throw new Error('Unclosed YAML frontmatter.');
+
     body = match[1]; instructions = match[2]?.trim() ?? '';
   }
+
   const doc = parseDocument(body, { uniqueKeys: true, strict: true });
+
   if (doc.errors.length) throw new Error(doc.errors[0].message);
+
   const value: unknown = doc.toJS({ maxAliasCount: 0 });
+
   // Reject deeply nested input before schema traversal and prohibit alias expansion above.
   function depth(v: unknown, n = 0): void {
     if (n > 16) throw new Error('Record nesting exceeds 16 levels.');
+
     if (v && typeof v === 'object') for (const item of Object.values(v)) depth(item, n + 1);
   }
+
   depth(value);
+
   // Historical pinned forms retain their original bytes. The retired authoring
   // field is ignored on read; submission permission always belongs to the human.
   if (value && typeof value === 'object' && 'format' in value && value.format === 'standard') delete (value as Record<string, unknown>).allowCodeFileChanges;
+
   const record = z.union([formSchema, snapshotSchema, responseSchema]).parse(value);
+
   if ('format' in record && instructions) record.description = [record.description, instructions].filter(Boolean).join('\n\n');
+
   return record;
 }
 
 export function omittedQuestions(form: TaskForm, answers: Answers): string[] {
   return form.questions.filter(q => {
     const value = answers[q.id];
+
     if (q.type !== 'choices') return q.required && (typeof value !== 'string' || !value.trim());
+
     const selected = value && typeof value === 'object' ? value : {};
+
     return (q.required || q.choiceGroups?.some(g => g.mode === 'exactlyOne')) && !choiceOptions(form, q).some(c => selected[c.id]);
   }).map(q => q.id);
 }
@@ -112,38 +145,54 @@ export function omittedQuestions(form: TaskForm, answers: Answers): string[] {
 export function validateAnswers(form: TaskForm, answers: Answers, options: { allowUnanswered?: boolean } = {}): string[] {
   const errors: string[] = [];
   const allowed = new Set(['additional_notes', 'next_instruction']);
+
   for (const q of form.questions) {
     allowed.add(q.id);
+
     if (q.id !== 'additional_notes') allowed.add(`${q.id}_more_info`);
+
     if (q.type === 'choices') for (const c of choiceOptions(form, q)) allowed.add(`${q.id}_${c.id}_more_info`);
   }
+
   for (const [name, value] of Object.entries(answers)) {
     if (!allowed.has(name)) errors.push(`Unknown answer field: ${name}.`);
+
     const q = form.questions.find(q => q.id === name);
+
     if (q?.type !== 'choices' && (typeof value !== 'string' || value.length > (name === 'next_instruction' ? 8000 : 16000))) errors.push(`Invalid text answer: ${name}.`);
   }
+
   for (const q of form.questions) {
     const value = answers[q.id];
+
     if (q.type !== 'choices') {
       if (!options.allowUnanswered && q.required && (typeof value !== 'string' || !value.trim())) errors.push(`${q.title}: enter an answer.`);
+
       continue;
     }
+
     const selected = value && typeof value === 'object' ? value : {};
     const choices = choiceOptions(form, q);
+
     if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value) || Object.entries(selected).some(([name, selected]) => !choices.some(c => c.id === name) || typeof selected !== 'boolean'))) errors.push(`${q.title}: invalid choice answer.`);
+
     if (!options.allowUnanswered && (q.required || q.choiceGroups?.some(g => g.mode === 'exactlyOne')) && !choices.some(c => selected[c.id])) errors.push(`${q.title}: select an option.`);
   }
+
   return errors;
 }
 
 export async function revisionOf(raw: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+
   return [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('');
 }
 
 export function composeResponse(form: TaskForm, answers: Answers, source: { repository: string; number: number; comment_id: string; revision: string }, approved: boolean, options: { allowUnanswered?: boolean } = {}): string {
   const errors = validateAnswers(form, answers, options);
+
   if (errors.length) throw new Error(errors.join('\n'));
+
   const allow = approved;
   const payload = {
     schema_version: 1, kind: 'response', response_id: `response-${crypto.randomUUID()}`,
@@ -155,16 +204,22 @@ export function composeResponse(form: TaskForm, answers: Answers, source: { repo
   };
   const title = inlineText(form.title);
   const comment = `/github-ultimate ${allow ? 'approve' : 'discuss'}\n\n${allow ? 'Approved for next steps' : 'Continue discussion — do not implement yet'}: ${title}\n\n<details>\n<summary>Submitted answers · GitHub Ultimate</summary>\n\n${answersMarkdown(form, answers)}\n### Structured response\n\n\`\`\`github-response\n${JSON.stringify(payload, null, 2)}\n\`\`\`\n\n</details>`;
+
   if (comment.length > 65000) throw new Error('Response is too large for a GitHub comment. Shorten your answers or notes.');
+
   return comment;
 }
 
 export function safeLink(value: string | undefined, type: 'run' | 'dashboard', repository: string): string | undefined {
   if (!value) return;
+
   try {
     const url = new URL(value);
+
     if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) return;
+
     if (type === 'run' && url.hostname === 'github.com' && url.pathname.startsWith(`/${repository}/actions/runs/`) && /^\d+(?:\/attempts\/\d+)?\/?$/.test(url.pathname.split('/actions/runs/')[1])) return url.href;
+
     if (type === 'dashboard' && /^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/i.test(url.hostname)) return url.href;
   } catch { /* Untrusted URLs are displayed only as unavailable. */ }
 }

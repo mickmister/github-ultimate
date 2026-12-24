@@ -26,19 +26,29 @@ export async function beadsRuntime(page: Page, hold = false) {
     };
     window.piWebExtension = createPiWebRuntime(new PiBeads(bridgeRequest, open));
   `, resolveDir: resolve('.') }, bundle: true, format: 'esm', platform: 'browser', target: ['chrome120', 'safari16.4'], write: false, metafile: true, plugins: [portableDevframePlugin], define: { WORKFLOW_WORKER_URL: JSON.stringify(`./${worker}`) } });
+
   assertPortableDevframeBundle(result, { allowPiProviderEnv: true });
   await page.route('**/extension-runtime.js?*', route => route.fulfill({ contentType: 'text/javascript', body: result.outputFiles[0].text }));
   await page.addInitScript(held => {
     Object.assign(window, { holdBeads: held });
     window.githubUltimateStorageAdapter = { protocolVersion: 1, backend: 'browser', async request(input) {
       const snapshot = JSON.parse(localStorage.getItem('fixture-beads-settings') ?? '{"revision":0,"entries":[]}');
+
       if (input.operation === 'kvSnapshot') return snapshot;
+
       const entries = new Map<string, string>(snapshot.entries);
+
       if (input.operation === 'kvSet') entries.set(input.key, input.value);
+
       if (input.operation === 'kvRemove') entries.delete(input.key);
+
       if (input.operation === 'kvClear') entries.clear();
+
       const next = { revision: snapshot.revision + 1, entries: [...entries] };
-      localStorage.setItem('fixture-beads-settings', JSON.stringify(next)); return next;
+
+      localStorage.setItem('fixture-beads-settings', JSON.stringify(next));
+
+        return next;
     } };
   }, hold);
 }

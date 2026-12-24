@@ -12,9 +12,11 @@ interface Props {
     clickText(event: MouseEvent<HTMLDivElement>): void;
   };
 }
+
 export function FeedbackAnnotationsView({ id, children, comments, allItems, activeId, layout, representation, canChangeRepresentation, contentRef, bodyRef, actions }: Props) {
   const number = (commentId: string) => allItems.findIndex(item => item.id === commentId) + 1;
   const ordered = [...comments].sort((left, right) => (layout.positions.find(position => position.id === left.id)?.top ?? Infinity) - (layout.positions.find(position => position.id === right.id)?.top ?? Infinity));
+
   return <div className={`feedback-annotated-document${comments.length ? ' has-comments' : ''}`}>
     <div className="feedback-document-body" ref={bodyRef} tabIndex={-1} style={{ minHeight: Math.max(0, ...layout.positions.filter(position => !position.status).map(position => position.markerTop + 48)) }}>
       <div ref={contentRef} data-feedback-content="true" onClick={actions.clickText}>{children}</div>
@@ -30,6 +32,7 @@ export function FeedbackAnnotationsView({ id, children, comments, allItems, acti
       <ol>{ordered.map(item => {
         const position = layout.positions.find(value => value.id === item.id);
         const selectedElsewhere = item.context.selection && item.context.selection.representation !== representation;
+
         return <li key={item.id} className={`feedback-inline-comment${activeId === item.id ? ' is-active' : ''}`} style={{ top: position?.top ?? 42 }}
           id={`${id}-${item.id}`} ref={element => actions.cardRef(item.id, element)} tabIndex={-1} onFocusCapture={() => actions.activate(item.id)}>
           <h3>Comment {number(item.id)} <small>· {item.kind === 'content-comment' ? 'Content' : 'Feature'}</small></h3>

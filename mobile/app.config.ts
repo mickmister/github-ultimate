@@ -4,11 +4,13 @@ import { execFileSync } from 'node:child_process';
 // Resolve the source while producing the bundle/update, never from the hosted
 // deployment. EAS workers may receive an archive without its .git directory.
 let buildCommit: string;
+
 try {
   buildCommit = execFileSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 } catch {
   buildCommit = process.env.EAS_BUILD_GIT_COMMIT_HASH ?? '';
 }
+
 if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(buildCommit)) buildCommit = 'unavailable';
 
 const projectId = process.env.EXPO_PROJECT_ID || 'c198f19d-590b-4362-85f8-9e48c34db45a';
@@ -26,4 +28,5 @@ const config: ExpoConfig = {
   runtimeVersion: { policy: 'fingerprint' },
   updates: projectId ? { url: `https://u.expo.dev/${projectId}` } : { enabled: false },
 };
+
 export default config;

@@ -9,6 +9,7 @@ export function AppearanceHeader({ model: m }: CustomizationProps) {
     <dl><div><dt>{copy.savedTheme}</dt><dd>{m.saved.name}</dd></div><div><dt>{copy.activeTheme}</dt><dd>{m.active.name}</dd></div></dl>
   </header>;
 }
+
 export function AppearanceFeedback({ model: m }: CustomizationProps) {
   return <div className="appearance-feedback">
     {m.external && <section role="alert" className="appearance-conflict"><strong>{copy.external}</strong><span>{copy.overwrite}</span><div className="appearance-actions"><button disabled={m.busy} onClick={m.actions.useSaved}>{copy.useSaved}</button><button disabled={m.busy} onClick={m.actions.keepDraft}>{copy.keepDraft}</button></div></section>}
@@ -16,6 +17,7 @@ export function AppearanceFeedback({ model: m }: CustomizationProps) {
     <div role="status">{m.notice}</div>
   </div>;
 }
+
 export function ThemeBasics({ model: m }: CustomizationProps) {
   return <section id="appearance-theme" className="appearance-card"><h2>{copy.basics}</h2>
     <fieldset disabled={!m.ready || m.busy}>
@@ -26,8 +28,11 @@ export function ThemeBasics({ model: m }: CustomizationProps) {
     {!m.draft && <div className="appearance-error">{copy.invalid}</div>}
   </section>;
 }
+
 export function ThemeGroups({ model: m }: CustomizationProps) {
-  return <>{settingGroups.map((group, index) => <details id={`appearance-group-${index}`} key={group.title} className="appearance-card appearance-group" open={m.expanded[group.title] ?? false} onToggle={event => { const open = event.currentTarget.open; if (open !== (m.expanded[group.title] ?? false)) m.actions.toggle(group.title, open); }}>
+  return <>{settingGroups.map((group, index) => <details id={`appearance-group-${index}`} key={group.title} className="appearance-card appearance-group" open={m.expanded[group.title] ?? false} onToggle={event => { const open = event.currentTarget.open;
+
+    if (open !== (m.expanded[group.title] ?? false)) m.actions.toggle(group.title, open); }}>
     <summary>{group.title}</summary><fieldset disabled={!m.ready || !m.draft || m.busy} className="customization-grid">{group.fields.map(field => <div key={field.token} className="customization-setting">
       <label htmlFor={`theme-${field.token}`}>{field.label}</label><div className="customization-token-input">
         {field.color && <input ref={m.controlRef(`color-${field.token}`)} type="color" aria-label={`${copy.pick} ${field.label.toLowerCase()}`} disabled={!m.colorValues[field.token]} value={m.colorValues[field.token] ?? '#000000'} onChange={event => m.actions.token(field.token, event.target.value)} />}
@@ -36,16 +41,24 @@ export function ThemeGroups({ model: m }: CustomizationProps) {
       </div></div>)}</fieldset>
   </details>)}</>;
 }
+
 export function ThemeAdvanced({ model: m }: CustomizationProps) {
-  return <details id="appearance-advanced" className="appearance-card appearance-group" open={m.expanded.advanced ?? false} onToggle={event => { const open = event.currentTarget.open; if (open !== (m.expanded.advanced ?? false)) m.actions.toggle('advanced', open); }}>
+  return <details id="appearance-advanced" className="appearance-card appearance-group" open={m.expanded.advanced ?? false} onToggle={event => { const open = event.currentTarget.open;
+
+    if (open !== (m.expanded.advanced ?? false)) m.actions.toggle('advanced', open); }}>
     <summary>{copy.advanced}</summary><div className="appearance-advanced-content">
       <label htmlFor="ui-customization-css">{copy.css}</label><textarea id="ui-customization-css" ref={m.controlRef('css')} disabled={!m.ready || !m.draft || m.busy} rows={5} spellCheck={false} value={m.draft?.css ?? ''} onChange={event => m.actions.css(event.target.value)} />
       <label htmlFor="ui-customization-json">{copy.json}</label><textarea id="ui-customization-json" ref={m.controlRef('json')} disabled={!m.ready || m.busy} rows={14} spellCheck={false} value={m.json} onChange={event => m.actions.setJSON(event.target.value)} />
       <small>{copy.advancedHelp}</small><div className="appearance-actions"><button disabled={m.busy} onClick={m.actions.download}>{copy.export}</button><button disabled={m.busy} onClick={m.actions.useSaved}>{copy.useSaved}</button></div>
-      <label>{copy.import}<input type="file" accept="application/json,.json" disabled={m.busy} onChange={event => { const file = event.target.files?.[0]; if (file) void m.actions.import(file); event.target.value = ''; }} /></label>
+      <label>{copy.import}<input type="file" accept="application/json,.json" disabled={m.busy} onChange={event => { const file = event.target.files?.[0];
+
+        if (file) void m.actions.import(file);
+
+        event.target.value = ''; }} /></label>
     </div>
   </details>;
 }
+
 export function AppearancePreview({ model: m }: CustomizationProps) {
   return <aside className="appearance-preview appearance-card" aria-label={copy.previewHeading}><h2>{copy.previewHeading}</h2>
     <span className="appearance-status">{m.previewing ? m.previewMatchesDraft ? copy.previewActive : copy.previewOlder : copy.saved}</span>
@@ -53,6 +66,7 @@ export function AppearancePreview({ model: m }: CustomizationProps) {
     <button disabled={!m.previewing || m.busy} onClick={m.actions.cancel}>{copy.cancel}</button>
   </aside>;
 }
+
 export function AppearanceActions({ model: m }: CustomizationProps) {
   return <footer className="appearance-toolbar" aria-label={copy.title}><div className="appearance-actions">
     <button disabled={!m.ready || !m.draft || !!m.validationError || m.busy || (m.previewing && m.previewMatchesDraft)} onClick={() => void m.actions.preview()}>{copy.preview}</button>
@@ -61,6 +75,7 @@ export function AppearanceActions({ model: m }: CustomizationProps) {
     {m.canUndo && <button disabled={m.busy} onClick={m.actions.undo}>{copy.undo}</button>}
   </div></footer>;
 }
+
 export function AppearanceSections({ model: m }: CustomizationProps) {
   return <nav className="appearance-sections" aria-label={copy.sections}><button type="button" onClick={() => m.actions.section('appearance-theme')}>{copy.basics}</button>{settingGroups.map((group, index) => <button type="button" key={group.title} onClick={() => m.actions.section(`appearance-group-${index}`, group.title)}>{group.title}</button>)}<button type="button" onClick={() => m.actions.section('appearance-advanced', 'advanced')}>{copy.advanced}</button></nav>;
 }

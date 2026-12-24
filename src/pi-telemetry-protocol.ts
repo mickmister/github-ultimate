@@ -15,9 +15,10 @@ const span = z.object({
   startTimeUnixNano: z.string().regex(/^\d{1,20}$/), endTimeUnixNano: z.string().regex(/^\d{1,20}$/),
   attributes, status: z.object({ code: z.union([z.literal(1), z.literal(2)]) }).strict(),
 }).strict();
+
 /** OTLP/JSON ExportTraceServiceRequest, deliberately restricted to performance metadata. */
 export const piTelemetrySchema = z.object({ resourceSpans: z.array(z.object({
   resource: z.object({ attributes }).strict(),
   scopeSpans: z.array(z.object({ scope: z.object({ name: z.enum(['pi-agent-performance', 'mobile-app-performance', 'pi-client-performance']), version: z.literal('1') }).strict(), spans: z.array(span).min(1).max(maxPiTelemetrySpans + 1) }).strict()).length(1),
-}).strict()).length(1) }).strict();
+  }).strict()).length(1) }).strict();
 export type PiTelemetryData = z.infer<typeof piTelemetrySchema>;

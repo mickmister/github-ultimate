@@ -7,20 +7,30 @@ import type { PublicVdConnection, VdDraft, VdSettingsRequest } from '../src/vd-p
 import { ConnectionDiagnostics } from './ConnectionDiagnostics';
 
 const fresh = (): VdDraft => ({ name: '', origin: '', headers: [] });
+
 export default function VdConnections({ grant }: { grant?: MobileGrant }) {
   const [records, setRecords] = useState<PublicVdConnection[]>([]), [draft, setDraft] = useState<VdDraft>(fresh);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
+
   async function reload() { setRecords(await vd.handle({ operation: 'list' }) as PublicVdConnection[]); }
+
   useEffect(() => { void reload().catch(() => setNotice('Unlock the device to read VD settings.')); }, []);
+
   async function run(request: VdSettingsRequest) {
     setBusy(true); setNotice('');
+
     try {
       const value = await vd.handle(request) as { message?: string };
+
       if (request.operation === 'save') setDraft(fresh());
+
       setNotice(value?.message ?? 'VD settings updated.'); await reload();
     } catch (error) { setNotice(error instanceof Error && error.name !== 'ZodError' ? error.message : 'VD settings unavailable.'); }
-    finally { if (request.operation === 'save') setDraft(current => ({ ...current, headers: current.headers.map(header => header.mode === 'secret' ? { name: header.name, mode: header.mode } : header) })); setBusy(false); }
+    finally { if (request.operation === 'save') setDraft(current => ({ ...current, headers: current.headers.map(header => header.mode === 'secret' ? { name: header.name, mode: header.mode } : header) }));
+
+      setBusy(false); }
   }
+
   return <View style={styles.section}>
     <Text accessibilityRole="header">VD / Vibe Kanban connections</Text>
     <Text>Connect a VD instance for all accessible workspaces. Each review request selects its originating workspace and session. Headers stay in native secure storage.</Text>
@@ -47,4 +57,5 @@ export default function VdConnections({ grant }: { grant?: MobileGrant }) {
     </View>)}
   </View>;
 }
+
 const styles = StyleSheet.create({ section: { paddingVertical: 12, gap: 8 }, card: { borderWidth: 1, padding: 8, gap: 8 }, input: { borderWidth: 1, padding: 10 } });

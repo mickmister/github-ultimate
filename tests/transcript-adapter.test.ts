@@ -8,12 +8,14 @@ const assistant = {
   role: 'assistant', api: 'openai-completions', provider: 'extension', model: 'model', timestamp: 1, stopReason: 'toolUse',
   usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 } satisfies Omit<AssistantMessage, 'content'>;
+
 test('published SDK messages adapt without mutating canonical history', () => {
   const messages = [
     { ...assistant, content: [{ type: 'toolCall', id: 'call-1', name: 'codemode', arguments: { code: 'text("ok")' } }] },
     { role: 'toolResult', toolCallId: 'call-1', toolName: 'codemode', content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: 2 },
   ] satisfies ChatMessage[];
   const before = structuredClone(messages), display = displayMessages(messages);
+
   expect(display[0]).toMatchObject({ content: [{ type: 'toolCall', toolCallId: 'call-1', toolName: 'codemode', input: { code: 'text("ok")' } }] });
   expect(display[1]).toEqual(messages[1]); expect(messages).toEqual(before);
 });
@@ -31,6 +33,8 @@ function contractChecks(legacy: DisplayToolCall, sdk: ToolCall) {
   const invalidDisplay: DisplayToolCall = sdk;
   // @ts-expect-error Snapshots cannot accept arbitrary role/content objects.
   const invalidSnapshot: ChatSnapshot['messages'] = [{ role: 'assistant', content: [legacy] }];
+
   return { invalidSdk, invalidDisplay, invalidSnapshot };
 }
+
 void contractChecks;

@@ -8,6 +8,7 @@ import { DocumentTreeAppearance } from './DocumentTreeAppearance.view';
 import { FeedbackProvider } from '../feedback/FeedbackProvider';
 import { copy } from './Documents.copy';
 import { LoadingIndicator } from '../../views/LoadingIndicator.view';
+
 export function DocumentsTabletView({ model, actions, presentation }: SurfaceProps<DocumentBrowserProps>) {
   return <FeedbackProvider><main className="app-shell documents-tablet" data-surface="tablet" data-orientation={presentation.orientation}>
     <DocumentNavigation model={model} actions={actions} />

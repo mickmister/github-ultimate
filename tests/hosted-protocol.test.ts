@@ -10,6 +10,7 @@ test('origin grants never silently become path-specific or accept non-HTTPS remo
 test('bridge schema bounds operations and correlation identifiers', () => {
   const requestId = crypto.randomUUID();
   const message = { channel: 'github-ultimate-page-v1', version: 1, requestId, request: { operation: 'connections' } };
+
   expect(pageMessageSchema.safeParse(message).success).toBe(true);
   expect(pageMessageSchema.safeParse({ ...message, version: 2 }).success).toBe(false);
   expect(pageMessageSchema.safeParse({ ...message, origin: 'https://claimed.example' }).success).toBe(false);

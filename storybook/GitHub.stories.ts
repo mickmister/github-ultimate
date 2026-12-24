@@ -3,6 +3,7 @@ import { form, filled, json } from './fixtures';
 import { baseArgs, controls, renderRecord, type StoryArgs } from './render';
 
 const meta = { title: 'GitHub conversation', render: renderRecord, argTypes: controls, args: { ...baseArgs, source: json(form) } } satisfies Meta<StoryArgs>;
+
 export default meta;
 type Story = StoryObj<StoryArgs>;
 

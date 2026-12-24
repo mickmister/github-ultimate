@@ -17,6 +17,7 @@ declare global {
 const cache = new WorkerSourceCache(), workspace = { repository: 'owner/storage', workspace: 'workspace' };
 const send: PiBridge = async request => await window.sourceHost(request) as never;
 let context = new PiWorkspaceContext(send, send, async () => workspace, cache);
+
 window.sourceExperiment = {
   request: request => cache.request(request),
   files: input => context.files(input),
@@ -25,7 +26,11 @@ window.sourceExperiment = {
   cancel: async () => {
     const controller = new AbortController();
     const task = cache.request({ operation: 'status' }, controller.signal);
+
     controller.abort();
-    try { await task; return 'unexpected success'; } catch (error) { return String(error); }
+
+    try { await task;
+
+      return 'unexpected success'; } catch (error) { return String(error); }
   },
 };

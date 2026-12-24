@@ -132,6 +132,7 @@ export function PromptInputTextarea({
       maxLength={maxLength}
       onKeyPress={(e) => {
         const event = e.nativeEvent as unknown as KeyboardEvent;
+
         if (
           event.key === "Enter" &&
           !event.shiftKey &&

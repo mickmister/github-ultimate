@@ -1,5 +1,6 @@
 import { BoardControls, BoardStatus, BoardDetails, BoardPagination, BeadsCardView, type BoardProps } from './BeadsBoard.view';
 import { copy } from './Beads.copy';
+
 export function BeadsBoardTabletView(props: BoardProps) {
   return <section className="beads-board beads-board-tablet" aria-label={copy.board} data-board-surface="tablet">
     <BoardControls {...props} /><BoardStatus {...props} />

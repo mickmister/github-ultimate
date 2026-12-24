@@ -16,5 +16,6 @@ test('plain Node loads every installed compiled canonical public export without 
     }
     console.log('installed-node-imports-ok');
   `], { encoding: 'utf8' });
+
   expect(result).toContain('installed-node-imports-ok');
 });

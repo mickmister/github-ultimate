@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { maxS3ObjectBytes } from './s3-limits';
 import { maxPiTelemetryBytes } from './pi-telemetry-protocol';
+
 export { maxS3ObjectBytes } from './s3-limits';
 const id = z.string().uuid();
 const revision = z.string().uuid();
 const key = z.string().min(1).max(1024);
+
 // Strong opaque validator, including quotes. Never interpret as a content digest.
 export const s3ETag = z.string().min(2).max(1024).regex(/^"[\x21\x23-\x7e]*"$/);
 export const s3HeadResultSchema = z.union([
@@ -41,6 +43,7 @@ export const s3ConfigurationSchema = z.object({
   allowRead: z.boolean().default(true), allowUpload: z.boolean().default(false), allowOverwrite: z.boolean().default(false),
 }).strict();
 const pair = z.object({ origin: z.string().max(300), subpath: z.string().max(1000).default('/') }).strict();
+
 export const s3SettingsSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('list') }).strict(),
   s3ConfigurationSchema.extend({ operation: z.literal('add') }).strict(),
@@ -59,26 +62,37 @@ export type PublicS3Connection = Pick<S3Configuration, 'name' | 'endpoint' | 're
 export type S3Listing = { objects: { key: string; size: number; etag?: string; versionId?: string }[]; continuationToken?: string };
 export type S3Object = { key: string; size: number; contentType: string; base64: string; etag?: string; versionId?: string };
 export type S3ReadResult = S3Object | { key: string; missing: true };
+
 export function backblaze(endpoint: string) { return new URL(endpoint).hostname.endsWith('.backblazeb2.com'); }
+
 export function cloudflareR2(endpoint: string) { return new URL(endpoint).hostname.endsWith('.r2.cloudflarestorage.com'); }
+
 export function checkpointReference(key: string, versionId?: string) { return versionId ? `${key}#versionId=${encodeURIComponent(versionId)}` : key; }
 
 export function s3BucketURL(config: Pick<S3Configuration, 'endpoint' | 'bucket' | 'addressing'>): URL {
   const url = new URL(config.endpoint);
+
   if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) throw new Error('Use an HTTPS S3 endpoint, or HTTP loopback for local development.');
+
   if (/%(?:2f|5c|2e|25)/i.test(url.pathname)) throw new Error('Ambiguous endpoint path.');
+
   if (config.addressing === 'virtual') {
     if (url.hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)) throw new Error('Use path-style addressing for loopback or IP endpoints.');
+
     url.hostname = `${config.bucket}.${url.hostname}`;
   }
+
   url.pathname = url.pathname.replace(/\/+$/, '') + (config.addressing === 'path' ? `/${config.bucket}/` : '/');
+
   return url;
 }
 
 export function s3Key(input: string): string {
   if (new TextEncoder().encode(input).length > 1024 || /[\x00-\x1f\x7f]/.test(input) || input.split('/').some(part => part === '.' || part === '..')) throw new Error('Invalid object key. Dot segments and control characters are not supported.');
+
   return input;
 }
+
 export function s3Prefix(input: string): string {
   return s3Key(input && !input.endsWith('/') ? input + '/' : input);
 }

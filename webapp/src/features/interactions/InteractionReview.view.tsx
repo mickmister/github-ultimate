@@ -5,6 +5,7 @@ interface Props {
   inputId: string; json: string; legacy: boolean; preview: InteractionPreview | null; error: string; busy: boolean;
   actions: { setJson(value: string): void; setLegacy(value: boolean): void; review(): Promise<void> };
 }
+
 export function InteractionReviewView({ inputId, json, legacy, preview, error, busy, actions }: Props) {
   return <section className="interaction-review" aria-label="Interaction batch review">
     <h2>Review an interaction batch</h2>

@@ -22,11 +22,15 @@ const store = new MobileConnectionStore(AsyncStorage, {
 }, randomUUID);
 // Expo's fetch has streaming response bodies; RN's legacy fetch does not.
 const fetcher = createMobileFetch(expoFetch as unknown as typeof fetch, value => nativeTelemetry.http(value), 'github');
+
 const timeout = (ms: number) => {
   const controller = new AbortController();
+
   setTimeout(() => controller.abort(), ms);
+
   return controller.signal;
 };
+
 export const workspaceCache = new WorkspaceCache(new SQLiteWorkspaceCacheStore(openDatabaseAsync('alohak-workspace-cache-v1.db')), new CacheSettingsService(AsyncStorage));
 export const vd = new VdConnections(new MobileVdStore(AsyncStorage, {
   getItem: key => SecureStore.getItemAsync(key, options),

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const contextPath = z.string().max(512).refine(path => !/[\\\x00-\x1f\x7f]/.test(path) && (!path || path.split('/').every(part => part && part !== '.' && part !== '..' && part.toLowerCase() !== '.git')), 'Use a relative path outside .git, without dot segments.');
 const connectionId = z.string().uuid().optional();
+
 export const workspaceSourcesSchema = z.object({ connectionId }).strict();
 export const workspaceFilesSchema = z.object({
   operation: z.enum(['list', 'find', 'read', 'search', 'size', 'prepare']), source: z.string().min(1).max(600), path: contextPath.default(''),
@@ -18,4 +19,4 @@ export type WorkspaceFilesInput = z.infer<typeof workspaceFilesSchema>;
 export const workspaceContextSourcesSchema = z.object({ schema_version: z.literal(1), sources: z.array(z.object({
   id: z.string().regex(/^[\w-]{1,80}$/), kind: z.literal('s3'), endpoint: z.string().url().max(1000),
   bucket: z.string().min(1).max(63), prefix: z.string().min(1).max(900).refine(value => value.endsWith('/')),
-}).strict()).max(20) }).strict().refine(value => new Set(value.sources.map(source => source.id)).size === value.sources.length, 'Context source IDs must be unique.');
+  }).strict()).max(20) }).strict().refine(value => new Set(value.sources.map(source => source.id)).size === value.sources.length, 'Context source IDs must be unique.');

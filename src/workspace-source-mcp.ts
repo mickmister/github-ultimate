@@ -5,6 +5,7 @@ import { invokeWorkspaceSource, sourceToolFailure, workspaceSourceDefinitions, t
  * authenticated identity are host-owned; this factory starts no public endpoint. */
 export function workspaceSourceMcpServer(contextFor: WorkspaceSourceContextFactory, allowed: readonly WorkspaceSourceToolName[]) {
   const server = new McpServer({ name: 'alohak-workspace-source', version: '1.0.0' });
+
   for (const definition of workspaceSourceDefinitions.filter(value => allowed.includes(value.name))) {
     server.registerTool(definition.name, {
       title: definition.agent!.title, description: definition.agent!.description,
@@ -13,9 +14,11 @@ export function workspaceSourceMcpServer(contextFor: WorkspaceSourceContextFacto
     }, async (input: unknown, context: ServerContext) => {
       try {
         const result = await invokeWorkspaceSource(await contextFor(String(context.mcpReq.id), context.mcpReq.signal), definition.name, input);
+
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
       } catch (error) { return sourceToolFailure(error); }
     });
   }
+
   return server;
 }

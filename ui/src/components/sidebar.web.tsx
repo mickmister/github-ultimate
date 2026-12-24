@@ -1,5 +1,6 @@
 import { ChatNavigation } from '@/chat/navigation';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+
 export function Sidebar({ isOpen, onToggle, isCollapsed, onCollapse }: { isOpen: boolean; onToggle: () => void; isCollapsed: boolean; onCollapse: () => void }) {
   return <>
     {isOpen && <Pressable accessibilityRole="button" accessibilityLabel="Close sidebar" onPress={onToggle} className="fixed inset-0 z-40 bg-black/30 md:hidden" />}
@@ -9,6 +10,7 @@ export function Sidebar({ isOpen, onToggle, isCollapsed, onCollapse }: { isOpen:
     </View>
   </>;
 }
+
 export function SidebarToggle({ onPress }: { onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel="Open sidebar" onPress={onPress} className="p-2"><Text className="text-foreground">☰</Text></Pressable>;
 }

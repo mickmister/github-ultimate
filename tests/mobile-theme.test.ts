@@ -7,13 +7,17 @@ it('accepts only concrete palettes from the active main document, independently 
   const broker = new MobileFixtureBroker(undefined, undefined, theme => received.push(theme));
   const context = { documentId: 'current', documentURL: 'https://example.com/app/', isMainFrame: true };
   const request = (params: unknown) => JSON.stringify({ jsonrpc: '2.0', id: 'theme_1', method: 'theme.set', params });
+
   broker.activate(context);
+
   for (const invalid of [{ ...context, isMainFrame: false }, { ...context, documentId: 'old' }, { ...context, documentURL: 'https://other.example/' }]) {
     expect((await broker.handleAsync(invalid, request(shellPalettes.dark))).error).toBeDefined();
   }
+
   for (const invalid of [{}, { ...shellPalettes.dark, accent: 'var(--accent)' }, { ...shellPalettes.dark, css: 'body{}' }]) {
     expect((await broker.handleAsync(context, request(invalid))).error).toBeDefined();
   }
+
   expect(received).toEqual([]);
   expect((await broker.handleAsync(context, request(shellPalettes.dark))).error).toBeUndefined();
   expect(received).toEqual([shellPalettes.dark]);

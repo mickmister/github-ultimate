@@ -4,6 +4,7 @@ import { inferenceConfigurationSchema } from './inference-protocol';
 // Host-owned credential schema, never a hosted-page descriptor. Keep the whole
 // optional auth object in the secure partition, including interrupted rotations.
 const secret = z.string().min(1).max(32000);
+
 export const mobileInferenceRecordSchema = inferenceConfigurationSchema.extend({
   id: z.string().uuid(), revision: z.string().uuid(),
   hostedGrants: z.array(z.object({ origin: z.string(), subpath: z.string() }).strict()),

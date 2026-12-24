@@ -12,6 +12,7 @@ test('diagnostics are opt-in and export bounded OTLP traces without error text',
   reviewPerf.stop();
   const exported = reviewPerf.export();
   const spans = exported.resourceSpans[0].scopeSpans[0].spans;
+
   expect(spans).toHaveLength(3);
   expect(spans[0].traceId).toMatch(/^[a-f0-9]{32}$/);
   expect(spans[1].startTimeUnixNano).toMatch(/^\d+$/);

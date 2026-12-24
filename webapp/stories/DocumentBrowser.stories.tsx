@@ -11,6 +11,7 @@ import { markdownTables } from './markdown-tables.fixtures';
 
 function InteractiveBrowser() {
   const appHooks = useMemo(createMockAppHooks, []);
+
   return <StrictMode><PresentationProvider value={{ surface: 'desktop', orientation: 'landscape' }}><DocumentBrowser appHooks={appHooks} /></PresentationProvider></StrictMode>;
 }
 
@@ -31,11 +32,13 @@ function FixtureBrowser({ initialModel, adaptive = false }: { initialModel: Docu
     setTreeAppearance(treeAppearance) { patch({ treeAppearance }); },
     selectDocument(documentId) {
       const path = model.snapshot?.documents.find(document => document.id === documentId)?.path ?? '';
+
       patch({ documentId, expandedFolders: [...new Set([...model.expandedFolders, ...ancestorFolders(path)])], content: mockDocumentContents[documentId] ?? 'Long-content fixture document.', documentMode: isMarkdown(path) ? 'markdown' : 'source', documentFullscreen: true, busy: false, error: null });
     },
     setDocumentMode(documentMode) { patch({ documentMode }); },
     setDocumentFullscreen(documentFullscreen) { patch({ documentFullscreen }); },
   };
+
   // Keep historical desktop scenarios stable; DocumentsSurfaces exercises the
   // actual adaptive resolver and all six device/orientation configurations.
   return <PresentationProvider value={adaptive ? undefined : { surface: 'desktop', orientation: 'landscape' }}><DocumentBrowserView model={model} actions={actions} /></PresentationProvider>;
@@ -46,6 +49,7 @@ const meta = {
   component: DocumentBrowserView,
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof DocumentBrowserView>;
+
 export default meta;
 type Story = StoryObj;
 
@@ -70,4 +74,4 @@ export const EmptyWorkspace: Story = { render: () => <FixtureBrowser initialMode
 export const LongContent: Story = { render: () => <FixtureBrowser initialModel={{ ...readyModel,
   snapshot: { ...mockSnapshot, documents: Array.from({ length: 40 }, (_, index) => ({ id: `long-${index}`, path: `research/very-long-workspace-and-document-titles/iteration-${index + 1}/a-detailed-investigation-of-flexible-and-accessible-workspace-interfaces.md`, size: 12000 })) },
   documentId: 'long-0', content: Array.from({ length: 30 }, (_, index) => `Section ${index + 1}\n\n${'A long document should wrap naturally while leaving navigation and keyboard focus usable. '.repeat(6)}`).join('\n\n'),
-}} /> };
+  }} /> };

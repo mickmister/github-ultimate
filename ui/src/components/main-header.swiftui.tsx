@@ -28,6 +28,7 @@ function HeaderTitleMenu() {
 
   const selected = models.find((m) => m.id === selectedModel);
   const subtitle = extendedThinking ? "Extended" : undefined;
+
   return (
     <Host
       style={{
@@ -83,6 +84,7 @@ function HeaderTitleMenu() {
 
 export function MainHeader() {
   const { openDrawer } = useDrawer();
+
   return (
     <>
       <Stack.Screen.Title asChild>

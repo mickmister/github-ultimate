@@ -37,9 +37,14 @@ export default function App() {
   const [bootstrap, setBootstrap] = useState('');
   const [error, setError] = useState('');
   const [showSettings, setShowSettings] = useState(true);
+
   useEffect(() => {
     if (!showSettings) return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => { setShowSettings(false); return true; });
+
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { setShowSettings(false);
+
+      return true; });
+
     return () => back.remove();
   }, [showSettings]);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -50,113 +55,167 @@ export default function App() {
   const broker = useRef(new MobileFixtureBroker(new AsyncPageKVStore(AsyncStorage), github, setShellTheme, pi)).current;
   const webView = useRef<AlohakWebViewHandle>(null);
   const viewKey = `${entry}:${reload}`;
-  const currentViewKey = useRef(viewKey); currentViewKey.current = viewKey;
+  const currentViewKey = useRef(viewKey);
+
+  currentViewKey.current = viewKey;
   const lifecycle = useRef(new MobileLifecycle(broker, AppState.currentState === 'active')).current;
-  const entryRef = useRef(entry); entryRef.current = entry;
+  const entryRef = useRef(entry);
+
+  entryRef.current = entry;
   const pendingLink = useRef<string | undefined>(undefined);
   const lastLink = useRef<string | undefined>(undefined);
   const openLink = useRef((url: string) => {});
+
   function applySettings(value: MobileSettings) {
     setShellTheme(undefined);
     const url = value.scopeURL, grant = grantForEntry(url);
+
     savedSettings.current = value; setBookmarks(value.bookmarks);
     lifecycle.reset(); broker.approve(value.fixtureApproved ? grant : undefined); broker.approveStorage(value.storageApproved ? grant : undefined);
     setInput(url); setEntry(url); entryRef.current = url; setRoute(value.entryURL);
     setApproved(value.fixtureApproved); setStorageApproved(value.storageApproved);
     setBootstrap(''); setDocument(undefined); setError(''); setReload(n => n + 1);
     lastLink.current = undefined;
-    if (pendingLink.current) { const link = pendingLink.current; pendingLink.current = undefined; openLink.current(link); }
+
+    if (pendingLink.current) { const link = pendingLink.current;
+
+      pendingLink.current = undefined; openLink.current(link); }
   }
+
   useEffect(() => {
     let stopped = false;
+
     void settings.load().then(value => { if (!stopped && value) applySettings(value); })
       .catch(() => { if (!stopped) setError('Could not restore the saved deployment. Set it again explicitly.'); })
       .finally(() => { if (!stopped) setSettingsBusy(false); });
+
     return () => { stopped = true; };
   }, [settings]);
+
   openLink.current = url => {
-    if (!entryRef.current) { pendingLink.current = url; setError('Configure the HTTPS deployment before opening this link.'); return; }
+    if (!entryRef.current) { pendingLink.current = url; setError('Configure the HTTPS deployment before opening this link.');
+
+      return; }
+
     try {
       const target = resolveAlohakLink(url, entryRef.current);
+
       if (lastLink.current === url) return;
+
       lastLink.current = url;
       lifecycle.reset(); setBootstrap(''); setRoute(target); setReload(n => n + 1); setError('');
     } catch (cause) { setError(String(cause)); }
   };
+
   useEffect(() => {
     if (AppState.currentState === 'active') nativeTelemetry.event('active');
+
     void Linking.getInitialURL().then(url => { if (url) openLink.current(url); });
     const subscription = Linking.addEventListener('url', ({ url }) => openLink.current(url));
     const state = AppState.addEventListener('change', value => {
       if (['active', 'inactive', 'background'].includes(value)) nativeTelemetry.event(value as 'active' | 'inactive' | 'background');
+
       if (value !== 'active') void nativeTelemetry.flush();
+
       const ready = lifecycle.stateChanged(value);
+
       if (value !== 'active') setBootstrap('');
       else {
         lastLink.current = undefined;
+
         if (ready) setBootstrap(JSON.stringify({ documentId: ready.documentId, script: mobileBootstrap(ready.documentId, Platform.OS === 'ios' ? 'ios' : 'android') }));
       }
     });
+
     return () => { subscription.remove(); state.remove(); lifecycle.reset(); };
   }, [lifecycle]);
+
   async function saveSettings(value: MobileSettingsInput, loadDeployment = true) {
     setSettingsBusy(true);
+
     try {
       const saved = await settings.save(value);
+
       if (loadDeployment) applySettings(saved);
       else {
         savedSettings.current = saved; setBookmarks(saved.bookmarks);
         const grant = grantForEntry(saved.scopeURL);
+
         broker.approve(saved.fixtureApproved ? grant : undefined); broker.approveStorage(saved.storageApproved ? grant : undefined);
         setApproved(saved.fixtureApproved); setStorageApproved(saved.storageApproved); setError('');
       }
+
       return true;
-    } catch { setError('Could not save deployment settings or bookmarks. Retry before restarting; changes are not durable.'); return false; }
+    } catch { setError('Could not save deployment settings or bookmarks. Retry before restarting; changes are not durable.');
+
+      return false; }
     finally { setSettingsBusy(false); }
   }
+
   function configure() {
     try {
       const scopeURL = deploymentScope(input), same = scopeURL === entry;
+
       void saveSettings({ scopeURL, entryURL: same ? savedSettings.current?.entryURL ?? scopeURL : scopeURL, bookmarks,
         fixtureApproved: same && approved, storageApproved: same && storageApproved });
     } catch (cause) { setError(String(cause)); }
   }
+
   function permission(fixtureApproved: boolean, storageApproved: boolean) {
     // Revocation takes effect before persistence, including during pending reads.
     if (!fixtureApproved) { broker.approve(); setApproved(false); }
+
     if (!storageApproved) { broker.approveStorage(); setStorageApproved(false); }
+
     if (savedSettings.current) void saveSettings({ ...savedSettings.current, fixtureApproved, storageApproved }, false);
   }
+
   async function addBookmark(name: string, url: string) {
     try {
       if (!savedSettings.current) throw new Error('Set a deployment scope first.');
+
       return await saveSettings(saveMobileBookmark({ ...savedSettings.current, fixtureApproved: approved, storageApproved }, name, url), false);
-    } catch (cause) { setError(cause instanceof Error && cause.name !== 'ZodError' ? cause.message : 'Use a bookmark name of 1–80 characters and at most 100 bookmarks.'); return false; }
+    } catch (cause) { setError(cause instanceof Error && cause.name !== 'ZodError' ? cause.message : 'Use a bookmark name of 1–80 characters and at most 100 bookmarks.');
+
+      return false; }
   }
+
   async function openBookmark(url: string) {
     try {
       if (!savedSettings.current) throw new Error('Set a deployment scope first.');
+
       const entryURL = bookmarkTarget(savedSettings.current.scopeURL, url);
+
       if (await saveSettings({ ...savedSettings.current, entryURL, fixtureApproved: approved, storageApproved })) setShowSettings(false);
     } catch (cause) { setError(String(cause)); }
   }
+
   function removeBookmark(url: string) {
     if (savedSettings.current) void saveSettings({ ...savedSettings.current, fixtureApproved: approved, storageApproved, bookmarks: bookmarks.filter(item => item.url !== url) }, false);
   }
+
   function onDocument(event: DocumentEvent) {
     if (event.state === 'loading') documentStarted.current = Date.now();
     else {
-      const end = Date.now(); nativeTelemetry.record('mobile.webview.load', event.state, documentStarted.current ?? end, end, event.state === 'ready');
+      const end = Date.now();
+
+      nativeTelemetry.record('mobile.webview.load', event.state, documentStarted.current ?? end, end, event.state === 'ready');
       documentStarted.current = undefined;
     }
+
     const ready = lifecycle.documentChanged(event);
+
     setBootstrap(''); setDocument(event);
+
     if (ready) {
       setBootstrap(JSON.stringify({ documentId: event.documentId, script: mobileBootstrap(event.documentId, Platform.OS === 'ios' ? 'ios' : 'android') }));
     }
+
     if (event.state === 'error') setError(event.message ?? 'WebView load failed.');
   }
+
   const grant = entry ? grantForEntry(entry) : undefined;
+
   return <ShellThemeContext.Provider value={theme}><SafeAreaProvider><SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
     <StatusBar barStyle={darkShell(theme) ? 'light-content' : 'dark-content'} backgroundColor={theme.background} />
     <View style={[styles.toolbar, { backgroundColor: theme.surface }]}><Button title={showSettings ? 'Return to workspace' : 'Native settings'} onPress={() => setShowSettings(v => !v)} />
@@ -189,7 +248,9 @@ export default function App() {
       onDocument={({ nativeEvent }) => { if (currentViewKey.current === viewKey) onDocument(nativeEvent); }}
       onMessage={({ nativeEvent }) => {
         if (currentViewKey.current !== viewKey) return;
+
         const sender = webView.current;
+
         void broker.handleAsync(nativeEvent, nativeEvent.data).then(result => {
           // Each command resolves its original native message. Never route a
           // response through React state or a replacement view's current ref.
@@ -201,6 +262,7 @@ export default function App() {
       }} /></View>}
   </SafeAreaView></SafeAreaProvider></ShellThemeContext.Provider>;
 }
+
 const styles = StyleSheet.create({
   screen: { flex: 1 }, toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', padding: 8 },
   settings: { flex: 1 }, settingsContent: { padding: 24, gap: 16, width: '100%', maxWidth: 960, alignSelf: 'center', paddingBottom: 64 },

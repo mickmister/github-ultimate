@@ -9,14 +9,19 @@ import { instanceDescriptor } from './fixtures/instance-config';
 import { readInstanceBuild, emitInstanceBuild } from '../scripts/instance-build.mjs';
 
 const directories: string[] = [];
+
 afterEach(async () => { await Promise.all(directories.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
 test('build uses declared standalone/root paths and emits the exact compiled descriptor', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'instance-build-')); directories.push(directory);
+  const directory = await mkdtemp(join(tmpdir(), 'instance-build-'));
+
+  directories.push(directory);
   const input = join(directory, 'input.json');
   const descriptor = instanceDescriptor();
+
   await writeFile(input, JSON.stringify(descriptor));
   const instance = await readInstanceBuild(input);
+
   expect(instance.basePath).toBe('/team/pi-web');
   await emitInstanceBuild(directory, instance);
   expect(await readFile(join(directory, 'instance.json'), 'utf8')).toBe(compileInstanceDescriptor(descriptor));
@@ -28,13 +33,18 @@ test('build uses declared standalone/root paths and emits the exact compiled des
 });
 
 test('explicit invalid/missing/oversized instance configuration cannot select a legacy fallback', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'instance-build-')); directories.push(directory);
+  const directory = await mkdtemp(join(tmpdir(), 'instance-build-'));
+
+  directories.push(directory);
   const input = join(directory, 'input.json');
+
   await expect(readInstanceBuild('')).rejects.toThrow();
   await expect(readInstanceBuild(join(directory, 'missing.json'))).rejects.toThrow();
+
   for (const text of ['{"secret":"do-not-echo"}', ' '.repeat(INSTANCE_CONFIG_MAX_BYTES + 1), '<html>']) {
     await writeFile(input, text);
     await expect(readInstanceBuild(input)).rejects.toThrow();
   }
+
   await expect(readFile(join(directory, 'instance.json'))).rejects.toThrow();
 });

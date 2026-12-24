@@ -9,6 +9,7 @@ for (const platform of ['android', 'ios']) {
       env: { ...process.env, EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' },
     }));
     const patch = fingerprint.sources.find(source => source.filePath === '../patches/react-native-webview@13.15.0.patch');
+
     assert.match(patch?.hash, /^[a-f\d]{40}$/);
     assert.ok(fingerprint.sources.some(source => source.filePath?.includes('react-native-webview@13.15.0_patch_hash=')));
     assert.match(fingerprint.hash, /^[a-f\d]{40}$/);

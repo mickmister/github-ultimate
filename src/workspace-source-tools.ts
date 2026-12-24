@@ -13,6 +13,7 @@ export type WorkspaceSourceInvocation = {
 export type WorkspaceSourceContextFactory = (callId: string, signal: AbortSignal) => Promise<WorkspaceSourceInvocation>;
 const output = z.record(z.string(), z.json());
 const define = createDefineWrapperWithContext<WorkspaceSourceInvocation>();
+
 function sourceTool<N extends WorkspaceSourceToolName, S extends z.ZodObject>(name: N, title: string, description: string, schema: S) {
   return define({
     name, type: 'query', args: [schema] as const, returns: output,
@@ -22,11 +23,17 @@ function sourceTool<N extends WorkspaceSourceToolName, S extends z.ZodObject>(na
         context.signal.throwIfAborted();
         // Devframe's validation does not apply schema defaults/transforms.
         const input = schema.parse(raw);
+
         if (!context.callId) throw Error('Source invocation is not bound.');
+
         const service = context.services[name];
+
         if (!service) throw Error('Source capability is not configured.');
+
         const result = await service(input, context.signal);
+
         context.signal.throwIfAborted();
+
         // All adapters return the same JSON value (omit optional undefined fields).
         return output.parse(JSON.parse(JSON.stringify(result)));
       } };
@@ -45,11 +52,16 @@ export const workspaceContextCapabilities = workspaceSourceDefinitions.map(defin
 
 export async function invokeWorkspaceSource(context: WorkspaceSourceInvocation, name: WorkspaceSourceToolName, raw: unknown) {
   const definition = workspaceSourceDefinitions.find(value => value.name === name);
+
   if (!definition) throw Error('Unknown source capability.');
+
   const collector = new RpcFunctionsCollectorBase<Record<string, (input: unknown) => Promise<unknown>>, WorkspaceSourceInvocation>(context);
+
   collector.register(definition);
+
   return output.parse(await (await collector.getHandler(definition.name))(raw));
 }
+
 export function sourceToolFailure(error: unknown) {
   return { content: [{ type: 'text' as const, text: error instanceof z.ZodError ? 'Invalid source-tool arguments.' : error instanceof Error ? error.message : 'Source operation failed.' }], isError: true as const };
 }

@@ -11,6 +11,7 @@ export function workspaceSourcePiTools(contextFor: WorkspaceSourceContextFactory
       try {
         const active = signal ?? new AbortController().signal;
         const result = await invokeWorkspaceSource(await contextFor(callId, active), definition.name, input);
+
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result, details: {} };
       } catch (error) { return { ...sourceToolFailure(error), details: {} }; }
     },

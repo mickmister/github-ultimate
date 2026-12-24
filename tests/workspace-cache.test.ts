@@ -21,6 +21,7 @@ export class MemorySettings {
   async setItem(key: string, value: string) { this.values.set(key, value); }
 }
 export const scope = (workspace: string, namespace: CacheScope['namespace'] = 'documents'): CacheScope => ({ connection: 'connection', account: 1, installation: 2, repository: 'owner/repo', workspace, namespace });
+
 function sqlite(db: DatabaseSync): CacheDatabase {
   return {
     async execAsync(sql) { db.exec(sql); },
@@ -29,7 +30,10 @@ function sqlite(db: DatabaseSync): CacheDatabase {
     async runAsync(sql, ...params) { return db.prepare(sql).run(...params); },
     async withExclusiveTransactionAsync(work) {
       db.exec('BEGIN IMMEDIATE');
-      try { await work(sqlite(db)); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
+
+      try { await work(sqlite(db)); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK');
+
+        throw error; }
     },
   };
 }
@@ -38,15 +42,20 @@ for (const backend of ['indexeddb', 'sqlite'] as const) {
   test(`${backend}: survives store/engine replacement; count and byte limits apply to both namespaces`, async () => {
     const directory = mkdtempSync(join(tmpdir(), 'workspace-cache-test-'));
     const settingsStorage = new MemorySettings(), settings = new CacheSettingsService(settingsStorage);
+
     await settings.save({ ...defaultCacheSettings(), documentWorkspaces: 1, doltWorkspaces: 1, capacityMiB: 1 });
     const name = crypto.randomUUID();
     let db = new DatabaseSync(join(directory, 'cache.db'));
+
     Object.assign(globalThis, { indexedDB });
     const store = (): WorkspaceCacheStore => backend === 'indexeddb' ? new IndexedWorkspaceCacheStore(name) : new SQLiteWorkspaceCacheStore(Promise.resolve(sqlite(db)));
     let time = 1, cache = new WorkspaceCache(store(), settings, () => time++);
+
     try {
       await cache.put(scope('one'), 'blob:shared', 'hello');
+
       if (backend === 'sqlite') { db.close(); db = new DatabaseSync(join(directory, 'cache.db')); }
+
       cache = new WorkspaceCache(store(), new CacheSettingsService(settingsStorage), () => time++);
       expect(await cache.get(scope('one'), 'blob:shared')).toBe('hello');
       expect(await cache.get({ ...scope('one'), account: 99 }, 'blob:shared')).toBeUndefined();
@@ -73,6 +82,7 @@ for (const backend of ['indexeddb', 'sqlite'] as const) {
 
 test('settings are validated/persisted independently of cache data; default Dolt is on', async () => {
   const storage = new MemorySettings(), service = new CacheSettingsService(storage);
+
   expect(await service.read()).toEqual(defaultCacheSettings());
   expect((await service.read()).cacheDolt).toBe(true);
   await expect(service.save({ ...defaultCacheSettings(), documentWorkspaces: 0 })).rejects.toThrow();
@@ -85,9 +95,11 @@ test('quota failure retains last good entry and reports non-durability', async (
   Object.assign(globalThis, { indexedDB });
   const store = new IndexedWorkspaceCacheStore(crypto.randomUUID()), settings = new CacheSettingsService(new MemorySettings());
   const cache = new WorkspaceCache(store, settings);
+
   await cache.put(scope('one'), 'blob', 'good');
   const broken: WorkspaceCacheStore = { get: key => store.get(key), list: () => store.list(), async write() { throw new Error('quota'); } };
   const restarted = new WorkspaceCache(broken, settings);
+
   await restarted.put(scope('one'), 'blob', 'replacement');
   expect(await restarted.get(scope('one'), 'blob')).toBe('good');
   expect((await restarted.status()).error).toContain('persistence failed');
@@ -104,13 +116,20 @@ test('broker restart restores verified bytes without HTTP; fresh access, revoke 
   const text = 'persisted bytes', oid = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
   const blob = { sha: oid, size: text.length, encoding: 'base64', content: Buffer.from(text).toString('base64') };
   let network = true, objectBodies = 0;
+
   const fetcher: typeof fetch = async url => {
     if (!network) throw new Error('offline');
+
     if (String(url).includes('/repositories?')) return Response.json({ repositories: [{ full_name: 'owner/repo', private: true, default_branch: 'main' }] });
-    objectBodies++; return Response.json(blob);
+
+    objectBodies++;
+
+    return Response.json(blob);
   };
+
   let cache = new WorkspaceCache(store, settings), broker = new Connections(records, fetcher, undefined, undefined, undefined, cache);
   const request = { operation: 'gitBlob', id, installationId: 2, repository: 'owner/repo', workspace: 'one', oid };
+
   expect(await broker.handleHosted(documentURL, request)).toMatchObject(blob);
   cache = new WorkspaceCache(new IndexedWorkspaceCacheStore(name), settings);
   broker = new Connections(records, fetcher, undefined, undefined, undefined, cache);
@@ -121,6 +140,7 @@ test('broker restart restores verified bytes without HTTP; fresh access, revoke 
   network = true;
   await broker.handleHosted(documentURL, request); expect(objectBodies).toBe(1);
   const entry = (await store.list()).find(entry => entry.namespace === 'documents')!;
+
   await store.write({ ...entry, value: { ...blob, content: Buffer.from('corrupt bytes!!').toString('base64') } }, []);
   await expect(broker.handleHosted(documentURL, { ...request, cacheOnly: true })).rejects.toThrow('No persisted');
   await broker.handleHosted(documentURL, request); expect(objectBodies).toBe(2);
@@ -141,8 +161,10 @@ test('cached document appears while HTTP is pending and survives offline refresh
     open: () => new Promise((_, fail) => { reject = fail; }), dispose() {},
     navigation: { async load() { return { connectionId: 'connection', installationId: 2, repository: 'owner/repo', workspace: 'one', documentId: snapshot.documents[0].id }; }, async save() {}, async forget() {} },
   } } };
+
   for (const error of ['offline', 'Access denied']) {
     const controller = createDocumentBrowserController(hooks);
+
     controller.actions.connect();
     await new Promise<void>(resolve => { const stop = controller.subscribe(() => { if (controller.getSnapshot().content === 'cached') { stop(); resolve(); } }); });
     // open() starts after the preview has been delivered.
@@ -158,11 +180,16 @@ test('cached document appears while HTTP is pending and survives offline refresh
 
 test('TanStack deduplicates concurrent reads but never treats mutable refs as permanently fresh', async () => {
   let calls = 0, release!: () => void;
-  const query = createQueryTransport(async <T>() => { calls++; await new Promise<void>(resolve => { release = resolve; }); return [] as unknown as T; });
+  const query = createQueryTransport(async <T>() => { calls++; await new Promise<void>(resolve => { release = resolve; });
+
+    return [] as unknown as T; });
   const request = { operation: 'gitRefs' as const, id: crypto.randomUUID(), installationId: 2, repository: 'owner/repo', prefix: 'documents/' as const };
   const first = query.transport(request), second = query.transport(request);
+
   release(); await Promise.all([first, second]); expect(calls).toBe(1);
-  const third = query.transport(request); release(); await third; expect(calls).toBe(2);
+  const third = query.transport(request);
+
+  release(); await third; expect(calls).toBe(2);
   query.dispose();
 });
 
@@ -171,7 +198,9 @@ test('native JSON persistence and Git integrity work without browser-only clonin
   const store = new SQLiteWorkspaceCacheStore(Promise.resolve(sqlite(db)));
   const cache = new WorkspaceCache(store, new CacheSettingsService(new MemorySettings()));
   const text = 'Native café 😀', bytes = Buffer.from(text), oid = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+
   vi.stubGlobal('structuredClone', undefined); vi.stubGlobal('TextEncoder', undefined); vi.stubGlobal('atob', undefined);
+
   try {
     await cache.put(scope('native'), 'unicode', { text });
     expect(await cache.get(scope('native'), 'unicode')).toEqual({ text });

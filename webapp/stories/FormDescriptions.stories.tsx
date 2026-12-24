@@ -11,14 +11,17 @@ const form: TaskForm = {
   questions: [{ id: 'decision', type: 'choices', title: 'Choose an option', description: description('Question'), required: true,
     choices: [{ id: 'keep', label: 'Keep existing behavior', description: description('Choice') }] }],
 };
+
 function Fixture() {
   const [answer, setAnswer] = useState<ReviewArtifact['forms'][number]>({ member_id: 'test', bead_id: 'test', form_id: form.id,
     dsl: { resource: 'test.json', version_kind: 'git-blob', version: 'a'.repeat(40), snapshot: 'b'.repeat(40) }, answers: {}, intent: 'discussion' });
   const [submission, setSubmission] = useState('');
+
   return <main><ReviewForm form={form} answer={answer} busy={false} submitted={Boolean(submission)}
     onAnswer={(answers, intent) => setAnswer(previous => ({ ...previous, answers, intent }))}
     onSubmit={() => setSubmission(JSON.stringify({ answers: answer.answers, intent: answer.intent }))} />
     <output aria-label="Submitted payload">{submission}</output></main>;
 }
+
 export default { title: 'Web app/Form descriptions', component: ReviewForm, parameters: { layout: 'fullscreen' } } satisfies Meta<typeof ReviewForm>;
 export const CodeBlocks: StoryObj = { render: () => <Fixture /> };

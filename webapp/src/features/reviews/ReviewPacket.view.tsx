@@ -13,7 +13,9 @@ export function ReviewPacketView({ scope, review, listing, service, refresh, upd
   documentZen: ReviewDocumentZen;
 }) {
   if (listing) return <ReviewSession key={recoveryKey(scope, review, listing.reviewer)} scope={scope} review={review} listing={listing} service={service} refresh={refresh} updateListing={updateListing} contentsCache={contentsCache} contents={contents} initialSelected={selected} documentZen={documentZen} />;
+
   const member = review.request.members.find(item => item.id === selected)!;
+
   return <section aria-label={copy.preview.text}>
     <header className="review-summary"><p>{review.request.purpose}</p><p><strong>{copy.requested.text}</strong> {review.request.question}</p>
       {!error && <LoadingIndicator compact label={copy.restoring.text} />}

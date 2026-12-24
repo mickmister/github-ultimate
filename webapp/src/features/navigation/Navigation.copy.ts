@@ -1,4 +1,5 @@
 import { defineCopy } from '../../presentation/copy';
+
 export const copy = defineCopy({
   home: { purpose: 'action', text: 'Home' }, documents: { purpose: 'action', text: 'Documents' }, reviews: { purpose: 'action', text: 'Reviews' },
   beads: { purpose: 'action', text: 'Beads' }, runs: { purpose: 'action', text: 'Runs' }, settings: { purpose: 'action', text: 'Settings' },

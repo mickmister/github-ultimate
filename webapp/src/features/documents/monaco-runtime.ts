@@ -41,7 +41,9 @@ export function mountDocumentDiff(host: HTMLElement, path: string, before: strin
     accessibilitySupport: 'on', ariaLabel: 'Pinned document changes',
     theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'vs-dark' : 'vs',
   });
+
   editor.setModel({ original, modified });
+
   return () => { editor.dispose(); original.dispose(); modified.dispose(); };
 }
 
@@ -59,7 +61,9 @@ export function mountDocumentEditor(host: HTMLElement, path: string, content: st
   const theme = () => monaco.editor.setTheme(dark.matches ? 'vs-dark' : 'vs');
   const unregisterSelection = registerFeedbackSelection(host, () => {
     const selections = editor.getSelections()?.filter(selection => !selection.isEmpty()) ?? [];
+
     if (!selections.length) return null;
+
     return { text: selections.map(selection => model.getValueInRange(selection)).join('\n'), representation: 'source', ranges: selections.map(selection => ({
       startLineNumber: selection.startLineNumber, startColumn: selection.startColumn,
       endLineNumber: selection.endLineNumber, endColumn: selection.endColumn,
@@ -67,24 +71,37 @@ export function mountDocumentEditor(host: HTMLElement, path: string, content: st
   });
   const decorations = editor.createDecorationsCollection();
   let annotations: { item: FeedbackComment; ranges: monaco.Range[] }[] = [];
+
   let activate = (_id: string) => {};
+
   function sourceRanges(item: FeedbackComment) {
     const selection = item.context.selection;
+
     if (model.isDisposed() || selection?.representation !== 'source' || !Array.isArray(selection.ranges) || !selection.ranges.length) return null;
+
     const ranges = [];
+
     for (const value of selection.ranges) {
       if (!value || ![value.startLineNumber, value.startColumn, value.endLineNumber, value.endColumn].every(number => Number.isSafeInteger(number) && number > 0)) return null;
+
       const range = model.validateRange(value);
+
       if (!range.equalsRange(value)) return null;
+
       ranges.push(range);
     }
+
     return ranges.map(range => model.getValueInRange(range)).join('\n') === selection.text ? ranges : null;
   }
+
   const unregisterAnnotations = registerFeedbackAnnotations(host, {
     set(comments, activeId, onActivate) {
       if (model.isDisposed()) return;
+
       activate = onActivate;
-      annotations = comments.flatMap(item => { const ranges = sourceRanges(item); return ranges ? [{ item, ranges }] : []; });
+      annotations = comments.flatMap(item => { const ranges = sourceRanges(item);
+
+        return ranges ? [{ item, ranges }] : []; });
       decorations.set(annotations.flatMap(({ item, ranges }) => ranges.map(range => ({ range, options: {
         description: 'Queued feedback comment', inlineClassName: `feedback-source-highlight${activeId === item.id ? ' is-active' : ''}`,
         stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
@@ -93,21 +110,31 @@ export function mountDocumentEditor(host: HTMLElement, path: string, content: st
     },
     top(item) {
       const range = annotations.find(value => value.item.id === item.id)?.ranges[0];
+
       return range && !model.isDisposed() ? editor.getTopForPosition(range.startLineNumber, range.startColumn) - editor.getScrollTop() : null;
     },
-    reveal(item) { const range = annotations.find(value => value.item.id === item.id)?.ranges[0]; if (range && !model.isDisposed()) editor.revealRangeInCenter(range); },
+    reveal(item) { const range = annotations.find(value => value.item.id === item.id)?.ranges[0];
+
+      if (range && !model.isDisposed()) editor.revealRangeInCenter(range); },
     subscribe(measure) {
       const scroll = editor.onDidScrollChange(measure), layout = editor.onDidLayoutChange(measure);
+
       return () => { scroll.dispose(); layout.dispose(); };
     },
-    clear() { annotations = []; if (!model.isDisposed()) decorations.clear(); },
+    clear() { annotations = [];
+
+      if (!model.isDisposed()) decorations.clear(); },
   });
   const annotationClick = editor.onMouseUp(event => {
     if (!event.target.position || !editor.getSelection()?.isEmpty()) return;
+
     const comment = annotations.find(value => value.ranges.some(range => range.containsPosition(event.target.position!)));
+
     if (comment) activate(comment.item.id);
   });
+
   dark.addEventListener('change', theme);
+
   return () => {
     unregisterAnnotations(); annotationClick.dispose();
     unregisterSelection();

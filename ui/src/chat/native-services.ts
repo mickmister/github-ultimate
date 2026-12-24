@@ -18,20 +18,35 @@ const identity = { id: z.string().uuid(), revision: z.string().uuid(), hostedGra
 const storage = new MobilePiStore('s3', AsyncStorage, vault, Crypto.randomUUID, s3ConfigurationSchema.extend(identity).strict(), ['accessKeyId', 'secretAccessKey', 'sessionToken']);
 const inference = new MobilePiStore('inference', AsyncStorage, vault, Crypto.randomUUID, mobileInferenceRecordSchema, mobileInferenceSecretFields);
 const fetcher = createMobileFetch(expoFetch as unknown as typeof fetch);
-const timeout = (ms: number) => { const controller = new AbortController(); setTimeout(() => controller.abort(), ms); return controller.signal; };
+
+const timeout = (ms: number) => { const controller = new AbortController();
+
+  setTimeout(() => controller.abort(), ms);
+
+  return controller.signal; };
+
 const combine = (signals: AbortSignal[]) => {
   const controller = new AbortController();
+
   const abort = () => { controller.abort(); for (const signal of signals) signal.removeEventListener('abort', abort); };
-  for (const signal of signals) { if (signal.aborted) { abort(); break; } signal.addEventListener('abort', abort, { once: true }); }
+
+  for (const signal of signals) { if (signal.aborted) { abort(); break; }
+
+    signal.addEventListener('abort', abort, { once: true }); }
+
   return controller.signal;
 };
+
 export const nativeServices = {
   s3: new S3Connections(storage, fetcher, undefined, undefined, Crypto.randomUUID, mobileS3Sign, timeout),
   inference: new InferenceConnections(inference, fetcher, undefined, Crypto.randomUUID, timeout, combine),
 };
+
 // Expo Router initializes Expo's Winter runtime (TextDecoder, structuredClone,
 // streams/fetch); Hermes/RN supply TextEncoder, base64 and AbortController.
 // A partial crypto global is possible: fill missing methods, not just the object.
 if (!globalThis.crypto) Object.defineProperty(globalThis, 'crypto', { value: {} });
+
 if (!globalThis.crypto.randomUUID) Object.defineProperty(globalThis.crypto, 'randomUUID', { value: Crypto.randomUUID });
+
 if (!globalThis.crypto.getRandomValues) Object.defineProperty(globalThis.crypto, 'getRandomValues', { value: Crypto.getRandomValues });

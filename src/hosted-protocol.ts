@@ -13,6 +13,7 @@ import { agentSnapshotSchema } from './agent-snapshot';
 import { agentGraphqlSchema, agentScope } from './agent-graphql';
 import { workflowHostedSchemas } from './workflow-interface';
 import { commitCiRequestSchema } from './commit-ci';
+
 export { pageChannel, replyChannel } from './bridge-channels';
 
 export const hostedRequestSchema = z.discriminatedUnion('operation', [
@@ -54,10 +55,13 @@ export const pageMessageSchema = pageEnvelopeSchema.extend({ request: hostedRequ
 
 export function trustedOrigin(input: string): string {
   const url = new URL(input);
+
   if (url.username || url.password || url.origin === 'null' || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) {
     throw new Error('Use an HTTPS origin (or HTTP loopback for local development).');
   }
+
   if (url.pathname !== '/' || url.search || url.hash) throw new Error('Enter only the origin; configure the subpath separately.');
+
   return url.origin;
 }
 
@@ -65,6 +69,7 @@ export function trustedOrigin(input: string): string {
 // compares the full origin including the port on every request.
 export function originPattern(origin: string): string {
   const url = new URL(trustedOrigin(origin));
+
   return `${url.protocol}//${url.hostname}/*`;
 }
 

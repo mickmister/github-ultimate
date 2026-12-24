@@ -12,5 +12,6 @@ export interface ReviewPacketProps {
 
 export function ReviewPacket(props: ReviewPacketProps) {
   const model = useReviewPacketFeature(props);
+
   return <ReviewPacketView {...props} {...model} />;
 }

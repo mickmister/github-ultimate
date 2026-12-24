@@ -27,6 +27,7 @@ export function ModelProvider({
   const models = controller.connections.inference.map(connection => ({ id: connection.model, label: connection.model, subtitle: connection.name }));
   const selectedModel = controller.inference?.model || '';
   const extendedThinking = false;
+
   const setExtendedThinking = (_value: boolean) => {};
 
   return (
@@ -40,8 +41,10 @@ export function ModelProvider({
 
 export function useModel() {
   const context = use(ModelContext);
+
   if (!context) {
     throw new Error("useModel must be used within a ModelProvider");
   }
+
   return context;
 }

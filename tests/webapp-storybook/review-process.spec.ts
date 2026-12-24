@@ -3,16 +3,19 @@ import { expect, test } from '@playwright/test';
 test('production process context shows pinned/current evidence and retries the saved response', async ({ page }) => {
   await page.goto('/iframe.html?id=web-app-reviews--process-context&viewMode=story');
   const evidence = page.getByRole('region', { name: 'QRSPI process evidence' });
+
   // The first story may still be compiling on the development server.
   await expect(evidence).toContainText('QRSPI · hosted-pilot',{timeout:30000});
   await expect(evidence).toContainText('route: goals → questions → research → design → plan → implement');
   await expect(evidence).toContainText('Stale review pin');
   await page.getByRole('button', { name: 'Submit review feedback', exact: true }).click();
   const receipts = page.getByRole('list', { name: 'Submission receipts' });
+
   await expect(receipts).toContainText('Response saved · dispatch failed');
   await expect(receipts).toContainText('Missing installed-source Actions write route');
   await receipts.getByText('Submission details', { exact: true }).click();
   const id = await receipts.locator('strong').innerText();
+
   expect(id).toMatch(/^response-/);
   await page.getByRole('button', { name: 'Retry delivery of saved response', exact: true }).click();
   await expect(receipts).toContainText('dispatch dispatched');
@@ -45,6 +48,7 @@ test('feature intake is independent of content submission and remains explicitly
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Comments · 2', exact: true }).click();
   const queue = page.getByRole('dialog', { name: 'Queued comments', exact: true });
+
   await queue.getByRole('button', { name: 'Submit review feedback', exact: true }).click();
   await expect(queue.getByLabel('Comment 1', { exact: true })).toHaveValue('Improve this review layout.');
   await expect(queue.getByLabel('Comment 2', { exact: true })).toHaveCount(0);
@@ -53,6 +57,7 @@ test('feature intake is independent of content submission and remains explicitly
   await page.getByRole('button', { name: 'Comments · 1', exact: true }).click();
   await queue.getByRole('button', { name: 'Copy Feature intake & clear Feature', exact: true }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
+
   expect(copied).toContain('Destination workspace: UNKNOWN');
   expect(copied).toContain('Destination thread: UNKNOWN');
   expect(copied).toContain('reproduction context only');

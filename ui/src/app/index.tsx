@@ -23,6 +23,7 @@ export default function ChatScreen() {
   const [workspaceDetails, setWorkspaceDetails] = useState(false);
   const [applying, setApplying] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+
   useEffect(() => {
     if (controller.storage && controller.workspace && (params.repository !== controller.workspace.repository || params.workspace !== controller.workspace.workspace)) router.setParams(controller.route().params);
   }, [controller, controller.workspace, controller.storage, params.repository, params.workspace, router]);
@@ -34,16 +35,22 @@ export default function ChatScreen() {
   const inference = controller.connections.inference.find(c => c.id === inferenceId);
   const storage = controller.connections.storage.find(c => c.id === storageId && c.allowRead && c.allowUpload);
   const canApply = !!inference && !!storage && !applying && (!!controller.runtime?.workspaceFreeChat || !controller.workspaceLoading && controller.workspaces.some(w => sameWorkspace(w, workspace)));
+
   async function applyConnections() {
     if (!canApply || !inference || !storage) return;
+
     if (!controller.runtime?.workspaceFreeChat && (controller.workspaceLoading || !controller.workspaces.some(w => sameWorkspace(w, workspace)))) return;
+
     setApplying(true);
+
     try { if (await controller.selectConnections(inference, storage, controller.runtime?.workspaceFreeChat ? undefined : workspace)) setSetup(false); }
     finally { setApplying(false); }
   }
+
   const isGenerating = !!(entry?.pending || entry?.snapshot?.busy);
   const chat = { messages: entry?.messages || [], input: entry?.draft || '', setInput: (text: string) => controller.setDraft(text), isGenerating: isGenerating || !!entry?.stale || entry?.snapshot?.phase !== 'idle', onSend: () => controller.send(), streamingStore };
   const renderMessage = ({ item }: { item: ChatMessage }) => <Message from={item.role}><MessageResponse>{item.content}</MessageResponse><Pressable accessibilityRole="button" accessibilityLabel={`Reveal canonical content ${item.id}`} onPress={() => controller.reveal(item.id)}><Text className="text-muted-foreground">Reveal canonical content</Text></Pressable></Message>;
+
   return <>
     <View className="p-3 gap-2 border-b border-border bg-background">
       <Text className="text-foreground">{entry?.chat.label || 'Chat'}{controller.workspace ? ` · ${controller.workspace.repository} / ${controller.workspace.workspace}` : ''}</Text>

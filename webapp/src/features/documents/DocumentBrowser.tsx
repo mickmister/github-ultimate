@@ -11,11 +11,14 @@ export function DocumentBrowser({ appHooks, presentation = DocumentBrowserView, 
   appHooks?: AppHooksV1; presentation?: DocumentBrowserPresentation; navigation?: DocumentNavigation;
 }) {
   const controller = useDocumentController(appHooks, navigation);
+
   return <FeedbackProvider>{controller ? <SubscribedBrowser controller={controller} presentation={presentation} navigation={navigation} /> : <AppPending />}</FeedbackProvider>;
 }
+
 function SubscribedBrowser({ controller, presentation: Presentation, navigation }: {
   controller: ReturnType<typeof createDocumentBrowserController>; presentation: DocumentBrowserPresentation; navigation?: DocumentNavigation;
 }) {
   const props = useDocumentsFeature(controller, navigation);
+
   return <Presentation {...props} />;
 }

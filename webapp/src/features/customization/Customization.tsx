@@ -5,11 +5,13 @@ import { CustomizationPresentation } from './Customization.presentation';
 // Keep this host above route and device-presentation swaps.
 export function CustomizationProvider({ children }: { children: ReactNode }) {
   const model = useCustomizationFeature();
+
   return createElement(CustomizationContext.Provider, { value: model }, children);
 }
 
 export function CustomizationPage() {
   const model = useCustomizationModel();
+
   return createElement(CustomizationPresentation, { model });
 }
 

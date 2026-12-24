@@ -4,6 +4,7 @@ if (process.env.APPEARANCE_BROWSER === 'webkit') test.use({ browserName: 'webkit
 
 test('native shell receives resolved colors on bridge readiness, preview, cancel, restore and system changes', async ({ page }) => {
   const colors: Record<string, string>[] = [];
+
   await page.exposeFunction('recordShellTheme', (raw: string) => { colors.push(JSON.parse(raw).params); });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/iframe.html?id=web-app-customization--appearance-editor&viewMode=story');
@@ -13,8 +14,10 @@ test('native shell receives resolved colors on bridge readiness, preview, cancel
     window.alohakNative = { protocolVersion: 1, documentId: 'test', postMessage(raw) { void (window as unknown as { recordShellTheme(raw: string): Promise<void> }).recordShellTheme(raw); } };
     window.dispatchEvent(new Event('alohak-native-ready'));
   });
+
   await connect();
   const initial = () => colors.at(-1);
+
   await expect.poll(() => initial()?.background).toBe('#f5f7fb');
   await page.evaluate(() => window.uiCustomization.preview({ ...window.uiCustomization.get(), mode: 'dark', tokens: { background: 'navy', accent: 'rgb(12, 34, 56)' }, css: ':root { --panel: rebeccapurple; }' }));
   await expect.poll(initial).toMatchObject({ background: '#000080', accent: '#0c2238', surface: '#663399' });
@@ -35,9 +38,11 @@ test('native shell receives resolved colors on bridge readiness, preview, cancel
 test('UI and console share portable JSON, preview/reset, shadow styling and device persistence', async ({ page }) => {
   await page.goto('/iframe.html?id=web-app-customization--portable-compatibility&viewMode=story');
   const save = page.getByRole('button', { name: 'Save on this device', exact: true });
+
   await expect(page.getByLabel('Theme name', { exact: true })).toBeEnabled({ timeout: 30000 });
   await page.locator('summary').filter({ hasText: /^Advanced CSS \/ JSON$/ }).click();
   const theme = await page.evaluate(() => ({ ...window.uiCustomization.get(), name: 'Portable', mode: 'dark' as const, tokens: { accent: '#12ab78', fontSize: '17px', radius: '3px' }, css: '[data-ui="review-choice"] { border-style: dashed; }' }));
+
   await page.getByLabel('Customization JSON', { exact: true }).fill(JSON.stringify(theme));
   await page.getByRole('button', { name: 'Preview draft', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Active appearance' })).toContainText('Preview active · not saved');
@@ -49,7 +54,9 @@ test('UI and console share portable JSON, preview/reset, shadow styling and devi
   expect(await page.evaluate(() => window.uiCustomization.get().name)).toBe('Default');
   await page.getByLabel('Customization JSON', { exact: true }).fill(JSON.stringify(theme)); await save.click();
   await expect(page.getByText('Draft matches saved theme', { exact: true })).toBeVisible();
-  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export draft JSON', exact: true }).click();
+  const downloaded = page.waitForEvent('download');
+
+  await page.getByRole('button', { name: 'Export draft JSON', exact: true }).click();
   expect((await downloaded).suggestedFilename()).toBe('appearance-draft.json');
   expect(await page.evaluate(() => JSON.parse(window.uiCustomization.export()))).toEqual(theme);
   await page.reload();
@@ -71,11 +78,14 @@ test('built-in themes and individual settings share a draft and remain portable 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/iframe.html?id=web-app-customization--appearance-editor&viewMode=story');
   const presets = page.getByLabel('Built-in theme', { exact: true });
+
   await expect(presets).toBeEnabled({ timeout: 30000 });
+
   for (const [id, mode] of [['daylight', 'light'], ['midnight', 'dark'], ['paper', 'light'], ['forest', 'dark']]) {
     await presets.selectOption(id);
     await expect(page.getByLabel('Appearance mode', { exact: true })).toHaveValue(mode);
   }
+
   // Loading a preset edits the draft; the active/saved theme changes only on preview/save.
   expect(await page.evaluate(() => window.uiCustomization.get().name)).toBe('Default');
   for (const group of ['Colors', 'Typography', 'Spacing and shape', 'Layout', 'Advanced CSS / JSON']) await page.locator('summary').filter({ hasText: group }).click();
@@ -94,6 +104,7 @@ test('built-in themes and individual settings share a draft and remain portable 
   await page.getByRole('button', { name: 'Use default spacing', exact: true }).click();
   await expect(page.getByLabel('Spacing', { exact: true })).toHaveValue('');
   const draft = JSON.parse(await page.getByLabel('Customization JSON', { exact: true }).inputValue());
+
   expect(draft.tokens.spacing).toBeUndefined();
   expect(draft.css).toContain('border-style: dotted');
   draft.tokens.lineHeight = '1.8';

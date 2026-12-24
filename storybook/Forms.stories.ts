@@ -6,6 +6,7 @@ const meta = {
   title: 'Forms', render: renderRecord, argTypes: controls,
   args: { ...baseArgs, source: json(form) },
 } satisfies Meta<StoryArgs>;
+
 export default meta;
 type Story = StoryObj<StoryArgs>;
 

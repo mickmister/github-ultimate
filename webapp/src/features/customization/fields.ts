@@ -29,8 +29,11 @@ export const settingGroups: { title: string; fields: ThemeSetting[] }[] = [
     { token: 'sidebarWidth', label: copy.sidebarWidth, placeholder: copy.appDefault },
   ] },
 ];
+
 export function hexColor(value: string | undefined) {
   if (/^#[a-f\d]{6}$/i.test(value ?? '')) return value;
+
   if (/^#[a-f\d]{3}$/i.test(value ?? '')) return '#' + value!.slice(1).split('').map(character => character + character).join('');
+
   return undefined;
 }

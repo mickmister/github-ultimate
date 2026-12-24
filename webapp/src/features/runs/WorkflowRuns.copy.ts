@@ -1,4 +1,5 @@
 import { defineCopy } from '../../presentation/copy';
+
 export const copy = defineCopy({
   title: { purpose: 'heading', text: 'Workflow runs' },
   documents: { purpose: 'action', text: 'Workspace documents' },

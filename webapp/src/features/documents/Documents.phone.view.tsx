@@ -8,8 +8,10 @@ import { DocumentTreeAppearance } from './DocumentTreeAppearance.view';
 import { FeedbackProvider } from '../feedback/FeedbackProvider';
 import { copy } from './Documents.copy';
 import { LoadingIndicator } from '../../views/LoadingIndicator.view';
+
 export function DocumentsPhoneView({ model, actions, presentation }: SurfaceProps<DocumentBrowserProps>) {
   const reading = model.documentFullscreen && Boolean(model.documentId);
+
   return <FeedbackProvider><main className={`app-shell documents-phone${reading ? ' document-fullscreen' : ''}`} data-surface="phone" data-orientation={presentation.orientation}>
     <DocumentNavigation model={model} actions={actions} />
     {!reading && !model.snapshot && <DocumentsWorkspace model={model} actions={actions} />}

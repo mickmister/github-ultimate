@@ -7,20 +7,26 @@ import type { ReviewQueueFilter } from '../reviews/queue';
 
 function useHomeSession(appHooks?: AppHooksV1) {
   const [controller, setController] = useState<ReturnType<typeof createHomeController> | null>(null);
+
   useEffect(() => {
     const next = createHomeController(appHooks ?? createHostedAppHooks());
+
     setController(next);
     void next.actions.connect();
+
     return () => next.dispose();
   }, [appHooks]);
+
   return controller;
 }
+
 export function useHomeFeature(appHooks?: AppHooksV1): HomeModel {
   const controller = useHomeSession(appHooks);
   const [connectionId, setConnectionId] = useState('');
   const [repository, setRepository] = useState('');
   const [queueFilter, setQueueFilter] = useState<ReviewQueueFilter>('active');
   const state = useSyncExternalStore(controller?.subscribe ?? emptySubscribe, controller?.getSnapshot ?? emptySnapshot, emptySnapshot);
+
   return {
     state, connectionId, repository, queueFilter,
     actions: {
@@ -32,6 +38,8 @@ export function useHomeFeature(appHooks?: AppHooksV1): HomeModel {
     },
   };
 }
+
 const emptySubscribe = () => () => {};
+
 const initial = { busy: true, error: '', connections: [], sources: [], canEnumerate: true, supported: true, categorizing: [], categoryError: '' };
 const emptySnapshot = () => initial;

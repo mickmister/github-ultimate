@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { checkUI, type Policy } from './ui-policy.ts';
+
 try {
   const diagnostics = checkUI(process.cwd(), JSON.parse(readFileSync('.github/openlint/ui-contracts.json', 'utf8')) as Policy);
+
   console.log(JSON.stringify(diagnostics));
   process.exitCode = diagnostics.length ? 1 : 0;
 } catch (error) {

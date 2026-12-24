@@ -7,9 +7,11 @@ import { resolve } from 'node:path';
 // moved, relinked, copied or modified. No install or network access is needed.
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '');
 const mode = process.argv[2];
+
 if (!['root', 'ui', 'ui-types', 'ui-export'].includes(mode)) {
   throw Error('Usage: node scripts/check-dependency-closures.mjs root|ui|ui-types|ui-export (requires Linux bubblewrap)');
 }
+
 const ui = mode !== 'root';
 const cwd = ui ? resolve(root, 'ui') : root;
 const hidden = resolve(root, ui ? 'node_modules' : 'ui/node_modules');
@@ -19,6 +21,7 @@ const commands = {
   'ui-types': ['pnpm', 'run', 'check:tsc'],
   'ui-export': ['pnpm', 'run', 'export:web'],
 };
+
 console.log(`Closure ${mode}: cwd=${cwd}; inaccessible=${hidden}`);
 const child = spawnSync('bwrap', [
   '--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc',
@@ -26,5 +29,7 @@ const child = spawnSync('bwrap', [
   // Mount last, also when hidden is nested in the writable root binding.
   '--tmpfs', hidden, '--chdir', cwd, ...commands[mode],
 ], { stdio: 'inherit' });
+
 if (child.error) throw child.error;
+
 process.exit(child.status ?? 1);

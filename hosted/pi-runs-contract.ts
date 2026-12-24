@@ -12,11 +12,15 @@ export type RunRow = { schemaVersion: number; binding: { workspace: string; work
   result?: { status?: string; delivery?: { status: string; url?: string }; analysis?: string; reviewUrl?: string; reviewRequestId?: string } };
 export type RunDetail = { row: RunRow; inputs: Record<string, unknown>; resolved?: Record<string, unknown>; progress?: Record<string, unknown>; result?: Record<string, unknown>; analysis?: Record<string, unknown>;
   changes?: RunChanges; metadata?: ActionRun; jobs?: ActionJob[]; notices: string[] };
+
 export function runActive(row: RunRow) {
   if (row.result?.analysis === 'running' || row.result?.analysis === 'pending') return true;
+
   if (row.result?.analysis === 'complete' || row.result?.analysis === 'failed') return false;
+
   return !['accepted', 'exhausted', 'uncertain'].includes(row.progress?.status ?? '');
 }
+
 export type RunsSetup = { current?: DefaultWorkspaceStore; connections: HostedConnection[]; evidence: PublicS3Connection[]; suggestedRepository?: string; error?: string };
 export interface PiRuns {
   setup(): Promise<RunsSetup>;

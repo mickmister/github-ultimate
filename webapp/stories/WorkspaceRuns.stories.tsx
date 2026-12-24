@@ -5,6 +5,7 @@ import { PresentationProvider } from '../src/presentation/Presentation';
 import type { Presentation } from '../src/presentation/geometry';
 
 const noop = () => {};
+
 const scope = { connectionId: 'fixture-connection', installationId: 1, repository: 'example/storage', workspace: 'workspace-a' };
 const pointer = { schema_version: 1 as const, repository: 'example/gh-agentic-workflows', github_run_id: '20', github_run_attempt: '1', github_job_instance: 'worker', workspace_ref: 'ws-' + 'a'.repeat(32), association: 'execution-used-workspace' as const, payload_key: 'observability/github/example/gh-agentic-workflows/20-1/worker/payload.tgz', bytes: 1500, sha256: 'b'.repeat(64), verified: true as const, bucket: 'private-telemetry', prefix: 'pilot' };
 const run = { key: 'example/gh-agentic-workflows/20/1', repository: pointer.repository, run: 20, attempt: 1, pointers: [pointer], sources: [], metadata: { id: 20, run_attempt: 1, name: 'Agent workflow', display_title: 'Review implementation evidence', created_at: '2026-11-18T00:00:00Z', run_started_at: '2026-11-18T00:00:10Z', status: 'completed', conclusion: 'success', head_sha: 'c'.repeat(40), head_branch: 'feature/review', html_url: 'https://github.com/example/gh-agentic-workflows/actions/runs/20' } };
@@ -16,6 +17,7 @@ const args: ComponentProps<typeof WorkflowRunsView> = {
   actions: { setConnection: noop, setRepository: noop, setWorkspace: noop, setActions: noop, load: noop, open: noop, back: noop, setS3: noop, setJob: noop, setQuery: noop, runQuery: noop, loadTelemetry: noop, loadOutputs: noop, cancel: noop, setFilter: noop, setStatus: noop, setPage: noop },
 };
 const meta = { title: 'Workflows/Workspace runs', component: WorkflowRunsView, args, parameters: { layout: 'fullscreen' } } satisfies Meta<typeof WorkflowRunsView>;
+
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const AssociatedRuns: Story = {};
@@ -25,9 +27,10 @@ export const AttemptWithQuery: Story = { args: {
   dataset: { signals: ['traces'], warnings: ['One selected job loaded; other signals were not captured.'], tables: { spans: [{ job_instance: 'worker', name: 'model turn', duration_ms: 100, status_code: 0 }], span_events: [], span_links: [], logs: [], metrics: [] } },
   result: { columns: ['name', 'duration_ms'], rows: [['model turn', '100']], truncated: false },
   reviews: [{ label: 'produced-review-request', title: 'Exact review evidence', pin: { resource: 'review-requests/example/request.json', version_kind: 'git-blob', version: 'd'.repeat(40), snapshot: 'a'.repeat(40) } }],
-} };
+  } };
 export const InaccessibleEvidence: Story = { args: { selected: run, error: 'S3 returned HTTP 403. Check access and endpoint compatibility.', detail: { artifacts: undefined, jobs: undefined, errors: ['Actions read permission is unavailable. No fallback connection was used.'] } } };
 const surface = (value: Presentation): Story => ({ render: props => <PresentationProvider value={value}><WorkflowRunsView {...props} /></PresentationProvider> });
+
 export const PhonePortrait: Story = surface({ surface: 'phone', orientation: 'portrait' });
 export const PhoneLandscape: Story = surface({ surface: 'phone', orientation: 'landscape' });
 export const TabletPortrait: Story = surface({ surface: 'tablet', orientation: 'portrait' });

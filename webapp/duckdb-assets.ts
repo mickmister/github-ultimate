@@ -13,18 +13,25 @@ export function duckdbAssets(): Plugin {
     { id: 'virtual:quickjs-url', file: 'quickjs.wasm.gz', package: 'quickjs-wasi/quickjs.wasm' },
   ];
   const cache = new Map<string, Buffer>();
+
   const bytes = (asset: typeof assets[number]) => {
     if (!cache.has(asset.id)) cache.set(asset.id, gzipSync(readFileSync(createRequire(new URL('./package.json', import.meta.url)).resolve(asset.package)), { level: 9 }));
+
     return cache.get(asset.id)!;
   };
+
   return {
     name: 'duckdb-compressed-asset',
     resolveId(id) { if (assets.some(asset => asset.id === id)) return '\0' + id; },
     load(id) {
       const asset = assets.find(asset => '\0' + asset.id === id);
+
       if (!asset) return;
+
       if (this.environment.mode === 'dev') return `export default "/@duckdb-assets/${asset.file}"`;
+
       const reference = this.emitFile({ type: 'asset', name: asset.file, source: bytes(asset) });
+
       return `export default import.meta.ROLLUP_FILE_URL_${reference}`;
     },
     configureServer(server) {

@@ -9,11 +9,15 @@ export type BookmarkActions = {
   open(url: string): void;
   remove(url: string): void;
 };
+
 export function useDeploymentBookmarks(actions: BookmarkActions) {
   const [name, setName] = useState(''), [url, setURL] = useState('');
+
   async function save() {
     if (await actions.add(name, url)) { setName(''); setURL(''); }
   }
+
   return { ...actions, name, url, setName, setURL, save };
 }
+
 export type DeploymentBookmarksModel = ReturnType<typeof useDeploymentBookmarks>;

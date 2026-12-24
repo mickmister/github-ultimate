@@ -25,10 +25,12 @@ const ConversationCtx = createContext<ConversationContextValue | null>(null);
 
 export function useConversationContext() {
   const ctx = use(ConversationCtx);
+
   if (!ctx)
     throw new Error(
       "useConversationContext must be used within <Conversation>"
     );
+
   return ctx;
 }
 
@@ -56,10 +58,13 @@ export function Conversation({
   const updateIsAtBottom = useCallback(() => {
     const maxScrollY =
       totalContentHeight.current - scrollViewHeight.current;
+
     if (maxScrollY <= 0) {
       setIsAtBottom(true);
+
       return;
     }
+
     setIsAtBottom(maxScrollY - scrollY.current <= SCROLL_THRESHOLD);
   }, []);
 
@@ -108,6 +113,7 @@ export function Conversation({
 
   const onPromptInputLayout = useCallback((e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
+
     setComposerHeight(h);
   }, []);
 

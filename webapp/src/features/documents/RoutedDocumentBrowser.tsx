@@ -13,9 +13,11 @@ export function RoutedDocumentBrowser() {
   }), [routeLocation, documentId]);
   const go = useCallback((next: DocumentLocation) => {
     const { documentId, ...search } = next;
+
     if (documentId) void navigate({ to: '/documents/$documentId', params: { documentId }, search });
     else void navigate({ to: '/documents', search });
   }, [navigate]);
   const navigation = useMemo(() => ({ location, navigate: go }), [location, go]);
+
   return <DocumentBrowser navigation={navigation} />;
 }

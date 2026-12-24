@@ -3,6 +3,7 @@ import { form, json } from './fixtures';
 import { baseArgs, controls, renderRecord, type StoryArgs } from './render';
 
 const meta = { title: 'Fallbacks', render: renderRecord, argTypes: controls, args: { ...baseArgs, source: json({ ...form, workflow: 'untrusted-action.yml' }) } } satisfies Meta<StoryArgs>;
+
 export default meta;
 type Story = StoryObj<StoryArgs>;
 

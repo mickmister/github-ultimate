@@ -11,15 +11,19 @@ import { storageReplyError, StorageOutcomeError } from '../src/storage-outcome-e
 test('legacy broker exports preserve canonical error identity and strict outcome metadata', () => {
   expect(LegacyConnectionError).toBe(ConnectionError);
   expect(LegacyS3ConditionalError).toBe(S3ConditionalError);
+
   for (const outcome of ['conflict', 'denied', 'uncertain'] as const) {
     const error = new LegacyS3ConditionalError(outcome, 'controlled');
+
     expect(error).toBeInstanceOf(LegacyConnectionError);
     expect(error.name).toBe('ConnectionError');
     expect(storageOutcomeReply(error)).toEqual({ storageOutcome: { version: 1, outcome } });
   }
+
   expect(storageOutcomeReply(new ConnectionError('denied'))).toEqual({});
   expect(storageOutcomeReply({ outcome: 'denied' })).toEqual({});
   const malformed = new S3ConditionalError('denied', 'controlled');
+
   Object.assign(malformed, { outcome: 'success', credentials: 'must not copy' });
   expect(storageOutcomeReply(malformed)).toEqual({});
 });
@@ -30,6 +34,7 @@ test('lightweight incoming parser retains strict schema semantics and error iden
     { version: 1, outcome: 'denied', extra: true }, { version: 2, outcome: 'denied' },
     { version: 1, outcome: 'success' }, { outcome: 'denied' },
     ...['conflict', 'denied', 'uncertain'].map(outcome => ({ version: 1, outcome }))];
+
   for (const metadata of cases) {
     expect(storageReplyError('controlled', metadata, true) instanceof StorageOutcomeError)
       .toBe(storageOutcomeSchema.safeParse(metadata).success);
@@ -46,13 +51,17 @@ test('actual hosted browser entries bundle without broker runtime or Node import
     metafile: true, write: false, define: { __HOSTED_BUILD__: JSON.stringify({ branch: 'test', sha: 'test' }) },
   });
   const inputs = Object.keys(built.metafile!.inputs);
+
   expect(inputs).toContain('src/mobile-protocol.ts');
   expect(inputs).toContain('src/connection-errors.ts');
+
   for (const forbidden of ['src/s3-connections.ts', 'src/connections.ts', 'src/mobile-pi.ts', 'src/workflow-canonical.ts']) {
     expect(inputs).not.toContain(forbidden);
   }
+
   expect(inputs.some(path => path.includes('/devframe/'))).toBe(false);
   const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
+
   for (const output of Object.values(built.metafile!.outputs)) {
     for (const imported of output.imports) {
       expect(imported.path.startsWith('node:') || builtins.has(imported.path)).toBe(false);

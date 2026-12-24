@@ -6,4 +6,5 @@ const preview: Preview = {
     options: { storySort: { order: ['GitHub conversation', 'Forms', 'Workflow snapshots', 'Responses', 'Fallbacks'] } },
   },
 };
+
 export default preview;

@@ -6,6 +6,7 @@ const selection = (text: string, rest: Partial<FeedbackSelection> = {}): Feedbac
 
 it('uses validated rendered offsets to distinguish duplicate selections, but rejects stale offsets', () => {
   const text = 'First quote. Second quote.';
+
   expect(findFeedbackTextRange(text, selection('quote', { textRange: { startOffset: 20, endOffset: 25 } }))).toEqual({ startOffset: 20, endOffset: 25 });
   expect(findFeedbackTextRange(text, selection('quote', { textRange: { startOffset: 0, endOffset: 5 }, prefix: 'Second ' }))).toEqual({ startOffset: 20, endOffset: 25 });
   expect(findFeedbackTextRange(text, selection('quote'))).toBeNull();
@@ -20,6 +21,7 @@ it('resolves legacy quotes with surrounding context and tolerates browser whites
 
 it('never shares annotations across resources, repositories, workspaces or revisions', () => {
   const resource = { kind: 'document', id: 'doc', path: 'notes.md', repository: 'owner/storage', workspace: 'research', revision: 'commit-a' };
+
   expect(sameFeedbackResource(resource, { ...resource })).toBe(true);
   for (const key of ['kind', 'id', 'path', 'repository', 'workspace', 'revision'] as const) expect(sameFeedbackResource(resource, { ...resource, [key]: 'different' })).toBe(false);
   expect(sameFeedbackResource(undefined, undefined)).toBe(false);

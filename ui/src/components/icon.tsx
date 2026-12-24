@@ -15,6 +15,7 @@ function IconBase({
   const flat = StyleSheet.flatten(style) || {};
   const size = (flat.width as number) ?? (flat.height as number) ?? 24;
   const color = (flat.color as string) ?? "currentColor";
+
   return <Icon size={size} color={color} strokeWidth={strokeWidth} />;
 }
 

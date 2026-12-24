@@ -49,6 +49,7 @@ export function createMockAppHooks(): AppHooksV1 {
     async open() { return mockSnapshot; },
     async read(snapshotId: string, documentId: string) {
       if (snapshotId !== mockSnapshot.id || !(documentId in mockDocumentContents)) throw new Error('Unknown mock document.');
+
       return mockDocumentContents[documentId];
     },
     dispose() {},

@@ -3,6 +3,7 @@ import { snapshot, json } from './fixtures';
 import { baseArgs, controls, renderRecord, type StoryArgs } from './render';
 
 const meta = { title: 'Workflow snapshots', render: renderRecord, argTypes: controls, args: { ...baseArgs, source: json(snapshot) } } satisfies Meta<StoryArgs>;
+
 export default meta;
 type Story = StoryObj<StoryArgs>;
 

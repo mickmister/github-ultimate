@@ -8,6 +8,7 @@ export interface DocumentNavigation {
   readonly location: DocumentLocation;
   readonly navigate: (location: DocumentLocation) => void;
 }
+
 export function parseDocumentSearch(search: Record<string, unknown>): Omit<DocumentLocation, 'documentId'> {
   return {
     connection: typeof search.connection === 'string' ? search.connection : undefined,

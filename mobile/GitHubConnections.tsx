@@ -8,6 +8,7 @@ import { useGitHubConnections } from './GitHubConnections.hooks';
 
 export default function GitHubConnections({ grant }: { grant?: MobileGrant }) {
   const { connections, name, setName, appId, setAppId, clientId, setClientId, pat, setPat, installations, setInstallations, repositories, setRepositories, busy, error, setError, setupHelp, setSetupHelp, action } = useGitHubConnections();
+
   return <View style={styles.section}>
     <Text accessibilityRole="header">GitHub connections</Text>
     <TextInput accessibilityLabel="Connection name" placeholder="Connection name" value={name} onChangeText={setName} style={styles.input} />
@@ -55,4 +56,5 @@ export default function GitHubConnections({ grant }: { grant?: MobileGrant }) {
     <Text>Disconnect removes credentials and grants from this device; GitHub authorization remains. Revoke it in GitHub settings if needed; other connections may share it. Reload the hosted page after granting access.</Text>
   </View>;
 }
+
 const styles = StyleSheet.create({ section: { paddingVertical: 12, gap: 8 }, connection: { borderWidth: 1, padding: 8, gap: 8 }, input: { borderWidth: 1, padding: 10 } });

@@ -6,19 +6,26 @@ import { tmpdir } from 'node:os';
 const form = { format: 'standard', id: 'next_steps', title: 'Choose the next step', goal: 'Resolve the approach', session_id: 'session-alpha', questions: [{ id: 'scope', type: 'choices', title: 'Investigation scope', choices: [{ id: 'unit', label: 'Unit tests', is_recommended_reason: 'Fastest feedback' }, { id: 'all', label: 'All tests' }], required: true }, { id: 'instructions', type: 'textarea', title: 'Instructions', required: true }] };
 const snapshot = { kind: 'workflow', schema_version: 1, task_id: 'task-alpha', title: 'Investigate failing checks', session_id: 'session-alpha', status: 'running', updated_at: '2026-11-05T07:00:00Z', dashboard_url: 'https://runner.tailnet.ts.net/', run_url: 'https://github.com/owner/repo/actions/runs/42', formula: 'simple', beads: [{ id: 'bead-one', title: 'Inspect failures', status: 'closed' }, { id: 'bead-two', title: 'Explain fix', status: 'in_progress' }] };
 const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
 function comment(id: number, data: unknown) { return `<article id="issuecomment-${id}" class="timeline-comment"><div class="comment-body"><div class="highlight-source-json"><pre><code>${escape(JSON.stringify(data, null, 2))}</code></pre></div></div></article>`; }
+
 function fixture() { return `<!doctype html><html data-color-mode="light"><head><title>Fixture PR</title><script>window.shortcutHits=[]; for(const type of ['keydown','keypress','keyup']) window.addEventListener(type,e=>{if(e.key==='m')window.shortcutHits.push(type)},true); document.addEventListener('keydown',e=>{if(e.key==='m')window.shortcutHits.push('document')},true);</script></head><body><main><h1>PR conversation</h1>${comment(1, form)}${comment(2, snapshot)}<form id="new_comment"><textarea id="new_comment_field" name="comment[body]" aria-label="GitHub comment"></textarea><button type="submit">Comment</button></form></main><script>window.nativeSubmissions=0; document.querySelector('#new_comment').onsubmit=e=>{e.preventDefault();window.nativeSubmissions++}</script></body></html>`; }
+
 const goInstructions = (page: Page) => page.getByRole('button', { name: '2. Instructions', exact: true }).click();
+
 const goScope = async (page: Page) => {
   // Return to the question navigation before choosing a tab.
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole('button', { name: '1. Investigation scope', exact: true }).click();
 };
+
 const goReview = (page: Page) => page.getByRole('button', { name: 'Review answers', exact: true }).first().click();
 let context: BrowserContext, page: Page, profile: string;
+
 test.beforeEach(async () => {
   profile = await mkdtemp(resolve(tmpdir(), 'github-ultimate-test-'));
   const extension = resolve('dist');
+
   context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-sandbox'] });
   await context.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: fixture() }));
   page = await context.newPage(); await page.goto('https://github.com/owner/repo/pull/7');
@@ -32,22 +39,27 @@ test('GitHub code-block scrollers and page scroll padding do not break sticky qu
   const header = page.locator('#issuecomment-1 .wizard-header');
   const anchor = page.locator('#issuecomment-1 .wizard-anchor');
   const tabs = header.locator('.question-index button');
+
   // Use real pointer coordinates: Playwright's locator.click would itself
   // scroll the sticky tab to honor the page's scroll-padding before clicking.
   const clickTab = async (index: number) => {
     const box = (await tabs.nth(index).boundingBox())!;
+
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   };
+
   await header.evaluate(node => {
     for (const field of node.parentElement!.querySelectorAll<HTMLElement>('fieldset')) field.style.minHeight = '1800px';
   });
   await page.evaluate(() => scrollTo(0, 0));
   const initial = await page.evaluate(() => scrollY);
+
   await clickTab(1);
   expect(await page.evaluate(() => scrollY)).toBe(initial);
   await clickTab(0);
   await anchor.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top));
   const aligned = await page.evaluate(() => scrollY);
+
   await clickTab(1);
   expect(Math.abs(await page.evaluate(() => scrollY) - aligned)).toBeLessThanOrEqual(1);
   await page.evaluate(() => scrollBy(0, 300));
@@ -57,6 +69,7 @@ test('GitHub code-block scrollers and page scroll padding do not break sticky qu
   expect(Math.abs((await header.boundingBox())!.y)).toBeLessThanOrEqual(1);
   await page.evaluate(() => scrollBy(0, 200));
   const nextBox = (await header.getByRole('button', { name: 'Next', exact: true }).boundingBox())!;
+
   await page.mouse.click(nextBox.x + nextBox.width / 2, nextBox.y + nextBox.height / 2);
   expect(Math.abs((await header.boundingBox())!.y)).toBeLessThanOrEqual(1);
   expect(Math.abs((await anchor.boundingBox())!.y)).toBeLessThanOrEqual(1);
@@ -66,28 +79,36 @@ test('diagnostic setting updates inline tools and keeps either tool group center
   const row = page.locator('.wizard-header .wizard-navigation');
   const tools = row.locator('.record-tools');
   const raw = page.getByRole('button', { name: 'Show / hide original record', exact: true });
+
   const assertCentered = async () => {
     const outer = (await row.boundingBox())!, inner = (await tools.boundingBox())!;
+
     expect(Math.abs(inner.x + inner.width / 2 - outer.x - outer.width / 2)).toBeLessThan(1);
     const previous = (await row.getByRole('button', { name: 'Previous', exact: true }).boundingBox())!;
+
     expect(Math.abs(inner.y + inner.height - previous.y - previous.height)).toBeLessThan(1);
   };
+
   await expect(raw).toHaveCount(0);
   await assertCentered();
   const session = await context.newCDPSession(page);
   const worlds: Array<{ id: number; origin: string }> = [];
+
   session.on('Runtime.executionContextCreated', event => worlds.push(event.context));
   await session.send('Runtime.enable');
   const world = worlds.find(world => world.origin.startsWith('chrome-extension://'))!;
   const result = await session.send('Runtime.evaluate', { expression: 'chrome.runtime.id', contextId: world.id, returnByValue: true });
   const popup = await context.newPage();
+
   await popup.goto(`chrome-extension://${result.result.value}/popup.html`);
   const setting = popup.getByRole('checkbox', { name: 'Show diagnostic JSON', exact: true });
+
   await expect(setting).not.toBeChecked();
   await setting.check();
   await expect(raw).toHaveCount(2); // Form and workflow snapshot.
   await assertCentered();
   const formRaw = tools.getByRole('button', { name: 'Show / hide original record', exact: true });
+
   await formRaw.click();
   await expect(page.locator('#issuecomment-1 pre')).toBeVisible();
   await formRaw.click();
@@ -108,9 +129,11 @@ for (const layout of ['markdown-body', 'comment-container']) {
   test(`discovers ${layout} records without legacy body classes or test IDs`, async () => {
     await context.unroute('https://github.com/**');
     let html = fixture().replaceAll('class="comment-body"', `class="${layout === 'markdown-body' ? 'markdown-body' : 'new-timeline-body'}"`).replaceAll('class="timeline-comment"', 'class="new-timeline-comment"');
+
     // A PR description has no comment anchor: this variant must use the
     // Markdown-body path, while ordinary comments retain stable source IDs.
     if (layout === 'markdown-body') html = html.replace('id="issuecomment-1"', 'id="description"');
+
     await context.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: html }));
     await page.reload();
     expect(await page.locator('.comment-body, .js-comment-body, [data-testid="comment-body"], [data-testid="markdown-body"]').count()).toBe(0);
@@ -120,12 +143,17 @@ for (const layout of ['markdown-body', 'comment-container']) {
     await page.getByRole('button', { name: 'Continue discussion — don’t implement yet', exact: true }).click();
     const preview = await page.getByRole('textbox', { name: 'Generated comment preview' }).inputValue();
     const record = JSON.parse(preview.split('```github-response\n')[1].split('\n```')[0]);
+
     expect(record.source.comment_id).toBe(layout === 'markdown-body' ? 'description' : 'issuecomment-1');
     // Quoted examples and source-code blocks outside comments remain untouched.
     await page.evaluate(extra => {
-      const quote = document.createElement('blockquote'); quote.innerHTML = extra;
+      const quote = document.createElement('blockquote');
+
+      quote.innerHTML = extra;
       document.querySelector('main')!.append(quote);
-      const code = document.createElement('pre'); code.textContent = JSON.stringify({ format: 'standard', id: 'outside', title: 'Outside comments', questions: [{ id: 'answer', type: 'textarea', title: 'Example' }] });
+      const code = document.createElement('pre');
+
+      code.textContent = JSON.stringify({ format: 'standard', id: 'outside', title: 'Outside comments', questions: [{ id: 'answer', type: 'textarea', title: 'Example' }] });
       document.querySelector('main')!.append(code);
     }, comment(99, { ...form, id: 'quoted', title: 'Quoted form example' }));
     await page.waitForTimeout(300);
@@ -143,6 +171,7 @@ test('packaged extension renders forms, previews intent and preserves native dra
   await goReview(page);
   await page.getByRole('button', { name: 'Continue discussion — don’t implement yet', exact: true }).click();
   const preview = page.getByRole('textbox', { name: 'Generated comment preview' });
+
   await expect(preview).toHaveValue(/\/github-ultimate discuss/);
   await expect(preview).toHaveValue(/"allow_code_file_changes": false/);
   await expect(preview).toHaveValue(/"resume_session": true/);
@@ -160,6 +189,7 @@ test('restores drafts, wizard position and comment buttons; requested answers ma
   await goScope(page);
   await page.getByRole('checkbox', { name: 'Unit tests' }).check();
   const note = page.getByRole('button', { name: 'Leave a comment about Unit tests', exact: true });
+
   await expect(note).toHaveText('Leave a comment');
   await note.click();
   await page.getByRole('textbox', { name: 'Add note about Unit tests', exact: true }).fill('Only the failed test.');
@@ -180,6 +210,7 @@ test('Other and multiple selections survive zen, review and posted history', asy
   await page.evaluate(() => {
     const code = document.querySelector('#issuecomment-1 pre code')!;
     const data = JSON.parse(code.textContent!);
+
     data.questions[0].choiceGroups = [{ id: 'one', mode: 'exactlyOne', choiceIds: ['unit', 'all'] }];
     code.textContent = JSON.stringify(data);
   });
@@ -187,6 +218,7 @@ test('Other and multiple selections survive zen, review and posted history', asy
   await page.getByRole('checkbox', { name: 'Unit tests', exact: true }).check();
   await page.getByRole('checkbox', { name: 'All tests', exact: true }).check();
   const other = page.getByRole('checkbox', { name: 'Other', exact: true });
+
   await expect(other).toHaveCount(1); await other.check();
   await page.getByRole('textbox', { name: 'Add note about Other', exact: true }).fill('A combined approach.');
   await page.getByRole('button', { name: 'View in Zen Mode', exact: true }).click();
@@ -198,6 +230,7 @@ test('Other and multiple selections survive zen, review and posted history', asy
   await page.getByRole('button', { name: 'Continue discussion — don’t implement yet', exact: true }).click();
   const value = await page.getByRole('textbox', { name: 'Generated comment preview' }).inputValue();
   const record = JSON.parse(value.split('```github-response\n')[1].split('\n```')[0]);
+
   expect(record.answers.scope).toEqual({ unit: true, all: true, other: true });
   expect(record.answers.scope_other_more_info).toBe('A combined approach.');
   await page.evaluate(html => document.querySelector('main')!.insertAdjacentHTML('beforeend', html), comment(3, record));
@@ -212,7 +245,9 @@ test('sticky pending prompt stays out of response preview and native submission 
   await page.getByRole('button', { name: 'Place in GitHub comment editor', exact: true }).click();
   // Put the source well offscreen, then move focus from editor to submission.
   await page.evaluate(() => {
-    const spacer = document.createElement('div'); spacer.style.height = '3000px';
+    const spacer = document.createElement('div');
+
+    spacer.style.height = '3000px';
     document.querySelector('#new_comment')!.before(spacer);
     document.querySelector('#new_comment')!.scrollIntoView();
   });
@@ -234,6 +269,7 @@ test('sticky pending prompt stays out of response preview and native submission 
 test('workspace shows saved run/bead details and private dashboard link', async () => {
   await page.getByRole('button', { name: 'Open GitHub Ultimate workspace' }).click();
   const workspace = page.getByRole('complementary', { name: 'GitHub Ultimate PR workspace' });
+
   await expect(workspace).toBeVisible();
   await expect(workspace.getByText('1 / 2 beads complete')).toBeVisible();
   await expect(workspace.getByRole('link', { name: 'Private dashboard' })).toHaveAttribute('href', 'https://runner.tailnet.ts.net/');
@@ -248,7 +284,9 @@ test('SPA entry, edits, teardown and repeated mutations do not duplicate mounts'
   await expect(page.getByRole('heading', { name: 'Choose the next step' })).toHaveCount(1);
   await page.evaluate(() => {
     const code = document.querySelector('#issuecomment-1 pre code')!;
-    const value = JSON.parse(code.textContent!); value.title = 'Updated form'; code.textContent = JSON.stringify(value);
+    const value = JSON.parse(code.textContent!);
+
+    value.title = 'Updated form'; code.textContent = JSON.stringify(value);
   });
   await expect(page.getByRole('heading', { name: 'Updated form', exact: true })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Choose the next step' })).toHaveCount(0);
@@ -258,6 +296,7 @@ test('SPA entry, edits, teardown and repeated mutations do not duplicate mounts'
 test('untrusted Markdown stays inert and invalid records preserve original code', async () => {
   await page.evaluate(({ html, comment: extra }) => {
     const data = JSON.parse(document.querySelector('#issuecomment-1 pre code')!.textContent!);
+
     data.questions[0].description = html;
     document.querySelector('#issuecomment-1 pre code')!.textContent = JSON.stringify(data);
     document.querySelector('main')!.insertAdjacentHTML('beforeend', extra);
@@ -275,6 +314,7 @@ test('posted responses collapse into immutable summaries and allow a separate ne
   await page.getByRole('button', { name: 'Approved for next steps', exact: true }).click();
   const value = await page.getByRole('textbox', { name: 'Generated comment preview' }).inputValue();
   const record = JSON.parse(value.split('```github-response\n')[1].split('\n```')[0]);
+
   await page.evaluate(html => { document.querySelector('main')!.insertAdjacentHTML('beforeend', html); }, comment(3, record));
   await expect(page.getByRole('button', { name: 'View submitted answers' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Unit tests' })).toBeHidden();
@@ -295,11 +335,14 @@ test('posted responses collapse into immutable summaries and allow a separate ne
   await goReview(page);
   await page.getByRole('button', { name: 'Approved for next steps', exact: true }).click();
   const next = JSON.parse((await page.getByRole('textbox', { name: 'Generated comment preview' }).inputValue()).split('```github-response\n')[1].split('\n```')[0]);
+
   expect(next.response_id).not.toBe(record.response_id);
   expect(await page.locator('#issuecomment-3 pre code').textContent()).toContain(record.response_id);
   await page.evaluate(() => {
     const code = document.querySelector('#issuecomment-1 pre code')!;
-    const revised = JSON.parse(code.textContent!); revised.description = 'A new source revision.'; code.textContent = JSON.stringify(revised);
+    const revised = JSON.parse(code.textContent!);
+
+    revised.description = 'A new source revision.'; code.textContent = JSON.stringify(revised);
   });
   await expect(page.getByRole('button', { name: 'View submitted answers' })).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'Unit tests' })).toBeVisible();
@@ -311,6 +354,7 @@ test('YAML discussion-only forms permit multiple choices in authored single-choi
   await page.evaluate(html => {
     document.documentElement.setAttribute('data-color-mode', 'dark');
     const data = JSON.parse(document.querySelector('#issuecomment-1 pre code')!.textContent!);
+
     data.questions[0].choiceGroups = [{ id: 'one', mode: 'exactlyOne', choiceIds: ['unit', 'all'] }];
     document.querySelector('#issuecomment-1 pre code')!.textContent = JSON.stringify(data);
     document.querySelector('main')!.insertAdjacentHTML('beforeend', html);
@@ -324,6 +368,7 @@ test('YAML discussion-only forms permit multiple choices in authored single-choi
   await expect(page.getByRole('button', { name: 'Approved for next steps', exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: 'Open GitHub Ultimate workspace' }).click();
   const workspace = page.getByRole('complementary', { name: 'GitHub Ultimate PR workspace' });
+
   await expect(workspace).toBeVisible();
   expect((await workspace.boundingBox())!.width).toBeLessThanOrEqual(390);
   await page.screenshot({ path: 'test-results/mobile-dark-workspace.png', fullPage: true });
@@ -331,10 +376,12 @@ test('YAML discussion-only forms permit multiple choices in authored single-choi
 
 test('overview selects newest task snapshot by instant and run history retains previous attempts', async () => {
   const newer = { ...snapshot, updated_at: '2026-11-05T05:30:00-02:00', title: 'Completed investigation', status: 'done', attempt_id: 'attempt-two' };
+
   await page.evaluate(html => document.querySelector('main')!.insertAdjacentHTML('beforeend', html), comment(3, newer));
   await expect(page.getByRole('heading', { name: 'Completed investigation' })).toBeVisible();
   await page.getByRole('button', { name: 'Open GitHub Ultimate workspace' }).click();
   const workspace = page.getByRole('complementary', { name: 'GitHub Ultimate PR workspace' });
+
   await expect(workspace.getByRole('heading', { name: 'Completed investigation' })).toBeVisible();
   await expect(workspace.getByRole('heading', { name: 'Investigate failing checks' })).toHaveCount(0);
   await workspace.getByRole('button', { name: 'Runs & beads' }).click();
@@ -345,6 +392,7 @@ test('overview selects newest task snapshot by instant and run history retains p
 test('typing m is isolated from capture-phase GitHub shortcuts without breaking native typing', async () => {
   await goInstructions(page);
   const input = page.getByRole('textbox', { name: 'Instructions', exact: true });
+
   await input.click(); await page.keyboard.type('m markdown');
   await expect(input).toHaveValue('m markdown');
   expect(await page.evaluate(() => (window as unknown as { shortcutHits: string[] }).shortcutHits)).toEqual([]);
@@ -361,15 +409,18 @@ test('zen shares wizard state, contains focus, closes with Escape and preserves 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'View in Zen Mode', exact: true }).click();
   const zen = page.getByRole('dialog', { name: 'Choose the next step' });
+
   await expect(zen).toBeVisible();
   await expect(zen.getByRole('textbox', { name: 'Instructions', exact: true })).toHaveValue('Same draft in zen.');
   await expect(zen.getByText('Question 2 of 2', { exact: true })).toBeVisible();
   await zen.getByRole('textbox', { name: 'Instructions', exact: true }).click(); await page.keyboard.type('m');
   expect(await page.evaluate(() => (window as unknown as { shortcutHits: string[] }).shortcutHits)).toEqual([]);
+
   for (let i = 0; i < 20; i++) {
     await page.keyboard.press('Tab');
     expect(await page.locator('#issuecomment-1 .github-ultimate-record').evaluate(host => Boolean(host.shadowRoot!.activeElement?.closest('dialog')))).toBe(true);
   }
+
   await page.keyboard.press('Escape');
   await expect(zen).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Instructions', exact: true })).toHaveValue('Same draft in zen.m');
@@ -377,9 +428,12 @@ test('zen shares wizard state, contains focus, closes with Escape and preserves 
 });
 
 test('offscreen pending form has a sticky zen entry point without automatic opening', async () => {
-  await page.evaluate(() => { const spacer = document.createElement('div'); spacer.style.height = '1800px'; document.querySelector('main')!.prepend(spacer); window.scrollTo(0, 0); });
+  await page.evaluate(() => { const spacer = document.createElement('div');
+
+    spacer.style.height = '1800px'; document.querySelector('main')!.prepend(spacer); window.scrollTo(0, 0); });
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const sticky = page.getByRole('region', { name: 'Pending forms' });
+
   await expect(sticky.getByRole('button', { name: 'Go to form', exact: true })).toBeVisible();
   await sticky.getByRole('button', { name: 'Go to form', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Choose the next step' })).toBeVisible();
@@ -388,8 +442,11 @@ test('offscreen pending form has a sticky zen entry point without automatic open
 
 test('native-readable form wrappers are replaced once and restored on route exit', async () => {
   const wrapped = { ...form, id: 'native_form', title: 'Native readable form' };
+
   await page.evaluate(({ data, raw }) => {
-    const article = document.createElement('article'); article.id = 'issuecomment-4'; article.innerHTML = `<div class="comment-body"><details open><summary>Form: Native readable form</summary><p>Readable questions for users without the extension.</p><pre><code>${raw}</code></pre></details></div>`; document.querySelector('main')!.append(article);
+    const article = document.createElement('article');
+
+    article.id = 'issuecomment-4'; article.innerHTML = `<div class="comment-body"><details open><summary>Form: Native readable form</summary><p>Readable questions for users without the extension.</p><pre><code>${raw}</code></pre></details></div>`; document.querySelector('main')!.append(article);
   }, { data: wrapped, raw: escape(JSON.stringify(wrapped)) });
   await expect(page.getByRole('heading', { name: 'Native readable form', exact: true })).toBeVisible();
   await expect(page.locator('#issuecomment-4 details').first()).toBeHidden();
@@ -402,13 +459,17 @@ test('native-readable form wrappers are replaced once and restored on route exit
 test('multiple pending forms can be selected and zen is cleaned up on SPA exit', async () => {
   await page.evaluate(html => {
     document.querySelector('main')!.insertAdjacentHTML('beforeend', html);
-    const spacer = document.createElement('div'); spacer.style.height = '1800px'; document.querySelector('main')!.prepend(spacer); window.scrollTo(0, 0);
+    const spacer = document.createElement('div');
+
+    spacer.style.height = '1800px'; document.querySelector('main')!.prepend(spacer); window.scrollTo(0, 0);
   }, comment(4, { ...form, id: 'second_form', title: 'Choose the second approach' }));
   const sticky = page.getByRole('region', { name: 'Pending forms' });
+
   await expect(sticky.getByText('2 forms need input', { exact: true })).toBeVisible();
   await sticky.getByRole('combobox', { name: 'Choose pending form' }).selectOption({ label: 'Choose the second approach' });
   await sticky.getByRole('button', { name: 'Go to form', exact: true }).click();
   const zen = page.getByRole('dialog', { name: 'Choose the second approach' });
+
   await expect(zen).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Choose the next step' })).toBeHidden();
   await zen.getByRole('checkbox', { name: 'Unit tests' }).check();

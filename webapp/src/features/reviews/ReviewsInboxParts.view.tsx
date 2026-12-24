@@ -27,12 +27,16 @@ export function ReviewSource({ connections, connectionId, repository, workspace,
     <button disabled={busy || !connectionId || !repository || !workspace || storage.workspacesBusy}>{copy.open.text}</button>
   </form>;
 }
+
 export function ReviewFilters({ listing, queueFilter, setQueueFilter }: ReviewWorkspaceModel) {
   return listing && <ReviewQueueFilterView value={queueFilter} onChange={setQueueFilter} />;
 }
+
 export function ReviewInboxList({ scope, listing, queueFilter, busy, categorizing, categoryError, actions }: ReviewWorkspaceModel) {
   if (!scope || !listing) return null;
+
   const requests = listing.requests.filter(review => matchesReviewQueue(review, listing, queueFilter));
+
   return <section aria-label={copy.inbox.text} className="review-request-list"><div className="section-heading"><h2>{scope.workspace}</h2><button disabled={busy} onClick={actions.refresh}>{copy.refresh.text}</button></div>
     {busy && <LoadingIndicator compact label={copy.loading.text} />}
     {categoryError && <p role="alert">{categoryError}</p>}

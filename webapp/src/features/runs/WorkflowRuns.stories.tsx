@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { WorkflowRunsView } from './WorkflowRuns.view';
 
 const noop = () => {};
+
 const scope = { connectionId: 'fixture', installationId: 1, repository: 'example/storage', workspace: 'workspace-a' };
 const run = { key: 'example/gh-agentic-workflows/20/1', repository: 'example/gh-agentic-workflows', run: 20, attempt: 1, pointers: [], sources: [], metadata: { id: 20, run_attempt: 1, name: 'Agent work', display_title: 'Inspect the failing build', created_at: '2026-11-18T00:00:00Z', status: 'completed', conclusion: 'success', head_sha: 'a'.repeat(40), head_branch: 'feature/work', html_url: 'https://github.com/example/gh-agentic-workflows/actions/runs/20' } };
 const meta = {
@@ -12,6 +13,7 @@ const meta = {
     reviews: [], s3: [], s3Id: '', job: '', query: '', error: '', busy: false, queryBusy: false, filter: '', statusFilter: '', page: 0, timings: { [run.key]: '10.0 s · job window' },
     actions: { setConnection: noop, setRepository: noop, setWorkspace: noop, setActions: noop, load: noop, open: noop, back: noop, setS3: noop, setJob: noop, setQuery: noop, runQuery: noop, loadTelemetry: noop, loadOutputs: noop, cancel: noop, setFilter: noop, setStatus: noop, setPage: noop } },
 } satisfies Meta<typeof WorkflowRunsView>;
+
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const AssociatedRuns: Story = {};

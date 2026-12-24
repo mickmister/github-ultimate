@@ -7,7 +7,10 @@ const event = z.discriminatedUnion('type', [
   z.object({ type: z.literal('document'), ...identity, state: z.enum(['loading', 'ready', 'error']) }).strict(),
   z.object({ type: z.literal('message'), ...identity, isMainFrame: z.literal(true), replyId: z.string().min(1).max(80), data: z.string() }).strict(),
 ]);
+
 export function nativeWebViewEvent(raw: string) {
-  try { const value = event.safeParse(JSON.parse(raw)); return value.success ? value.data : undefined; }
+  try { const value = event.safeParse(JSON.parse(raw));
+
+    return value.success ? value.data : undefined; }
   catch { return undefined; }
 }

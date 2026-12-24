@@ -3,6 +3,7 @@ import { loadNavigation, saveNavigation, forgetNavigation, type Navigation } fro
 
 const data = new Map<string, string>();
 const navigation: Navigation = { connectionId: crypto.randomUUID(), installationId: 123, repository: 'owner/storage', workspace: 'planning', discovered: true };
+
 beforeEach(() => {
   data.clear();
   vi.stubGlobal('location', { pathname: '/previews/one/' });
@@ -24,6 +25,7 @@ test('invalid saved data and unavailable browser storage do not break the page',
     localStorage.setItem('github-ultimate-navigation-v1:/previews/one/', value);
     expect(loadNavigation()).toBeUndefined();
   }
+
   vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } });
   expect(loadNavigation()).toBeUndefined(); expect(saveNavigation(navigation)).toBe(false); expect(() => forgetNavigation()).not.toThrow();
 });

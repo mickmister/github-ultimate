@@ -13,18 +13,22 @@ async function openSettings(page: Page, entry = 'tests/browser/fixtures/mobile-c
     builder.onResolve({ filter: /^\.\/connection-test-runtime$/ }, () => ({ path: resolve('tests/browser/fixtures/mobile-diagnostics-runtime.ts') }));
     builder.onResolve({ filter: /^\.\/telemetry$/ }, () => ({ path: resolve('tests/browser/fixtures/mobile-telemetry-runtime.ts') }));
   } }] });
+
   await page.route('https://native-settings.example/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' }));
   assertPortableDevframeBundle(result);
   await page.goto('https://native-settings.example/'); await page.addScriptTag({ content: result.outputFiles[0].text });
 }
+
 test('native ChatGPT settings survive layout changes, pause polling in background and manage scoped connections', async ({ page }) => {
   test.setTimeout(60000);
   await openSettings(page);
   await page.getByLabel('ChatGPT connection name', { exact: true }).fill('Phone account');
+
   for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [1180, 820], [540, 820]]) {
     await page.setViewportSize({ width, height });
     await expect(page.getByLabel('ChatGPT connection name', { exact: true })).toHaveValue('Phone account');
   }
+
   await page.getByRole('button', { name: 'Connect to ChatGPT', exact: true }).click();
   await expect(page.getByText('NATIVE-1234', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open ChatGPT verification' }).click();
@@ -32,6 +36,7 @@ test('native ChatGPT settings survive layout changes, pause polling in backgroun
   await page.evaluate(() => (window as any).__appState('background'));
   await expect(page.getByText('NATIVE-1234', { exact: true })).toHaveCount(0);
   const polls = await page.evaluate(() => (window as any).__chatgptFixture.state.polls);
+
   await page.waitForTimeout(1300);
   expect(await page.evaluate(() => (window as any).__chatgptFixture.state.polls)).toBe(polls);
   await page.evaluate(() => { (window as any).__chatgptFixture.state.approved = true; (window as any).__appState('active'); });
@@ -45,6 +50,7 @@ test('native ChatGPT settings survive layout changes, pause polling in backgroun
   await page.getByRole('button', { name: 'Test inference (small model request) connection', exact: true }).click();
   await expect(page.getByText(/PASS · Inference model request/)).toBeVisible();
   const revoke = page.getByRole('button', { name: 'Revoke ChatGPT access: Phone account https://agent.example/pi-web/', exact: true });
+
   await expect(revoke).toBeVisible(); await revoke.click(); await expect(revoke).toHaveCount(0);
   await page.getByRole('button', { name: 'Disconnect ChatGPT: Phone account', exact: true }).click();
   await expect(page.getByText('ChatGPT · disconnected', { exact: true })).toBeVisible();
@@ -60,10 +66,12 @@ test('native S3 cards expose saved settings, retain credentials on edit and dist
   await expect(page.getByLabel('S3 endpoint', { exact: true })).toHaveValue('https://account.r2.cloudflarestorage.com/');
   await expect(page.getByLabel('S3 access key', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('S3 secret key', { exact: true })).toHaveValue('');
+
   for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [1180, 820], [540, 820]]) {
     await page.setViewportSize({ width, height });
     await expect(page.getByLabel('S3 bucket', { exact: true })).toHaveValue('chats');
   }
+
   await page.getByRole('button', { name: 'Save S3 changes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Cancel S3 edit', exact: true })).toHaveCount(0);
   await page.evaluate(() => { (window as any).__chatgptFixture.state.s3Status = 501; });

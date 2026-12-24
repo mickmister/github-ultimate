@@ -3,8 +3,10 @@ import { Button, Text, TextInput, View, Switch } from './Theme';
 import type { MobileGrant } from '../src/mobile-protocol';
 import type { PiConnectionsModel } from './PiConnections.hooks';
 import { ConnectionDiagnostics } from './ConnectionDiagnostics';
+
 export function PiConnectionsView({ model: m, grant }: { model: PiConnectionsModel; grant?: MobileGrant }) {
   const field = (label: string, value: string, onChangeText: (text: string) => void, secret = false) => <TextInput accessibilityLabel={label} placeholder={label} value={value} onChangeText={onChangeText} secureTextEntry={secret} editable={!m.busy} autoCapitalize="none" autoCorrect={false} style={styles.input} />;
+
   return <View style={styles.section}><Text accessibilityRole="header">Pi connections</Text><Text>Credentials stay in native secure storage. Grant each connection to the configured deployment.</Text>
     {m.error ? <Text accessibilityRole="alert">{m.error}</Text> : null}
     <Text accessibilityRole="header">Mobile diagnostics</Text>
@@ -38,4 +40,5 @@ export function PiConnectionsView({ model: m, grant }: { model: PiConnectionsMod
     </View>)}
   </View>;
 }
+
 const styles = StyleSheet.create({ section: { gap: 12 }, card: { gap: 8, borderWidth: 1, padding: 12 }, input: { borderWidth: 1, padding: 12, fontSize: 16 } });

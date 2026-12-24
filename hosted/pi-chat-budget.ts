@@ -15,8 +15,16 @@ export class ChatBudget {
     this.started = now();
   }
   check() { if (this.now() - this.started >= this.limits.elapsedMs) throw Error('Paused: agent time budget reached. Continue explicitly to resume.'); }
-  request() { this.check(); if (++this.turns > this.limits.modelTurns) throw Error('Paused: model turn budget reached. Continue explicitly to resume.'); }
-  tool() { this.check(); if (++this.tools > this.limits.toolCalls) throw Error('Paused: tool-call budget reached. Continue explicitly to resume.'); }
-  capability() { this.check(); if (++this.capabilities > this.limits.capabilityCalls) throw Error('Paused: capability-call budget reached. Continue explicitly to resume.'); }
-  output(value: unknown) { this.bytes += new TextEncoder().encode(JSON.stringify(value)).length; if (this.bytes > this.limits.outputBytes) throw Error('Paused: output budget reached. Continue explicitly to resume.'); }
+  request() { this.check();
+
+    if (++this.turns > this.limits.modelTurns) throw Error('Paused: model turn budget reached. Continue explicitly to resume.'); }
+  tool() { this.check();
+
+    if (++this.tools > this.limits.toolCalls) throw Error('Paused: tool-call budget reached. Continue explicitly to resume.'); }
+  capability() { this.check();
+
+    if (++this.capabilities > this.limits.capabilityCalls) throw Error('Paused: capability-call budget reached. Continue explicitly to resume.'); }
+  output(value: unknown) { this.bytes += new TextEncoder().encode(JSON.stringify(value)).length;
+
+    if (this.bytes > this.limits.outputBytes) throw Error('Paused: output budget reached. Continue explicitly to resume.'); }
 }

@@ -32,6 +32,7 @@ function HeaderTitleMenu() {
 
 export function MainHeader() {
   const { openDrawer } = useDrawer();
+
   return (
     <>
       {process.env.EXPO_OS === "ios" ? (

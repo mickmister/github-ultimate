@@ -6,6 +6,7 @@ import { ConnectionDiagnostics } from './ConnectionDiagnostics';
 
 export function ChatGPTConnectionsView({ model: m, grant }: { model: ChatGPTConnectionsModel; grant?: MobileGrant }) {
   const field = (label: string, value: string, onChangeText: (text: string) => void) => <View><Text>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} editable={!m.busy} autoCapitalize="none" autoCorrect={false} style={styles.input} /></View>;
+
   return <View style={styles.section}>
     <Text accessibilityRole="header">Connect to ChatGPT</Text>
     {field('ChatGPT connection name', m.name, m.setName)}
@@ -36,4 +37,5 @@ export function ChatGPTConnectionsView({ model: m, grant }: { model: ChatGPTConn
     <Text>Credentials stay in native secure storage. Device-code login must be enabled for your ChatGPT account or workspace. Disconnect removes local credentials; manage remote sessions in ChatGPT security settings.</Text>
   </View>;
 }
+
 const styles = StyleSheet.create({ section: { gap: 12 }, card: { borderWidth: 1, padding: 12, gap: 10 }, input: { borderWidth: 1, padding: 12, fontSize: 16 } });

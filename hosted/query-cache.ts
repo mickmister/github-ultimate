@@ -7,5 +7,6 @@ export function createQueryTransport(send: GitTransport) {
   const transport: GitTransport = <T>(request: Parameters<GitTransport>[0]) => queries.fetchQuery({
     queryKey: ['workspace-read-v1', request], queryFn: () => send<T>(request),
   });
+
   return { transport, dispose: () => queries.clear() };
 }

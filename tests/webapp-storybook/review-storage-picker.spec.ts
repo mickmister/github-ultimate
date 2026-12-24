@@ -9,6 +9,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.route('**/__review-picker-fixture', route => {
       const operation = route.request().headers()['x-picker-operation'];
+
       return route.fulfill({ json: operation === 'repositories'
         ? [{ fullName: 'example/storage', private: true }, { fullName: 'example/other', private: false }]
         : [{ id: 'reader-workspace', hasDocuments: true }, { id: 'other-workspace', hasDocuments: true }, { id: 'dolt-only', hasDocuments: false }] });
@@ -31,10 +32,16 @@ for (const width of [1280, 390]) {
 test('late workspace discovery cannot replace a newer repository selection', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
+
   await page.route('**/__review-picker-fixture', async route => {
     const headers = route.request().headers();
+
     if (headers['x-picker-operation'] === 'repositories') return route.fulfill({ json: [{ fullName: 'example/storage', private: true }, { fullName: 'example/new', private: true }] });
-    if (headers['x-picker-repository'] === 'example/storage') { await gate; return route.fulfill({ json: [{ id: 'stale-workspace', hasDocuments: true }] }); }
+
+    if (headers['x-picker-repository'] === 'example/storage') { await gate;
+
+      return route.fulfill({ json: [{ id: 'stale-workspace', hasDocuments: true }] }); }
+
     return route.fulfill({ json: [{ id: 'new-workspace', hasDocuments: true }] });
   });
   await page.goto(url);
@@ -50,10 +57,16 @@ test('late workspace discovery cannot replace a newer repository selection', asy
 test('connection changes reset storage choices and ignore stale repository results', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
+
   await page.route('**/__review-picker-fixture', async route => {
     const headers = route.request().headers();
+
     if (headers['x-picker-operation'] === 'workspaces') return route.fulfill({ json: [{ id: 'second-workspace', hasDocuments: true }] });
-    if (headers['x-picker-connection'] === first) { await gate; return route.fulfill({ json: [{ fullName: 'stale/storage', private: true }] }); }
+
+    if (headers['x-picker-connection'] === first) { await gate;
+
+      return route.fulfill({ json: [{ fullName: 'stale/storage', private: true }] }); }
+
     return route.fulfill({ json: [{ fullName: 'second/storage', private: true }] });
   });
   await page.goto(url);
@@ -68,8 +81,10 @@ test('connection changes reset storage choices and ignore stale repository resul
 
 test('failed discovery can be retried using Reload choices', async ({ page }) => {
   let fail = true;
+
   await page.route('**/__review-picker-fixture', route => {
     if (fail) return route.fulfill({ status: 503, body: 'Unavailable' });
+
     return route.fulfill({ json: route.request().headers()['x-picker-operation'] === 'repositories' ? [{ fullName: 'example/storage', private: true }] : [{ id: 'reader-workspace', hasDocuments: true }] });
   });
   await page.goto(url);
@@ -83,8 +98,12 @@ test('failed discovery can be retried using Reload choices', async ({ page }) =>
 
 test('complete pinned review links skip repository and workspace discovery', async ({ page }) => {
   let discovery = 0;
-  await page.route('**/__review-picker-fixture', route => { discovery++; return route.abort(); });
+
+  await page.route('**/__review-picker-fixture', route => { discovery++;
+
+    return route.abort(); });
   const query = new URLSearchParams({ connection: first, repository: 'example/storage', workspace: 'reader-workspace', version: 'e'.repeat(40), snapshot: '1'.repeat(40) });
+
   await page.goto(`${url}#/reviews/reader-01?${query}`);
   await expect(page.getByText('The full target document is pinned to this packet.')).toBeVisible({ timeout: 30000 });
   expect(discovery).toBe(0);
@@ -94,6 +113,7 @@ for (const process of [false, true]) {
   test(`explains ${process ? 'process workflow dispatch' : 'feedback-only submission'} before review and form submission`, async ({ page }) => {
     await page.goto(`/iframe.html?id=web-app-reviews--${process ? 'process-context' : 'focused'}&viewMode=story`);
     const notice = process ? 'Saves feedback and requests a workflow run for hosted-pilot.' : 'Saves feedback; no GitHub workflow run.';
+
     await expect(page.locator('.review-submit')).toContainText(notice);
     await page.getByRole('button', { name: 'Reader decisions', exact: true }).click();
     while (await page.getByRole('button', { name: 'Next question', exact: true }).count()) await page.getByRole('button', { name: 'Next question', exact: true }).click();

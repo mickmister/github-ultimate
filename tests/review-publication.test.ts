@@ -7,8 +7,10 @@ import { createReviewFixture, reviewScope } from '../webapp/stories/reviews.fixt
 
 test('CLI publication dates new requests and preserves dated and undated amendments', async () => {
   const root = mkdtempSync(join(tmpdir(), 'review-publication-'));
+
   try {
     const store = join(root, 'store.json'), file = join(root, 'request.json'), bin = join(root, 'nugs');
+
     // A document-store transport double; exercise the shipping CLI's validation,
     // expected-version guard, publication and exact readback without a remote write.
     writeFileSync(bin, `#!/usr/bin/env node
@@ -34,15 +36,20 @@ process.stdout.write(JSON.stringify(result));
     const document = { ...request.members.find(member => member.kind === 'document')!, baseline: undefined };
     const base = { [document.target.resource]: { name: document.target.resource, version: document.target.version, commit: document.target.snapshot, text: '# Pinned document' } };
     const input = { ...request, members: [document], revision_id: 'new-revision' };
+
     const publish = (expected?: string) => {
       writeFileSync(file, JSON.stringify(input));
+
       return JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', resolve('cli/review.ts'), 'publish', '--workspace', request.workspace, '--file', file, '--repository', 'owner/storage', '--app-url', 'https://example.com/app/', '--vk-origin', 'none', ...(expected ? ['--expected', expected] : [])], {
         encoding: 'utf8', env: { ...process.env, NUGS_BIN: bin, PUBLICATION_STORE: store },
       }));
     };
+
     const saved = () => JSON.parse(JSON.parse(readFileSync(store, 'utf8'))[name].text);
+
     writeFileSync(store, JSON.stringify(base));
     const before = Date.now(), first = publish(), created = saved().created_at;
+
     expect(Date.parse(created)).toBeGreaterThanOrEqual(before);
     expect(Date.parse(created)).toBeLessThanOrEqual(Date.now());
     input.revision_id = 'amended-revision';

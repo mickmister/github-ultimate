@@ -8,6 +8,7 @@ export const orientations = ['portrait', 'landscape'] as const;
 // the phone surface; support tall desktop windows and tablet split-screen.
 export function classifyPresentation(width: number, height: number): Presentation {
   const short = Math.min(width, height), long = Math.max(width, height);
+
   return { surface: short < 600 ? 'phone' : long <= 1366 ? 'tablet' : 'desktop', orientation: width >= height ? 'landscape' : 'portrait' };
 }
 

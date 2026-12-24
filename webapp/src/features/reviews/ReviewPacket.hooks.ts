@@ -13,6 +13,7 @@ export interface ReviewDocumentZen {
 export function useReviewDocumentZen(): ReviewDocumentZen {
   const [member, setMember] = useState<string | null>(null);
   const [modes, setModes] = useState<ReviewDocumentZen['modes']>({});
+
   return { member, setMember, modes, setMode: (id, mode) => setModes(current => ({ ...current, [id]: mode })) };
 }
 
@@ -21,6 +22,8 @@ export function useReviewPacketFeature({ scope, review, service }: ReviewPacketP
   const contents = useSyncExternalStore(cache.subscribe, cache.getSnapshot, cache.getSnapshot);
   const [selected, setSelected] = useState(review.request.members[0].id);
   const documentZen = useReviewDocumentZen();
+
   useEffect(() => { void cache.preload(); }, [cache]);
+
   return { contentsCache: cache, contents, selected, onSelect: setSelected, documentZen };
 }

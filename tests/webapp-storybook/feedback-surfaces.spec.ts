@@ -5,6 +5,7 @@ const cases = [
   ['tablet', 'portrait', 820, 1180], ['tablet', 'landscape', 1180, 820],
   ['desktop', 'portrait', 1000, 1500], ['desktop', 'landscape', 1500, 1000],
 ] as const;
+
 for (const [surface, orientation, width, height] of cases) {
   test(`${surface} ${orientation}: production composer and queue`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -28,20 +29,25 @@ test('captured selection, draft, caret, pinned context and queue failure survive
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto('/iframe.html?id=web-app-feedback-surfaces--survival&viewMode=story');
   const passage = page.getByTestId('feedback-passage');
+
   await passage.evaluate(node => {
-    const range = document.createRange(); range.selectNodeContents(node);
+    const range = document.createRange();
+
+    range.selectNodeContents(node);
     getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
   });
   await passage.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Comment on Content', exact: true }).click();
   await page.getByLabel('Your comment').fill('Unfinished composer');
   await page.getByLabel('Your comment').evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(3, 8));
+
   for (const [, , width, height] of cases) {
     await page.setViewportSize({ width, height });
     await expect(page.getByLabel('Your comment')).toHaveValue('Unfinished composer');
     await expect(page.getByLabel('Your comment')).toBeFocused();
     expect(await page.getByLabel('Your comment').evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])).toEqual([3, 8]);
   }
+
   await page.evaluate(() => { history.pushState({}, '', '#review'); dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.getByRole('button', { name: 'Comments · 0', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Comment on Review document', exact: true }).click();
@@ -72,6 +78,7 @@ test('captured selection, draft, caret, pinned context and queue failure survive
   await expect(page.getByLabel('Comment 1', { exact: true })).toHaveValue('Edited queue draft');
   await expect(page.getByRole('dialog')).toContainText('Your comments are still queued');
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('feedback:survival')!));
+
   expect(saved.interactions[0].context.target.resource.revision).toBe('exact-revision');
   expect(saved.interactions[0].context.target.resource.workspace).toBe('workspace-a');
   await page.keyboard.press('Escape');
@@ -82,14 +89,18 @@ test('captured selection, draft, caret, pinned context and queue failure survive
 test('keyboard menu retains category restrictions and selection-copy failure survives rotation', async ({ page }) => {
   await page.goto('/iframe.html?id=web-app-feedback--nested-targets&viewMode=story');
   const feature = page.getByRole('button', { name: 'Comment on document browser', exact: true });
+
   await feature.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitem', { name: 'Comment on Content', exact: true })).toHaveAttribute('data-disabled', '');
   await page.keyboard.press('Escape');
   await expect(feature).toBeFocused();
   const passage = page.locator('.markdown-preview strong').first();
+
   await passage.evaluate(node => {
-    const range = document.createRange(); range.selectNodeContents(node);
+    const range = document.createRange();
+
+    range.selectNodeContents(node);
     getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
   });
   await passage.click({ button: 'right' });

@@ -2,9 +2,12 @@ import { z } from 'zod';
 
 export function inferenceURL(input: string): URL {
   const url = new URL(input);
+
   if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) throw new Error('Use a full HTTPS inference URL without credentials, query or fragment (HTTP loopback is supported for development).');
+
   return url;
 }
+
 const id = z.string().uuid();
 const body = z.string().min(1).max(1024 * 1024);
 const headerName = z.string().regex(/^[!#$%&'*+.^_`|~0-9a-zA-Z-]{1,100}$/).refine(name => !/^(host|content-length|content-type|connection|cookie|origin|referer|proxy-.*|sec-.*|transfer-encoding)$/i.test(name), 'This header is controlled by the broker.');
@@ -14,8 +17,10 @@ const configuration = z.object({
   imageInput: z.boolean().optional(),
   headers: z.array(z.object({ name: headerName, value: z.string().max(8192).regex(/^[\x20-\x7e]*$/) }).strict()).max(20).default([]),
 }).strict();
+
 export const inferenceConfigurationSchema = configuration;
 const grant = { origin: z.string().max(300), subpath: z.string().max(1000) };
+
 export const inferenceSettingsSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('list') }).strict(),
   configuration.extend({ operation: z.literal('add') }).strict(),

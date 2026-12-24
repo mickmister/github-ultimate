@@ -7,11 +7,13 @@ export class EditorRestoration {
   invalidate() { this.operation++; }
   checkpoint() {
     const operation = this.operation, edit = this.edit;
+
     return () => operation === this.operation && edit === this.edit;
   }
   begin() {
     const operation = ++this.operation, edit = this.edit;
     const current = () => operation === this.operation && edit === this.edit;
+
     return { current, guard() { if (!current()) throw Error('Editor changed while restoration was awaiting permission'); } };
   }
 }

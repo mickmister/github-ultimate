@@ -42,6 +42,7 @@ const cleanStyle = (style: CSSProperties) => {
   const styles = Object.entries(style)
     .filter(([key]) => ALLOWED_STYLE_PROPERTIES[key])
     .map<StyleTuple>(([key, value]) => [key, String(value)]);
+
   return transform(styles);
 };
 
@@ -59,15 +60,18 @@ const getRNStylesFromHljsStyle = (
 function trimNewlines(string: string): string {
   let start = 0;
   let end = string.length;
+
   while (start < end && (string[start] === "\r" || string[start] === "\n")) {
     start++;
   }
+
   while (
     end > start &&
     (string[end - 1] === "\r" || string[end - 1] === "\n")
   ) {
     end--;
   }
+
   return start > 0 || end < string.length ? string.slice(start, end) : string;
 }
 
@@ -109,6 +113,7 @@ export const CodeBlock = memo(function CodeBlock({
   const getStylesForNode = useCallback(
     (node: RendererNode): TextStyle[] => {
       const classes: string[] = node.properties?.className ?? [];
+
       return classes
         .map((c: string) => stylesheet[c])
         .filter((c) => !!c) as TextStyle[];
@@ -120,18 +125,22 @@ export const CodeBlock = memo(function CodeBlock({
     (nodes: RendererNode[], keyPrefix = "row"): ReactNode[] => {
       return nodes.reduce<ReactNode[]>((acc, node, index) => {
         const keyPrefixWithIndex = `${keyPrefix}_${index}`;
+
         if (node.children) {
           const nodeStyles = getStylesForNode(node);
           const textStyles = nodeStyles.length > 0 ? nodeStyles : undefined;
+
           acc.push(
             <Text style={textStyles} key={keyPrefixWithIndex}>
               {renderNodeChildren(node.children, `${keyPrefixWithIndex}_child`)}
             </Text>,
           );
         }
+
         if (node.value) {
           acc.push(trimNewlines(String(node.value)));
         }
+
         return acc;
       }, []);
     },
@@ -141,6 +150,7 @@ export const CodeBlock = memo(function CodeBlock({
   const renderer = useCallback(
     (props: any) => {
       const { rows } = props;
+
       return (
         <ScrollView
           horizontal

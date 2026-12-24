@@ -11,5 +11,6 @@ export interface ReviewDocumentProps {
 
 export function ReviewDocument(props: ReviewDocumentProps) {
   const refs = useReviewZen<HTMLHeadingElement>(props.zen);
+
   return <ReviewDocumentView {...props} {...refs} />;
 }

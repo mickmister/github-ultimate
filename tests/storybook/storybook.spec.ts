@@ -5,6 +5,7 @@ test('global notes stay separate from questions and retain their value across re
     await page.goto(`/iframe.html?id=forms--pending&viewMode=story&args=theme:${theme}`);
     const questions = page.getByRole('region', { name: 'Questions', exact: true });
     const notes = page.getByRole('region', { name: 'Additional notes', exact: true });
+
     await expect(notes).toBeVisible();
     expect((await notes.boundingBox())!.y).toBeGreaterThanOrEqual((await questions.boundingBox())!.y + (await questions.boundingBox())!.height);
     await expect(questions.locator('[name="additional_notes"]')).toHaveCount(0);
@@ -17,6 +18,7 @@ test('global notes stay separate from questions and retain their value across re
     await expect(page.getByRole('dialog').getByRole('region', { name: 'Additional notes', exact: true }).getByRole('textbox')).toHaveValue(`Whole-form context in ${theme} mode.`);
     await page.getByRole('button', { name: 'Close zen', exact: true }).click();
   }
+
   await page.goto('/iframe.html?id=corner-cases--minimal-form&viewMode=story');
   await expect(page.getByRole('region', { name: 'Additional notes', exact: true }).getByRole('textbox')).toHaveCount(1);
   await page.goto('/iframe.html?id=corner-cases--notes-only&viewMode=story');
@@ -31,15 +33,18 @@ test('20-comment PR keeps five forms independently navigable and routes a posted
   await expect(page.locator('.gh-thread-tabs')).toContainText('Conversation 20');
   await page.evaluate(() => scrollTo(0, 0));
   const pending = page.getByRole('region', { name: 'Pending forms', exact: true });
+
   await expect(pending).toContainText('5 forms need input');
   await pending.getByRole('combobox', { name: 'Choose pending form' }).selectOption({ label: 'Scope and priorities' });
   await pending.getByRole('button', { name: 'Go to form', exact: true }).click();
   let dialog = page.getByRole('dialog');
+
   await expect(dialog).toHaveAccessibleName('Scope and priorities');
   await dialog.getByRole('checkbox', { name: 'A small focused change', exact: true }).check();
   await page.getByRole('button', { name: 'Close zen', exact: true }).click();
   await page.getByRole('button', { name: 'Open GitHub Ultimate workspace', exact: true }).click();
   const workspace = page.getByRole('complementary', { name: 'GitHub Ultimate PR workspace' });
+
   await expect(workspace.locator('.record-link')).toHaveCount(5);
   await workspace.getByRole('button', { name: 'Needs input · Follow-up work', exact: true }).click();
   dialog = page.getByRole('dialog');
@@ -52,6 +57,7 @@ test('20-comment PR keeps five forms independently navigable and routes a posted
   await dialog.getByRole('button', { name: 'Place in GitHub comment editor', exact: true }).click();
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   const forms = page.locator('[data-story-renderer] .form-card');
+
   await expect(forms.nth(4)).toHaveAttribute('data-state', 'submitted');
   await expect(forms.nth(0)).not.toHaveAttribute('data-state', 'submitted');
   await expect(forms.nth(0).getByRole('checkbox', { name: 'A small focused change', exact: true })).toBeChecked();
@@ -63,6 +69,7 @@ test('30-question phone form reaches its last question and reviews omissions wit
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/iframe.html?id=corner-cases--thirty-questions-phone&viewMode=story');
   const index = page.locator('.question-index');
+
   await expect(index.getByRole('button')).toHaveCount(31);
   await expect(page.locator('.wizard-progress')).toHaveText('Question 1 of 30');
   await index.getByRole('button', { name: '30. Recovery checkpoint 30', exact: true }).click();
@@ -79,6 +86,7 @@ test('30-question phone form reaches its last question and reviews omissions wit
 test('duplicate labels stay independent, notes-only skips the wizard, and long saved answers remain complete', async ({ page }) => {
   await page.goto('/iframe.html?id=corner-cases--duplicate-visible-labels&viewMode=story');
   const choices = page.getByRole('checkbox', { name: 'Production', exact: true });
+
   await expect(choices).toHaveCount(2);
   await expect(choices.nth(0)).toBeChecked();
   await expect(choices.nth(1)).not.toBeChecked();
@@ -92,6 +100,7 @@ test('duplicate labels stay independent, notes-only skips the wizard, and long s
   await page.goto('/iframe.html?id=corner-cases--maximum-length-saved-answer&viewMode=story');
   await page.getByRole('button', { name: 'View submitted answers', exact: true }).click();
   const answer = await page.locator('.saved-answers blockquote').first().innerText();
+
   expect(answer.trim().length).toBe(16000);
   await expect(page.locator('.saved-answers textarea')).toHaveCount(0);
 });
@@ -100,14 +109,20 @@ test('every indexed story renders the shipping UI or its intentional native fall
   const index = await (await request.get('/index.json')).json();
   const entries = Object.values(index.entries) as { id: string; type: string }[];
   const stories = entries.filter(entry => entry.type === 'story');
+
   expect(stories.length).toBeGreaterThanOrEqual(48);
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const errors: string[] = [];
+
+  page.on('pageerror', error => errors.push(error.message));
+
   for (const story of stories) {
     await page.goto(`/iframe.html?id=${story.id}&viewMode=story`);
     await expect(page.locator('[data-story-renderer]').first()).toBeVisible();
     await expect(page.locator('[data-story-renderer]').locator('.form-card, .snapshot, [role="alert"]')).not.toHaveCount(0);
+
     if (story.id.startsWith('corner-cases--')) await expect(page.locator('[data-story-renderer] .error').filter({ hasText: /Invalid record|could not render/ })).toHaveCount(0);
   }
+
   expect(errors).toEqual([]);
 });
 
@@ -115,6 +130,7 @@ test('Other, independent selections, preview, native draft and simulated history
   await page.goto('/iframe.html?id=forms--pending&viewMode=story');
   await expect(page.getByRole('group', { name: 'What kind of change should we make?' })).toBeVisible();
   const commentButton = page.getByRole('button', { name: 'Leave a comment about A small focused change', exact: true });
+
   await expect(commentButton).toHaveText('Leave a comment');
   await commentButton.click();
   await expect(page.getByRole('textbox', { name: 'Add note about A small focused change', exact: true })).toBeVisible();
@@ -139,6 +155,7 @@ test('Other, independent selections, preview, native draft and simulated history
 
 test('mock GitHub includes a PR timeline, safe native preview, posted comments and workspace navigation', async ({ page }) => {
   const outbound: string[] = [];
+
   page.on('request', request => { if (request.url().startsWith('https://github.com/')) outbound.push(request.url()); });
   await page.goto('/iframe.html?id=github-conversation--pull-request&viewMode=story');
   await expect(page.getByRole('region', { name: 'Mock GitHub conversation' })).toBeVisible();
@@ -149,11 +166,13 @@ test('mock GitHub includes a PR timeline, safe native preview, posted comments a
   await page.screenshot({ path: 'test-results/storybook/github-conversation.png', fullPage: true });
   await page.getByRole('button', { name: 'Open GitHub Ultimate workspace', exact: true }).click();
   const workspace = page.getByRole('complementary', { name: 'GitHub Ultimate PR workspace' });
+
   await expect(workspace).toBeVisible();
   await workspace.getByRole('button', { name: 'Needs input · Plan the next change', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button', { name: 'Close zen', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Local GitHub comment editor', exact: true });
+
   await editor.fill('An ordinary **local comment**. <img src=x onerror="window.mockPwned=1">');
   await page.getByRole('tab', { name: 'Preview', exact: true }).click();
   await expect(editor).toBeHidden();
@@ -198,6 +217,7 @@ test('phone and zen keep seeded values while raw invalid records and unsafe mark
   await page.getByRole('button', { name: '2. What context matters?', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'What context matters?', exact: true });
   const value = await input.inputValue();
+
   await page.getByRole('button', { name: 'View in Zen Mode', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(input).toHaveValue(value);
@@ -216,13 +236,16 @@ test('Storybook manager opens a navigable story canvas', async ({ page }) => {
   await page.goto('/?path=/story/forms--pending');
   await expect(page.locator('#storybook-preview-iframe')).toBeVisible();
   const canvas = page.frameLocator('#storybook-preview-iframe');
+
   await expect(canvas.getByRole('heading', { name: 'Plan the next change', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /Controls/ }).click();
   const jsonControl = page.getByRole('row').filter({ hasText: 'Raw JSON' });
+
   await expect(jsonControl).toContainText('storybook_plan');
   await jsonControl.getByRole('switch', { name: 'Edit source as JSON', exact: true }).click();
   const raw = jsonControl.getByPlaceholder('Edit JSON string...');
   const record = JSON.parse(await raw.inputValue());
+
   expect(record.questions[0].title).toBe('What kind of change should we make?');
   record.title = 'Edited through the Raw JSON knob';
   await raw.fill(JSON.stringify(record, null, 2));
