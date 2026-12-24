@@ -1,0 +1,1 @@
+import{a as r}from"./shared-JHTYG5YC.js";import"./shared-JJFTWFK3.js";import"./shared-KWHEP4YS.js";import"./shared-YVTSQZP7.js";import"./shared-JDZLBMJJ.js";function s(){return{request:e=>r(e),close(){}}}export{s as storageAdapter};
