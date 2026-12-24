@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -7,6 +7,7 @@ import { useConversations } from '@/chat/provider';
 import { DiscussionState } from '@/chat/discussion-state';
 import { DiscussionPanel, DiscussionContext } from '@/review-pilot/discussion-panel';
 import { prepareRestoration } from '@/review-pilot/restoration';
+import { InitialScene } from '@/review-pilot/initial-scene';
 import { ContextPreview, type ContextPixels } from '@/review-pilot/context-preview';
 import { PixelQueue } from '@/review-pilot/pixel-queue';
 import { BoardSync, type RestoreGuard } from '@/review-pilot/board-sync';
@@ -43,6 +44,9 @@ export default function ReviewPilotScreen() {
   const board = useRef<DiscussionBoard | undefined>(undefined);
   const sync = useRef<BoardSync | undefined>(undefined);
   const scene = useRef('');
+  const initialScene = useRef(new InitialScene());
+  const liveBoardId = useRef(boardId);
+  useLayoutEffect(() => { liveBoardId.current = boardId; initialScene.current.invalidate(); }, [boardId]);
   const restored = useRef<BoardDocument | undefined>(undefined);
   const sceneApplication = useRef<{ id: string; guard: RestoreGuard; commit(values: BoardMember[]): void; resolve(): void; reject(error: Error): void } | undefined>(undefined);
   // Cancellation is retained until the originating DOM callback observes it.
@@ -161,6 +165,7 @@ export default function ReviewPilotScreen() {
     const currentBoard = board.current;
     // Validate sources (including board binding) before any DOM mutation.
     currentBoard?.prepareReplace(document.sources, []);
+    const settleInitial = initialScene.current.prepare();
     let committed = false;
     const commitHost = (values: BoardMember[]) => {
       guard();
@@ -170,10 +175,14 @@ export default function ReviewPilotScreen() {
       try { commitDiscussion(); commitSources?.(); } finally { committing.current = false; }
       restored.current = document; scene.current = document.scene;
       setContextPreview([]); previewOwner.clear(); committed = true;
+      // This guarded commit supersedes every initial load, including one begun
+      // during preparation. A cancelled operation only releases its own hold.
+      initialScene.current.invalidate(); settleInitial(true);
     };
     let staged: { id: string; values: BoardMember[] } | undefined;
     let applicationId: string | undefined;
     const cancelApplication = (error: unknown) => {
+      settleInitial(false);
       if (applicationId && sceneApplication.current?.id === applicationId) {
         cancelledApplications.current.add(applicationId);
         sceneApplication.current.reject(error instanceof Error ? error : Error(String(error))); sceneApplication.current = undefined;
@@ -207,7 +216,9 @@ export default function ReviewPilotScreen() {
     }); } catch (error) {
       cancelApplication(error); throw error;
     }
-    return Object.assign(prepared, { cancel: cancelApplication });
+    return Object.assign(() => {
+      try { prepared(); } catch (error) { cancelApplication(error); throw error; }
+    }, { cancel: cancelApplication });
   }, [chatIdentity, sourceIdentity, controller, discussion, previewOwner]);
   const apply = useCallback(async (document: BoardDocument, remote: boolean) => { const commit = await prepareApply(document, remote); commit(); }, [prepareApply]);
   useEffect(() => {
@@ -272,20 +283,25 @@ export default function ReviewPilotScreen() {
     }
     setPanel(true);
   }, [chatIdentity, controller, discussion, previewOwner]);
-  const initialOwner = useRef<{ authority: number; edit: number; operation: number } | undefined>(undefined);
-  const loadDraft = useCallback(async () => {
-    initialOwner.current = { authority: authority.current, edit: editIdentity.current, operation: restoreOperation.current };
-    return AsyncStorage.getItem(PILOT_KEY);
+  const loadDraft = useCallback(async (board: string) => {
+    if (board !== liveBoardId.current) throw Error('Initial board changed');
+    const id = initialScene.current.begin(board);
+    const raw = await AsyncStorage.getItem(PILOT_KEY);
+    return { id, raw };
   }, []);
-  const onInitialScene = useCallback(async (raw: string) => {
-    const owner = initialOwner.current;
-    initialOwner.current = undefined;
-    if (!owner || owner.authority !== authority.current || owner.edit !== editIdentity.current || owner.operation !== restoreOperation.current || sceneApplication.current) return;
-    parseDraft(raw); scene.current = raw;
+  const onInitialScene = useCallback(async (id: string, board: string, raw: string) => {
+    if (board !== liveBoardId.current) return false;
+    parseDraft(raw);
+    return initialScene.current.publish(id, board, () => {
+      if (board !== liveBoardId.current || sceneApplication.current) return false;
+      scene.current = raw;
+      return true;
+    });
   }, []);
-  const onScene = useCallback(async (raw: string) => { parseDraft(raw); scene.current = raw; editIdentity.current++; sync.current?.edited(); }, []);
+  const onScene = useCallback(async (raw: string) => { parseDraft(raw); initialScene.current.invalidate(); scene.current = raw; editIdentity.current++; sync.current?.edited(); }, []);
   const saveDraft = useCallback(async (raw: string) => {
     if (new TextEncoder().encode(raw).length > MAX_DRAFT_BYTES) throw Error('Pilot draft is too large.');
+    initialScene.current.invalidate();
     await AsyncStorage.setItem(PILOT_KEY, raw); scene.current = raw;
     if (localReady.current && boardId && chatIdentity) { const value = capture(); restored.current = value; await AsyncStorage.setItem(localKey(boardId), JSON.stringify(value)); }
   }, [boardId, chatIdentity, capture]);
@@ -312,7 +328,7 @@ export default function ReviewPilotScreen() {
         <Text style={fg}>Board identity (share with an authorized device): {boardId}</Text>
         <Pressable accessibilityRole="button" style={button} onPress={() => run(async () => { await Share.share({ message: `Board ${boardId}. Open with your own authorized matching logical storage profiles; this identity grants no access.` }); })}><Text style={fg}>Share board identity (no credentials)</Text></Pressable>
         <TextInput accessibilityLabel="Open board identity" value={identityInput} onChangeText={setIdentityInput} style={{ color: '#edf2fc', borderWidth: 1, borderColor: '#718096', minHeight: 44 }} />
-        <Pressable accessibilityRole="button" style={button} onPress={() => run(async () => { if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(identityInput)) throw Error('Enter an exact board UUID'); if (scene.current && chatIdentity) await AsyncStorage.setItem(`alohak.board-recovery:${boardId}`, JSON.stringify(capture())); authority.current++; sync.current?.suspend(); previewOwner.clear(); sceneApplication.current?.reject(Error('Board identity changed')); localReady.current = false; await AsyncStorage.setItem(BOARD_KEY, identityInput); setBoardId(identityInput); restored.current = undefined; })}><Text style={fg}>Select shared board identity (then reload explicitly)</Text></Pressable>
+        <Pressable accessibilityRole="button" style={button} onPress={() => run(async () => { if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(identityInput)) throw Error('Enter an exact board UUID'); if (scene.current && chatIdentity) await AsyncStorage.setItem(`alohak.board-recovery:${boardId}`, JSON.stringify(capture())); initialScene.current.invalidate(); authority.current++; sync.current?.suspend(); previewOwner.clear(); sceneApplication.current?.reject(Error('Board identity changed')); localReady.current = false; await AsyncStorage.setItem(BOARD_KEY, identityInput); setBoardId(identityInput); restored.current = undefined; })}><Text style={fg}>Select shared board identity (then reload explicitly)</Text></Pressable>
         <Text style={fg}>Board storage — separate explicit read/upload/overwrite authority</Text>
         {controller.connections.storage.filter(value => value.allowRead && value.allowUpload && value.allowOverwrite).map(value => <Pressable key={value.id} accessibilityRole="button" style={button} onPress={() => { authority.current++; sync.current?.suspend(); previewOwner.clear(); sceneApplication.current?.reject(Error('Board profile changed')); setBoardProfile(value.id); }}><Text style={fg}>Board profile: {value.name}{boardProfile === value.id ? ' ✓' : ''}</Text></Pressable>)}
         <Text style={fg}>{(syncStatus?.key === JSON.stringify([boardId, sourceIdentity]) && syncStatus.text) || 'Select an already-authorized board profile. No permissions are enabled automatically.'}</Text>

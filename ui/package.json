@@ -21,7 +21,7 @@
     "test:keyboard": "node --experimental-strip-types --test tests/keyboard.test.mts",
     "test:chat": "node --import ./scripts/register-shared-dependencies.mjs --experimental-strip-types --test tests/conversations.test.mts tests/workspaces.test.mts tests/discussion-state.test.mts",
     "test:browser": "node scripts/browser-smoke.mjs",
-    "test:pilot": "node --import ./scripts/register-shared-dependencies.mjs --experimental-strip-types --test tests/review-pilot.test.mts",
+    "test:pilot": "node --import ./scripts/register-shared-dependencies.mjs --experimental-strip-types --test tests/review-pilot.test.mts tests/initial-scene.test.mts",
     "test:pilot:browser": "node scripts/review-pilot-smoke.mjs"
   },
   "dependencies": {

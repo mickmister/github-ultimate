@@ -26,7 +26,7 @@ type Props = {
   restorationBoard: string;
   onRestoreFailed: (id: string, error: string) => Promise<void>;
   onScene: (raw: string) => Promise<void>;
-  onInitialScene: (raw: string) => Promise<void>;
+  onInitialScene: (id: string, board: string, raw: string) => Promise<boolean>;
   onRestoreReady: (id: string) => Promise<boolean>;
   onRestoreApplied: (id: string, raw: string, members: BoardMember[]) => Promise<boolean>;
   onOpenDiscussion: (selection?: BoardSelection) => Promise<void>;
@@ -36,7 +36,7 @@ type Props = {
   onPixels: (id: string, base64: string, error: string) => Promise<void>;
   onMembers: (members: BoardMember[]) => Promise<void>;
   onAddContext: (selection: BoardSelection) => Promise<void>;
-  loadDraft: () => Promise<string | null>;
+  loadDraft: (board: string) => Promise<{ id: string; raw: string | null }>;
   saveDraft: (raw: string) => Promise<void>;
 };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Draft storage is unavailable.';
@@ -118,21 +118,27 @@ export default function ReviewBoard({ loadDraft, saveDraft, restoreScene, restor
     }
   }, [writer]);
 
+  const liveBoard = useRef(restorationBoard);
+  // Publish committed identity before any passive load or transaction cleanup.
+  useLayoutEffect(() => { liveBoard.current = restorationBoard; }, [restorationBoard]);
   useEffect(() => {
     let current = true;
     const epoch = ++loadEpoch.current;
-    void loadDraft().then(raw => {
+    const board = liveBoard.current;
+    void loadDraft(board).then(({ id, raw }) => {
       if (!current || epoch !== loadEpoch.current) return;
       const value = raw ? parseDraft(raw) : seedDraft();
       const prepared = prepareRenderer(value);
       draft.current = value; latest.current = serializeDraft(value); saved.current = raw ? latest.current : '';
-      // Initialization is not an edit. Announce even when the renderer's first
-      // output is byte-identical; host ownership rejects a late bridge delivery.
-      void onInitialScene(latest.current).catch(error => setNotice(messageOf(error)));
+      // Exact load token and board travel with the snapshot, never a mutable
+      // host slot. Connections may change without changing this local content.
+      void onInitialScene(id, board, latest.current).catch(error => setNotice(messageOf(error)));
       rendererBaseline.current = prepared.baseline;
       setNotes(value.notes); setInitial(prepared.initial); setStatus(raw ? 'Restored on this device' : 'New pilot draft');
     }).catch(error => { if (current && epoch === loadEpoch.current) setLoadError(messageOf(error)); });
     return () => { current = false; };
+  // Selecting a shared identity retains the current local renderer as recovery;
+  // only explicit remote/local restoration replaces its document.
   }, [loadDraft, attempt, prepareRenderer, onInitialScene]);
 
   useEffect(() => {
@@ -149,10 +155,6 @@ export default function ReviewBoard({ loadDraft, saveDraft, restoreScene, restor
 
   const editorRestoration = useRef(new EditorRestoration());
   const canvas = useRef<HTMLElement>(null);
-  const liveBoard = useRef(restorationBoard);
-  // Publish committed board identity before passive transaction cleanup, not
-  // during a potentially abandoned render.
-  useLayoutEffect(() => { liveBoard.current = restorationBoard; }, [restorationBoard]);
   const restored = useRef('');
   useEffect(() => {
     if (!rendererAvailable || !restoreScene || restored.current === restoreScene.id) return;

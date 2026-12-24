@@ -6,7 +6,8 @@ const server = staticPreview(resolve('ui/dist'), '');
 let origin: string;
 test.beforeAll(async () => { await new Promise<void>(done => server.listen(0, '127.0.0.1', done)); origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`; });
 test.afterAll(async () => { await new Promise<void>(done => server.close(() => done())); });
-test('fresh storage first full-board Save captures seed without renderer edits or legacy Save', async ({ page }) => {
+for (const delayed of [false, true]) {
+test(`fresh storage first full-board Save captures seed without renderer edits or legacy Save${delayed ? ' after delayed initial bridge and profile selection' : ''}`, async ({ page }) => {
   const remote = remoteFixture(), original = remote.fetcher;
   const objects = new Map<string, Uint8Array>();
   remote.fetcher = async (input, init) => {
@@ -27,6 +28,9 @@ test('fresh storage first full-board Save captures seed without renderer edits o
     // still renders; no normalization, viewport delivery or onChange can announce
     // a scene on the host's behalf. Disable legacy flush too, so effect cleanup
     // cannot accidentally supply the missing host announcement via saveDraft.
+    await page.addInitScript(delayed => {
+      (window as any).__initialGate = delayed ? new Promise(resolve => { (window as any).__releaseInitial = resolve; }) : Promise.resolve();
+    }, delayed);
     await page.route('**/board-dom-*.js', async route => {
       const response = await route.fetch(), raw = await response.text();
       const pattern = /onChange:\([\w$]+,[\w$]+,[\w$]+\)=>\{[\w$]+===[\w$]+\.current&&[\w$]+\([\w$]+,[\w$]+,[\w$]+\)\}/g;
@@ -36,7 +40,11 @@ test('fresh storage first full-board Save captures seed without renderer edits o
       expect(raw.match(recordPattern)).not.toBeNull();
       const flushPattern = /(\(0,[\w$]+\.useCallback\)\(async\(\)=>\{)clearTimeout/;
       expect(raw.match(flushPattern)).not.toBeNull();
-      await route.fulfill({ response, body: raw.replace(recordPattern, '$1window.__freshRecordCalls=(window.__freshRecordCalls||0)+1;return;').replace(flushPattern, '$1return;clearTimeout') });
+      const initialCallback = raw.match(/onInitialScene:([\w$]+)/)![1];
+      const initialCall = new RegExp(`${initialCallback.replaceAll('$', '\\$')}\\([^;]*?\\)\\.catch`);
+      const args = raw.match(initialCall)![0].slice(initialCallback.length + 1, -7);
+      const delivery = `((...args)=>{window.__initialRaw=args.at(-1);window.__initialPending=true;return window.__initialGate.then(()=>${initialCallback}(...args)).then(ack=>{window.__initialAck=ack;return ack})})(${args})`;
+      await route.fulfill({ response, body: raw.replace(recordPattern, '$1window.__freshRecordCalls=(window.__freshRecordCalls||0)+1;return;').replace(flushPattern, '$1return;clearTimeout').replace(initialCall, `${delivery}.catch`) });
     });
     await page.goto(fixture.url);
     await page.evaluate(({ inference, storage, workspace }) => localStorage.setItem('alohak:connections:v2', JSON.stringify({ inference, storage, workspace })), { inference: fixture.inference, storage: fixture.storage, workspace: { repository: fixture.previews.navigation.repository, workspace: fixture.previews.workspace } });
@@ -45,6 +53,10 @@ test('fresh storage first full-board Save captures seed without renderer edits o
     await expect(page.locator('.excalidraw__canvas.interactive')).toBeVisible();
     await page.getByRole('button', { name: 'Open discussion', exact: true }).click();
     await page.getByRole('button', { name: 'Board profile: Board overwrite', exact: true }).click();
+    if (delayed) {
+      await page.waitForFunction(() => (window as any).__initialPending === true);
+      await page.evaluate(() => (window as any).__releaseInitial());
+    }
     await page.getByRole('button', { name: 'Reload remote board (retain local recovery)' }).click();
     await expect(page.getByText('No remote board; explicit Save creates its first head', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Save full board conditionally' }).click();
@@ -55,6 +67,9 @@ test('fresh storage first full-board Save captures seed without renderer edits o
     expect(documents).toHaveLength(1);
     const envelope = JSON.parse(new TextDecoder().decode(documents[0][1]));
     expect(JSON.parse(envelope.payload.scene).elements.length).toBeGreaterThan(0);
+    expect(envelope.payload.scene).toBe(await page.evaluate(() => (window as any).__initialRaw));
     expect(envelope.payload.draft.contexts).toEqual([]);
+    expect(remote.requests).toHaveLength(0);
   } finally { fixture.dispose(); }
 });
+}
