@@ -3,7 +3,7 @@ import type { MobileGrant } from '../src/mobile-protocol';
 import type { PublicS3Connection } from '../src/s3-protocol';
 import type { PublicInferenceConnection } from '../src/inference-protocol';
 import { pi } from './pi';
-import { nativeTelemetry, selectTelemetryStorage, telemetryReady } from './telemetry';
+import { nativeTelemetry, selectTelemetryStorage, telemetryReady, telemetrySettings } from './telemetry';
 
 export function usePiConnections(grant?: MobileGrant) {
   const [storage, setStorage] = useState<PublicS3Connection[]>([]), [inference, setInference] = useState<(PublicInferenceConnection & { endpoint: string; headerNames: string[] })[]>([]);
@@ -15,7 +15,12 @@ export function usePiConnections(grant?: MobileGrant) {
   const [virtualAddressing, setVirtualAddressing] = useState(false);
   const [accessKeyId, setAccessKeyId] = useState(''), [secretAccessKey, setSecretAccessKey] = useState(''), [sessionToken, setSessionToken] = useState('');
 
-  async function refresh() { setStorage(await pi.s3.handle({ operation: 'list' }) as PublicS3Connection[]); setInference((await pi.inference.nativeDetails()).filter(item => item.provider !== 'chatgpt')); }
+  async function refresh() {
+    const records = await pi.s3.handle({ operation: 'list' }) as PublicS3Connection[];
+
+    setStorage(records); await telemetrySettings.refresh(records);
+    setInference((await pi.inference.nativeDetails()).filter(item => item.provider !== 'chatgpt'));
+  }
 
   useEffect(() => { void refresh().catch(() => setError('Unlock the device to load Pi connections.')); }, []);
   useEffect(() => {
@@ -74,7 +79,9 @@ export function usePiConnections(grant?: MobileGrant) {
     finally { setBusy(false); }
   }
 
-  return { storage, inference, busy, error, name, url, model, headers, storageName, endpoint, bucket, prefix, region, accessKeyId, secretAccessKey, sessionToken,
+  const setDiagnosticsEnabled = (enabled: boolean) => action(() => telemetrySettings.update({ enabled }));
+
+  return { storage, inference, busy, error, name, url, model, headers, storageName, endpoint, bucket, prefix, region, accessKeyId, secretAccessKey, sessionToken, setDiagnosticsEnabled,
     telemetry, diagnosticsStorage, flushDiagnostics: () => nativeTelemetry.flush(), editingStorage, editStorage, cancelStorageEdit, virtualAddressing, setVirtualAddressing, setName, setURL, setModel, setHeaders, setStorageName, setEndpoint, setBucket, setPrefix, setRegion, setAccessKeyId, setSecretAccessKey, setSessionToken, addInference, addStorage, permission, remove };
 }
 

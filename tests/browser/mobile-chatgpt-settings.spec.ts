@@ -3,6 +3,9 @@ import { build } from 'esbuild';
 import { portableDevframePlugin, assertPortableDevframeBundle } from '../../scripts/portable-devframe.mjs';
 import { resolve } from 'node:path';
 
+// Telemetry captures stay in private S3, never the CI test-results artifact.
+test.use({ video: process.env.CI ? 'off' : 'on', trace: process.env.CI ? 'off' : 'retain-on-failure' });
+
 // Executes the actual native hook/model/view with DOM leaf-control and AppState
 // shims. This verifies interaction/lifecycle logic, not installed RN geometry.
 async function openSettings(page: Page, entry = 'tests/browser/fixtures/mobile-chatgpt-ui.jsx') {
@@ -114,14 +117,24 @@ test('late native sign-in responses stay hidden in background and pending login 
   await expect(page.getByText('NATIVE-1234', { exact: true })).toHaveCount(0);
 });
 
-test('native telemetry destination selection exports a real Parquet batch and can be disabled', async ({ page }) => {
+test('native telemetry defaults on, exports a real Parquet batch and can be disabled', async ({ page }, testInfo) => {
   await openSettings(page, 'tests/browser/fixtures/mobile-pi-settings-ui.jsx');
-  await expect(page.getByText(/Parquet destination: Choose an S3 connection below/)).toBeVisible();
-  await page.getByRole('button', { name: 'Use for mobile diagnostics: Saved R2', exact: true }).click();
+  await expect(page.getByLabel('Collect and upload API diagnostics')).toBeChecked();
   await expect(page.getByText(/Parquet destination: Saved R2/)).toBeVisible();
+
+  for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [1180, 820], [540, 820]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByLabel('Collect and upload API diagnostics')).toBeChecked();
+
+    if (!process.env.CI) await page.screenshot({ path: testInfo.outputPath(`mobile-diagnostics-controlled-dom-${width}x${height}.png`) });
+  }
+
   await page.getByRole('button', { name: 'Upload mobile diagnostics now', exact: true }).click();
   await expect(page.getByText(/Parquet destination: Saved R2 · saved/)).toBeVisible();
   await expect(page.getByText(/Last export: .*telemetry\/mobile\/.*\.parquet/)).toBeVisible();
-  await page.getByRole('button', { name: 'Disable mobile diagnostics uploads', exact: true }).click();
+  await page.getByLabel('Collect and upload API diagnostics').uncheck();
   await expect(page.getByRole('button', { name: 'Upload mobile diagnostics now', exact: true })).toBeDisabled();
+  await page.evaluate(() => { (window as any).__settingsVisible(false); });
+  await page.evaluate(() => { (window as any).__settingsVisible(true); });
+  await expect(page.getByLabel('Collect and upload API diagnostics')).not.toBeChecked();
 });

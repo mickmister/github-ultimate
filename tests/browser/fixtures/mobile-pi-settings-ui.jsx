@@ -5,4 +5,7 @@ import { changeAppState } from './native-ui';
 
 window.__appState = changeAppState;
 
-createRoot(document.getElementById('root')).render(<PiConnections grant={{ origin: 'https://agent.example', subpath: '/pi-web/' }} />);
+const root = createRoot(document.getElementById('root'));
+
+window.__settingsVisible = visible => root.render(visible ? <PiConnections grant={{ origin: 'https://agent.example', subpath: '/pi-web/' }} /> : null);
+window.__settingsVisible(true);

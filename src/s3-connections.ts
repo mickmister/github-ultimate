@@ -472,21 +472,32 @@ export class S3Connections {
       return this.writeTelemetry(record, z.string().uuid().parse(batchId), utf8Encode(JSON.stringify(parsed)), () => epoch === this.epoch, 'mobile');
     });
   }
-  private async writeTelemetry(record: S3ConnectionRecord, identity: string, bytes: Uint8Array, current: () => boolean, source: 'agent' | 'mobile' | 'client' = 'agent') {
+  extensionTelemetry(id: string, batchId: string, data: unknown) {
+    const epoch = this.epoch;
+
+    return this.serialize(async () => {
+      const record = await this.store.get(id);
+
+      if (!record) throw new ConnectionError('Extension diagnostics storage is unavailable.');
+
+      return this.writeTelemetry(record, z.string().uuid().parse(batchId), utf8Encode(JSON.stringify(piTelemetrySchema.parse(data))), () => epoch === this.epoch, 'extension');
+    });
+  }
+  private async writeTelemetry(record: S3ConnectionRecord, identity: string, bytes: Uint8Array, current: () => boolean, source: 'agent' | 'mobile' | 'client' | 'extension' = 'agent') {
     if (!record.allowUpload || record.allowOverwrite) throw new ConnectionError('Telemetry requires uploads enabled and overwrites disabled.');
 
     if (bytes.length > maxPiTelemetryBytes) throw new ConnectionError('Invalid Pi telemetry bytes or exceeds 128 KiB.');
 
     const data = piTelemetrySchema.parse(JSON.parse(utf8Text(bytes)));
     const scope = data.resourceSpans[0].scopeSpans[0], spans = scope.spans, root = spans[0];
-    const expected = source === 'mobile' ? ['mobile-app-performance', 'mobile.app.batch', 'mobile.batch.id'] : source === 'client' ? ['pi-client-performance', 'client.page.batch', 'client.page.id'] : ['pi-agent-performance', 'pi.agent.invocation', 'pi.conversation.id'];
+    const expected = source === 'extension' ? ['extension-api-performance', 'extension.api.batch', 'extension.batch.id'] : source === 'mobile' ? ['mobile-app-performance', 'mobile.app.batch', 'mobile.batch.id'] : source === 'client' ? ['pi-client-performance', 'client.page.batch', 'client.page.id'] : ['pi-agent-performance', 'pi.agent.invocation', 'pi.conversation.id'];
 
     if (scope.scope.name !== expected[0]) throw new ConnectionError('Telemetry source does not match its host entry point.');
 
     if (root.name !== expected[1] || root.parentSpanId || !root.attributes.some(item => item.key === expected[2] && 'stringValue' in item.value && item.value.stringValue === identity) || spans.some(span => span.traceId !== root.traceId || BigInt(span.endTimeUnixNano) < BigInt(span.startTimeUnixNano)) || source === 'client' && spans.some(span => !span.name.startsWith('client.'))) throw new ConnectionError('Invalid Pi telemetry trace identity.');
 
     const parquet = await (await import('./telemetry-parquet')).telemetryParquet(data);
-    const key = s3Key(`${record.prefix}telemetry/${source === 'agent' ? 'pi-agent' : source === 'client' ? 'pi-client' : 'mobile'}/${new Date().toISOString().slice(0, 10)}/${identity}/${root.traceId}-${this.newId()}.parquet`);
+    const key = s3Key(`${record.prefix}telemetry/${source === 'agent' ? 'pi-agent' : source === 'client' ? 'pi-client' : source}/${new Date().toISOString().slice(0, 10)}/${identity}/${root.traceId}-${this.newId()}.parquet`);
     const url = s3BucketURL(record);
 
     url.pathname += key.split('/').map(encodeURIComponent).join('/');

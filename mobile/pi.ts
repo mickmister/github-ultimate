@@ -11,7 +11,7 @@ import { s3ConfigurationSchema } from '../src/s3-protocol';
 import { mobileInferenceRecordSchema, mobileInferenceSecretFields } from '../src/mobile-inference-record';
 import { mobileS3Sign } from '../src/mobile-s3-sign';
 import { createMobileFetch } from '../src/mobile-fetch';
-import { nativeTelemetry } from './telemetry';
+import { nativeTelemetry, telemetrySettings } from './telemetry';
 
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const vault = { getItem: (key: string) => SecureStore.getItemAsync(key, options), setItem: (key: string, value: string) => SecureStore.setItemAsync(key, value, options), removeItem: (key: string) => SecureStore.deleteItemAsync(key, options) };
@@ -40,3 +40,4 @@ const combine = (signals: AbortSignal[]) => {
 
 export const pi = new MobilePi(new S3Connections(s3Store, fetcher, undefined, undefined, randomUUID, mobileS3Sign, timeout), new InferenceConnections(inferenceStore, fetcher, undefined, randomUUID, timeout, combine));
 nativeTelemetry.configureUpload((destination, batchId, data) => pi.s3.nativeTelemetry(destination, batchId, data));
+void s3Store.all().then(records => telemetrySettings.refresh(records)).catch(() => {});

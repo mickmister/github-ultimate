@@ -16,6 +16,9 @@ import { IndexedWorkspaceCacheStore } from './indexed-workspace-cache';
 import { InstanceApprovals } from './instance-approvals';
 import { IndexedInstanceApprovalStore } from './indexed-instance-approvals';
 import { validateInstanceDescriptor } from './instance-config';
+import { MobileTelemetry } from './mobile-telemetry';
+import { TelemetrySettings } from './telemetry-settings';
+import { githubTelemetryFetch } from './github-telemetry-fetch';
 
 const api = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
 const store = new IndexedConnectionStore();
@@ -30,9 +33,18 @@ const cacheSettings = new CacheSettingsService({
 const workspaceCache = new WorkspaceCache(new IndexedWorkspaceCacheStore(), cacheSettings);
 const vdStore = new IndexedVdStore();
 const vd = new VdConnections(vdStore, (...args) => fetch(...args), origin => api.permissions.contains({ origins: [originPattern(origin)] }));
-const connections = new Connections(store, undefined, undefined, undefined, undefined, workspaceCache, undefined, vd);
 const s3Store = new IndexedS3ConnectionStore();
 const s3Connections = new S3Connections(s3Store, (...args) => fetch(...args), origin => api.permissions.contains({ origins: [originPattern(origin)] }), workspaceCache);
+const telemetry = new MobileTelemetry({ newId: () => crypto.randomUUID(), version: api.runtime.getManifest().version, platform: 'browser', extension: true });
+const telemetrySettings = new TelemetrySettings({
+  async getItem(key) { return (await api.storage.local.get(key))[key] as string ?? null; },
+  async setItem(key, value) { await api.storage.local.set({ [key]: value }); },
+}, telemetry);
+
+const refreshTelemetry = async () => { await telemetrySettings.refresh(await s3Store.all()); };
+
+telemetry.configureUpload((destination, batch, data) => s3Connections.extensionTelemetry(destination, batch, data));
+const connections = new Connections(store, githubTelemetryFetch((...args) => fetch(...args), telemetry, refreshTelemetry), undefined, undefined, undefined, workspaceCache, undefined, vd);
 const pageKVStore = new IndexedPageKVStore();
 const instanceApprovals = new InstanceApprovals(new IndexedInstanceApprovalStore(), (...args) => fetch(...args));
 const pageKV = new PageKVService(pageKVStore, async documentURL => {
@@ -86,12 +98,29 @@ api.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   const vdSettings = channel === 'github-ultimate-vd-settings-v1';
   const inferenceSettings = channel === 'github-ultimate-inference-settings-v1';
   const instanceSettings = channel === 'github-ultimate-instance-settings-v1';
-  const settings = (channel === 'github-ultimate-connections-v1' || s3Settings || kvSettings || vdSettings || inferenceSettings || instanceSettings) && sender.url === api.runtime.getURL('connections.html') && (!sender.tab || sender.frameId === 0);
+  const diagnosticsSettings = channel === 'github-ultimate-diagnostics-settings-v1';
+  const settings = (channel === 'github-ultimate-connections-v1' || s3Settings || kvSettings || vdSettings || inferenceSettings || instanceSettings || diagnosticsSettings) && sender.url === api.runtime.getURL('connections.html') && (!sender.tab || sender.frameId === 0);
   const hosted = channel === 'github-ultimate-hosted-v1' && sender.tab && sender.frameId === 0 && sender.url;
 
   if (!settings && !hosted) return false;
 
   void Promise.resolve().then(async () => {
+    if (settings && diagnosticsSettings) {
+      const value = z.discriminatedUnion('operation', [
+        z.object({ operation: z.literal('get') }).strict(),
+        z.object({ operation: z.literal('save'), enabled: z.boolean(), destinationId: z.string().uuid().nullable() }).strict(),
+        z.object({ operation: z.literal('flush') }).strict(),
+      ]).parse(request);
+
+      await refreshTelemetry();
+
+      if (value.operation === 'save') await telemetrySettings.update({ enabled: value.enabled, destinationId: value.destinationId ?? undefined });
+
+      if (value.operation === 'flush') await telemetry.flush();
+
+      return { ...telemetrySettings.snapshot(), ...telemetry.snapshot() };
+    }
+
     if (!settings) {
       if (relayRevision !== hostedRelayRevision || typeof documentURL !== 'string' || documentURL.length > 16384) throw new ConnectionError('The injected relay is outdated. Reload this page to verify its original document path.');
 
@@ -162,15 +191,19 @@ api.runtime.onMessage.addListener((message: unknown, sender, reply) => {
 
     const result = await (inferenceSettings ? inference : vdSettings ? vd : s3Settings ? s3Connections : connections).handle(request);
 
+    if (s3Settings) await refreshTelemetry();
+
     if (['add', 'grantOrigin', 'revokeOrigin', 'disconnect', 'remove'].includes((request as { operation: string }).operation)) await syncRegistrations();
 
     return result;
   }).then(
-    result => reply({ ok: true, result }),
-    error => {
+    // Flush within the live MV3 message event instead of relying on its timer.
+    async result => { reply({ ok: true, result }); await telemetry.flush(); },
+    async error => {
       const operation = (request as { operation?: unknown })?.operation;
 
       reply(hostedFailureReply(error, operation, error instanceof ConnectionError || error instanceof VdError || kvSettings || typeof operation === 'string' && operation.startsWith('kv'), !settings));
+      await telemetry.flush();
     },
   );
 

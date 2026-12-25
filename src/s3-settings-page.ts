@@ -2,6 +2,7 @@ import { extensionAPI } from './extension-api';
 import { originPattern, trustedOrigin } from './hosted-protocol';
 import { trustedSubpath, type HostedGrant } from './hosted-access';
 import { s3BucketURL, s3SettingsSchema, type PublicS3Connection, type S3SettingsRequest } from './s3-protocol';
+import type { MobileTelemetryStatus } from './mobile-telemetry';
 
 const form = document.getElementById('s3-add') as HTMLFormElement;
 const container = document.getElementById('s3-connections')!;
@@ -49,6 +50,7 @@ async function reload() {
   const records = await request<PublicS3Connection[]>({ operation: 'list' });
 
   container.replaceChildren();
+  await diagnostics(records);
 
   for (const record of records) {
     const card = element('article');
@@ -95,6 +97,47 @@ async function reload() {
   }
 
   if (!records.length) container.append(element('p', 'No S3 connections yet. Add your endpoint, bucket and credentials above.'));
+}
+
+async function diagnostics(records: PublicS3Connection[]) {
+  const panel = document.getElementById('diagnostics-settings')!;
+
+  const send = async (request: Record<string, unknown>) => {
+    const reply = await extensionAPI().runtime.sendMessage({ channel: 'github-ultimate-diagnostics-settings-v1', request });
+
+    if (!reply?.ok) throw Error('Could not save diagnostics settings.');
+
+    return reply.result as MobileTelemetryStatus & { destinationId?: string };
+  };
+
+  const value = await send({ operation: 'get' });
+  const enabled = element('input'), label = element('label', 'Collect and upload GitHub API diagnostics');
+
+  enabled.type = 'checkbox'; enabled.checked = value.enabled; label.prepend(enabled);
+  const destination = element('select'), destinationLabel = element('label', 'Diagnostics S3/R2 destination');
+  const automatic = element('option', 'Automatic — first upload-enabled, non-overwrite connection');
+
+  automatic.value = ''; destination.append(automatic);
+
+  for (const record of records.filter(record => record.allowUpload && !record.allowOverwrite)) {
+    const option = element('option', record.name);
+
+    option.value = record.id; destination.append(option);
+  }
+
+  if (value.destinationId && !records.some(record => record.id === value.destinationId && record.allowUpload && !record.allowOverwrite)) {
+    const missing = element('option', 'Selected connection unavailable');
+
+    missing.value = value.destinationId; destination.append(missing);
+  }
+
+  destination.value = value.destinationId ?? ''; destinationLabel.append(destination);
+  panel.replaceChildren(label, destinationLabel, element('p', 'On by default. Saves request method, duration and status as OpenTelemetry-derived Parquet in your bucket. No URLs, request bodies, response text or credentials. This device remembers your choice.'), element('p', `Destination: ${value.destination?.name ?? 'No eligible connection'} · ${value.state} · ${value.buffered} buffered · ${value.dropped} dropped`));
+
+  if (value.key) panel.append(element('p', `Last export: ${value.key}`));
+
+  button(panel, 'Save diagnostics settings', async () => { await send({ operation: 'save', enabled: enabled.checked, destinationId: destination.value || null }); await diagnostics(records); status.textContent = 'Diagnostics preference saved.'; });
+  button(panel, 'Upload diagnostics now', async () => { await send({ operation: 'flush' }); await diagnostics(records); });
 }
 
 form.addEventListener('submit', async event => {

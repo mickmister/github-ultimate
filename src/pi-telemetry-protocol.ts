@@ -6,7 +6,7 @@ export const maxPiTelemetryParquetBytes = 512 * 1024;
 const traceId = z.string().regex(/^[a-f0-9]{32}$/);
 const spanId = z.string().regex(/^[a-f0-9]{16}$/);
 const attributes = z.array(z.object({
-  key: z.enum(['service.name', 'service.version', 'host.transport', 'pi.conversation.id', 'pi.branch.id', 'gen_ai.tool.name', 'pi.tool.call_id', 'pi.capability.name', 'pi.phase.name', 'pi.outcome', 'pi.dropped_spans', 'mobile.batch.id', 'mobile.operation.name', 'mobile.platform', 'http.request.method', 'http.response.status_code', 'client.page.id', 'client.operation.name']),
+  key: z.enum(['service.name', 'service.version', 'host.transport', 'pi.conversation.id', 'pi.branch.id', 'gen_ai.tool.name', 'pi.tool.call_id', 'pi.capability.name', 'pi.phase.name', 'pi.outcome', 'pi.dropped_spans', 'mobile.batch.id', 'mobile.operation.name', 'mobile.platform', 'http.request.method', 'http.response.status_code', 'client.page.id', 'client.operation.name', 'extension.batch.id', 'extension.operation.name']),
   value: z.union([z.object({ stringValue: z.string().max(128) }).strict(), z.object({ intValue: z.string().regex(/^\d{1,10}$/) }).strict()]),
 }).strict()).max(8);
 const span = z.object({
@@ -19,6 +19,6 @@ const span = z.object({
 /** OTLP/JSON ExportTraceServiceRequest, deliberately restricted to performance metadata. */
 export const piTelemetrySchema = z.object({ resourceSpans: z.array(z.object({
   resource: z.object({ attributes }).strict(),
-  scopeSpans: z.array(z.object({ scope: z.object({ name: z.enum(['pi-agent-performance', 'mobile-app-performance', 'pi-client-performance']), version: z.literal('1') }).strict(), spans: z.array(span).min(1).max(maxPiTelemetrySpans + 1) }).strict()).length(1),
+  scopeSpans: z.array(z.object({ scope: z.object({ name: z.enum(['pi-agent-performance', 'mobile-app-performance', 'pi-client-performance', 'extension-api-performance']), version: z.literal('1') }).strict(), spans: z.array(span.extend({ name: span.shape.name.or(z.enum(['extension.api.batch', 'extension.http.request'])) })).min(1).max(maxPiTelemetrySpans + 1) }).strict()).length(1),
   }).strict()).length(1) }).strict();
 export type PiTelemetryData = z.infer<typeof piTelemetrySchema>;

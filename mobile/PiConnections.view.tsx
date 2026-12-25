@@ -10,11 +10,12 @@ export function PiConnectionsView({ model: m, grant }: { model: PiConnectionsMod
   return <View style={styles.section}><Text accessibilityRole="header">Pi connections</Text><Text>Credentials stay in native secure storage. Grant each connection to the configured deployment.</Text>
     {m.error ? <Text accessibilityRole="alert">{m.error}</Text> : null}
     <Text accessibilityRole="header">Mobile diagnostics</Text>
-    <Text>Parquet destination: {m.telemetry.destination?.name ?? 'Choose an S3 connection below'} · {m.telemetry.state}</Text>
+    <View><Text>Collect and upload API diagnostics</Text><Switch accessibilityLabel="Collect and upload API diagnostics" value={m.telemetry.enabled} disabled={m.busy} onValueChange={value => void m.setDiagnosticsEnabled(value)} /></View>
+    <Text>On by default. This device remembers your choice. Includes GitHub API requests.</Text>
+    <Text>Parquet destination: {m.telemetry.destination?.name ?? 'Waiting for an upload-enabled S3 connection without overwrite permission'} · {m.telemetry.state}</Text>
     <Text>{m.telemetry.buffered} buffered spans · {m.telemetry.dropped} dropped. Performance metadata only; no prompts, response text, credentials or URLs.</Text>
     {m.telemetry.key && <Text selectable>Last export: {m.telemetry.key}</Text>}
-    <Button title="Upload mobile diagnostics now" disabled={m.busy || !m.telemetry.destination || m.telemetry.state === 'uploading'} onPress={() => void m.flushDiagnostics()} />
-    {m.telemetry.destination && <Button title="Disable mobile diagnostics uploads" disabled={m.busy} onPress={() => void m.diagnosticsStorage()} />}
+    <Button title="Upload mobile diagnostics now" disabled={m.busy || !m.telemetry.enabled || !m.telemetry.destination || m.telemetry.state === 'uploading'} onPress={() => void m.flushDiagnostics()} />
     <Text accessibilityRole="header">Inference</Text>
     {field('Inference connection name', m.name, m.setName)}{field('Inference URL', m.url, m.setURL)}{field('Inference model', m.model, m.setModel)}{field('Inference headers JSON', m.headers, m.setHeaders, true)}
     <Button title="Save inference connection" disabled={m.busy} onPress={() => void m.addInference()} />
