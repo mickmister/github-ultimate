@@ -1,0 +1,17 @@
+.review-form .review-description { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.review-description pre {
+  /* The question lives in a fieldset grid. Do not let a long code line
+     enlarge its ancestors' intrinsic minimum width instead of scrolling. */
+  contain: inline-size;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: .75rem;
+  border: 1px solid currentColor;
+  border-radius: .25rem;
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+.review-description code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.review-description :not(pre) > code { white-space: break-spaces; }
+.review-description pre code { white-space: inherit; overflow-wrap: normal; }

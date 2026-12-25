@@ -1,0 +1,134 @@
+name: Alohak combined EAS update
+on:
+  push:
+    branches: [vk/46e5-vd-multi-instanc]
+  workflow_dispatch:
+# Deliberately no path filter: future transitive shared imports remain covered.
+permissions:
+  contents: read
+concurrency:
+  group: eas-update-preview
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/vk/46e5-vd-multi-instanc'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
+      EXPO_OWNER: ${{ secrets.EXPO_OWNER }}
+      EXPO_PUBLIC_ALOHAK_URL: ${{ secrets.EXPO_PUBLIC_ALOHAK_URL }}
+      EXPO_NO_TELEMETRY: '1'
+      UPDATE_COMBINED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.0'
+      - name: Bind latest approved source (including old reruns)
+        run: node --experimental-strip-types scripts/eas-update-check.mts bind
+      - run: corepack enable && corepack prepare pnpm@12.18.0 --activate
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run lint:ui
+      - run: pnpm --dir mobile run check
+      - run: pnpm exec vitest run tests/mobile-*.test.ts
+      - run: pnpm --dir ui install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ui run check
+      - run: pnpm run test:release
+      - name: Validate UI selected environment and exclusive routing
+        shell: bash
+        run: |
+          set -euo pipefail
+          phase='UI selected-environment validation'
+          trap 'status=$?; echo "EAS $phase failed (exit $status); see CLI stderr above. No update attempted in this step." >&2; exit "$status"' ERR
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/eas-ui.XXXXXXXX")
+          echo "EAS_UI_WORK=$work" >> "$GITHUB_ENV"
+          node --experimental-strip-types scripts/eas-update-check.mts inputs
+          pnpm --dir ui exec eas config --platform ios --profile v3-development --non-interactive --json > "$work/config.json"
+          node --experimental-strip-types scripts/eas-update-check.mts config ui development "$work/config.json"
+          phase='UI channel routing inventory'
+          pnpm --dir ui exec eas channel:view v3-development --json > "$work/channel.json"
+          : > "$work/inventory.jsonl"
+          for ((offset=0; offset<10000; offset+=25)); do
+            pnpm --dir ui exec eas channel:list --limit 25 --offset "$offset" --non-interactive --json > "$work/page.json"
+            count=$(node --experimental-strip-types scripts/eas-update-check.mts page "$work/page.json" "$work/inventory.jsonl")
+            [[ "$count" != 0 ]] || break
+          done
+          node --experimental-strip-types scripts/eas-update-check.mts route v3-development v3-development "$work/channel.json" "$work/inventory.jsonl"
+      - name: Publish UI update (no retry)
+        # Expo 56 DOM shared-chunk export fails with bundle splitting enabled.
+        # Step scope deliberately leaves the legacy mobile publisher unchanged.
+        env:
+          EXPO_NO_BUNDLE_SPLITTING: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          phase='UI source freshness'
+          trap 'status=$?; echo "EAS $phase failed (exit $status); see CLI stderr above. If update was attempted it may have published; inspect Expo before any manual retry." >&2; exit "$status"' ERR
+          work="$EAS_UI_WORK"
+          node --experimental-strip-types scripts/eas-update-check.mts fresh
+          phase='UI update'
+          pnpm --dir ui exec eas update --platform all --branch v3-development --environment development --message "ui $UPDATE_SOURCE_SHA" --non-interactive --json > "$work/update.json"
+          echo 'UI update command succeeded: published. Subsequent reporting failure must never trigger automatic retry.'
+      - name: Report UI published receipt and matching-runtime binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'status=$?; echo "UI was published; receipt/compatibility reporting failed (exit $status). Delivery unknown. Do not automatically retry." >&2; exit "$status"' ERR
+          work="$EAS_UI_WORK"
+          node --experimental-strip-types scripts/eas-update-check.mts receipt ui v3-development v3-development development all "$work/update.json" "$work/queries"
+          while read -r platform runtime; do
+            pnpm --dir ui exec eas build:list --platform "$platform" --channel v3-development --runtime-version "$runtime" --status finished --distribution internal --app-identifier dev.alohak.mobile.v3 --limit 1 --non-interactive --json > "$work/builds.json"
+            node --experimental-strip-types scripts/eas-update-check.mts builds "$platform" "$runtime" "$work/builds.json"
+          done < "$work/queries"
+      - name: Validate Legacy selected environment and exclusive routing
+        shell: bash
+        run: |
+          set -euo pipefail
+          phase='Legacy selected-environment validation'
+          trap 'status=$?; echo "EAS $phase failed (exit $status); see CLI stderr above. No update attempted in this step." >&2; exit "$status"' ERR
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/eas-mobile.XXXXXXXX")
+          echo "EAS_MOBILE_WORK=$work" >> "$GITHUB_ENV"
+          node --experimental-strip-types scripts/eas-update-check.mts inputs
+          pnpm --dir mobile exec eas config --platform ios --profile preview --non-interactive --json > "$work/config.json"
+          node --experimental-strip-types scripts/eas-update-check.mts config mobile preview "$work/config.json"
+          phase='Legacy channel routing inventory'
+          pnpm --dir mobile exec eas channel:view preview --json > "$work/channel.json"
+          : > "$work/inventory.jsonl"
+          for ((offset=0; offset<10000; offset+=25)); do
+            pnpm --dir mobile exec eas channel:list --limit 25 --offset "$offset" --non-interactive --json > "$work/page.json"
+            count=$(node --experimental-strip-types scripts/eas-update-check.mts page "$work/page.json" "$work/inventory.jsonl")
+            [[ "$count" != 0 ]] || break
+          done
+          node --experimental-strip-types scripts/eas-update-check.mts route preview preview "$work/channel.json" "$work/inventory.jsonl"
+      - name: Publish Legacy update (no retry)
+        shell: bash
+        run: |
+          set -euo pipefail
+          phase='Legacy source freshness'
+          trap 'status=$?; echo "EAS $phase failed (exit $status); see CLI stderr above. If update was attempted it may have published; inspect Expo before any manual retry." >&2; exit "$status"' ERR
+          work="$EAS_MOBILE_WORK"
+          node --experimental-strip-types scripts/eas-update-check.mts fresh
+          phase='Legacy update'
+          pnpm --dir mobile exec eas update --platform all --branch preview --environment preview --message "mobile $UPDATE_SOURCE_SHA" --non-interactive --json > "$work/update.json"
+          echo 'Legacy update command succeeded: published. Subsequent reporting failure must never trigger automatic retry.'
+      - name: Report Legacy published receipt and matching-runtime binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'status=$?; echo "Legacy was published; receipt/compatibility reporting failed (exit $status). Delivery unknown. Do not automatically retry." >&2; exit "$status"' ERR
+          work="$EAS_MOBILE_WORK"
+          node --experimental-strip-types scripts/eas-update-check.mts receipt mobile preview preview preview all "$work/update.json" "$work/queries"
+          while read -r platform runtime; do
+            pnpm --dir mobile exec eas build:list --platform "$platform" --channel preview --runtime-version "$runtime" --status finished --distribution internal --app-identifier dev.alohak.mobile --limit 1 --non-interactive --json > "$work/builds.json"
+            node --experimental-strip-types scripts/eas-update-check.mts builds "$platform" "$runtime" "$work/builds.json"
+          done < "$work/queries"
+      - name: Clean private update output
+        if: always()
+        shell: bash
+        run: |
+          [[ -z "${EAS_UI_WORK:-}" ]] || rm -rf -- "$EAS_UI_WORK"
+          [[ -z "${EAS_MOBILE_WORK:-}" ]] || rm -rf -- "$EAS_MOBILE_WORK"
