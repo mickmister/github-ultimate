@@ -17,7 +17,8 @@ export default function RootLayout() {
     '--app-background', '--app-foreground', '--app-card', '--app-border',
   ]) as string[];
   const navigationTheme = theme === 'dark' ? DarkTheme : DefaultTheme;
-  const reviewCanvas = usePathname() === '/review-pilot';
+  const pathname = usePathname();
+  const reviewCanvas = pathname === '/review-pilot' || pathname === '/review-canvas';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 

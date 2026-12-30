@@ -287,7 +287,7 @@ export function DrawerLayout({
             <View aria-hidden={open} className="flex-1 overflow-hidden">
               {children}
             </View>
-            <Overlay progress={progress} onPress={() => toggleDrawer(false)} />
+            {open && <Overlay progress={progress} onPress={() => toggleDrawer(false)} />}
           </Animated.View>
           <Animated.View
             aria-hidden={!open}

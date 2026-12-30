@@ -22,7 +22,8 @@
     "test:chat": "node --import ./scripts/register-shared-dependencies.mjs --experimental-strip-types --test tests/conversations.test.mts tests/workspaces.test.mts tests/discussion-state.test.mts",
     "test:browser": "node scripts/browser-smoke.mjs",
     "test:pilot": "node --import ./scripts/register-shared-dependencies.mjs --experimental-strip-types --test tests/review-pilot.test.mts tests/initial-scene.test.mts",
-    "test:pilot:browser": "node scripts/review-pilot-smoke.mjs"
+    "test:pilot:browser": "node scripts/review-pilot-smoke.mjs",
+    "test:review:browser": "node --experimental-strip-types scripts/review-unrelated-conflict-regression.mjs && node --experimental-strip-types scripts/review-recovery-regression.mjs && node --experimental-strip-types scripts/review-permission-regression.mjs && node --experimental-strip-types scripts/review-continuity-regression.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.5.2",

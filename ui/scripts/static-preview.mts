@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 
 export function previewPrefix(value = ''): string {
-  if (value && !/^\/[A-Za-z0-9_-]+\/previews\/b-[A-Za-z0-9_-]+-[a-f0-9]{16}\/ui$/.test(value)) throw Error('Invalid canonical preview prefix');
+  if (value && value !== '/ui' && !/^\/[A-Za-z0-9_-]+\/previews\/b-[A-Za-z0-9_-]+-[a-f0-9]{16}\/ui$/.test(value)) throw Error('Invalid canonical preview prefix');
 
   return value;
 }
