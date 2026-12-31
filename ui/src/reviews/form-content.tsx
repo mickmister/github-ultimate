@@ -3,7 +3,9 @@ import { choiceOptions } from '../../../src/choices';
 import type { Answers, TaskForm } from '../../../src/protocol';
 import { renderDocumentMarkdown } from '../../../webapp/src/features/documents/markdown';
 
-export type FormState = { answers: Answers; intent: 'discussion' | 'approved-next-steps'; step: number };
+import type { FormState } from './form-state';
+
+export type { FormState } from './form-state';
 
 export function ReviewMarkdown({ source, onLink }: { source: string; onLink: (url: string) => void }) {
   return <div className="review-markdown" onClick={event => {

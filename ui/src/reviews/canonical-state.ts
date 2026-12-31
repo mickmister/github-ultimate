@@ -1,4 +1,4 @@
-import type { FormState } from './form-content';
+import type { FormState } from './form-state';
 
 // Answers are JSON protocol data. Object key order and the presentation cursor
 // are not edits; answer array order and explicit approval consent are meaningful.

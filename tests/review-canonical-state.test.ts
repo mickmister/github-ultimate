@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { canonicalState, memberConflict } from '../ui/src/reviews/canonical-state';
-import type { FormState } from '../ui/src/reviews/form-content';
+import type { FormState } from '../ui/src/reviews/form-state';
 
 const state = (answers = {}, intent: FormState['intent'] = 'discussion', step = 0): FormState => ({ answers, intent, step });
 
