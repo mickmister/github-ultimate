@@ -1,0 +1,42 @@
+{
+  "cli": {
+    "version": "27.7.2",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "base": {
+      "env": {
+        "EXPO_NO_BUNDLE_SPLITTING": "1"
+      },
+      "node": "22.23.0",
+      "pnpm": "12.18.0",
+      "autoIncrement": true,
+      "credentialsSource": "remote"
+    },
+    "v3-development": {
+      "extends": "base",
+      "environment": "development",
+      "channel": "v3-development",
+      "distribution": "internal",
+      "developmentClient": true,
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "preview": {
+      "extends": "base",
+      "environment": "preview",
+      "channel": "v3-preview",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "production": {
+      "extends": "base",
+      "environment": "production",
+      "channel": "v3-production",
+      "distribution": "store"
+    }
+  }
+}

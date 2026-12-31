@@ -1,0 +1,51 @@
+{
+  "format": "standard",
+  "version": 1,
+  "id": "canvas_review_acceptance_v1",
+  "task_id": "task-0wr.15.10.17",
+  "title": "Canvas review test observations",
+  "goal": "Exercise one-question-at-a-time review forms and linked preview cards.",
+  "description": "Controlled acceptance sample. Record observed behavior, not product approval. The request has no automatic continuation binding. The finish page remains a separate explicit submission step.",
+  "questions": [
+    {
+      "type": "choices",
+      "id": "layout_observations",
+      "title": "Which parts of the canvas layout work?",
+      "description": "Select all observations that match the actual build. Add a note to one choice, then page forward and back. These are observations, not a single-select product decision.",
+      "required": true,
+      "choices": [
+        {"id": "document", "label": "The pinned document is readable", "description": "The document title, Markdown, code block, and preview links appear in its own card."},
+        {"id": "form", "label": "Only the current question is displayed", "description": "Previous and Next retain answers and notes. The finish/submission page follows the last question."},
+        {"id": "preview", "label": "The preview is an independent interactive component", "description": "The page accepts input while interacting, and the card can be moved or resized in arrangement mode."},
+        {"id": "blocked", "label": "A required part is unavailable or broken", "description": "Use the per-choice note to describe the actual failure and build."}
+      ]
+    },
+    {
+      "type": "textarea",
+      "id": "paging_notes",
+      "title": "What happens when you page, resize, and return?",
+      "description": "Enter at least two lines. Move or resize the form, then return to the previous question. This text and the earlier choice notes must stay intact.\n\n```text\nFirst line of controlled test text.\nSecond line must remain on a new line.\n```",
+      "required": true,
+      "placeholder": "Describe the observed result and any lost text."
+    },
+    {
+      "type": "choices",
+      "id": "preview_observations",
+      "title": "Do preview links focus the right components?",
+      "description": "Open [the same compact story used by the document](https://mickmister.github.io/github-ultimate/previews/b-vk-46e5-vd-multi-instanc-0940c2d95906d253/storybook/iframe.html?id=web-app-beads-kanban--compact&viewMode=story). It must focus the existing card, not create a duplicate. Also try [the protected cross-origin workspace preview](https://c7345333008f4bb2-githubultimate-revpilot-user.jamtools.dev/). A login redirect or blocked frame is not a loaded preview. Record the actual result without removing its access controls.",
+      "choices": [
+        {"id": "focus", "label": "Repeated compact links focus one existing card"},
+        {"id": "distinct", "label": "The comfortable story has its own card"},
+        {"id": "cross_origin", "label": "The protected preview works after permitted sign-in"},
+        {"id": "fallback", "label": "A blocked preview offers Open preview and preserves my draft"},
+        {"id": "failure", "label": "A preview fails or duplicates unexpectedly"}
+      ]
+    },
+    {
+      "type": "textarea",
+      "id": "additional_notes",
+      "title": "Test build, platform, and remaining observations",
+      "description": "Name the source/build, browser or phone/OS, cold or warm open, and observed draft restoration. Record device emulation as emulation. Do not include credentials, authentication URLs, cookies, or tokens. Continue to the separate finish page to submit test observations explicitly."
+    }
+  ]
+}

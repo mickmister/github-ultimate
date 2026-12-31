@@ -1,0 +1,5 @@
+# Standalone experiment; do not inherit or alter repository manager policy.
+packages:
+  - '.'
+allowBuilds:
+  esbuild: true

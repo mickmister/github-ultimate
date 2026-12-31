@@ -1,0 +1,28 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { RunsStory } from './RunsStory';
+
+const meta = { title: 'Pi Web/Runs/Browser', component: RunsStory, args: { scenario: 'global', global: true }, parameters: { docs: { description: { component: 'Production Runs view and feature hook, with an explicit in-memory Storybook service. Filters, scope, pagination, detail, review and back actions work without host connections.' } } } } satisfies Meta<typeof RunsStory>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+export const AllWorkspaces: Story = {};
+export const CurrentChat: Story = { args: { scenario: 'current-chat', global: false } };
+export const CurrentWorkspace: Story = { args: { scenario: 'current-workspace', global: false } };
+export const WorkspaceFilter: Story = { args: { scenario: 'filtered' } };
+export const AssignmentSearch: Story = { args: { scenario: 'search' } };
+export const ActiveOnly: Story = { args: { scenario: 'active' } };
+export const RecentOnly: Story = { args: { scenario: 'recent' } };
+export const PaginatedHistory: Story = { args: { scenario: 'pagination' } };
+export const EmptyStore: Story = { args: { scenario: 'empty' } };
+export const EmptyCurrentChat: Story = { args: { scenario: 'empty-chat', global: false } };
+export const Loading: Story = { args: { scenario: 'loading' } };
+export const RefreshingRetainedRows: Story = { args: { scenario: 'refreshing' } };
+export const DefaultStoreRequired: Story = { args: { scenario: 'unconfigured' } };
+export const AccessRevoked: Story = { args: { scenario: 'denied' } };
+export const InventoryBoundExceeded: Story = { args: { scenario: 'overflow' } };
+export const MissingHistoricalIndex: Story = { args: { scenario: 'partial-index' } };
+export const PhonePortrait: Story = { args: { width: 390, height: 844 } };
+export const PhoneLandscape: Story = { args: { width: 844, height: 390 } };
+export const TabletPortrait: Story = { args: { width: 768, height: 1024 } };
+export const TabletLandscape: Story = { args: { width: 1024, height: 768 } };
+export const DesktopPortrait: Story = { args: { width: 900, height: 1440 } };
+export const DesktopLandscape: Story = { args: { width: 1440, height: 900 } };

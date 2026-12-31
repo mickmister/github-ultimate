@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+.generated/
+dist/
+dist-pi/
+ios/
+android/
+!modules/**/ios/
+!modules/**/android/

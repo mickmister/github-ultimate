@@ -1,0 +1,57 @@
+html, body, #root { height: 100%; margin: 0; }
+.pilot { --pilot-fg: #172033; --pilot-muted: #52617a; --pilot-bg: #fff; --pilot-line: #d5dce8; --pilot-accent: #1d4ed8; --pilot-tint: #eff4ff; --pilot-mark: #fef08a; display: flex; flex: 1; flex-direction: column; height: 100%; min-height: 0; min-width: 0; color: var(--pilot-fg); background: var(--pilot-bg); font: 14px/1.5 system-ui, -apple-system, sans-serif; color-scheme: light; }
+.pilot-dark { --pilot-fg: #edf2fc; --pilot-muted: #b1bed3; --pilot-bg: #1b2333; --pilot-line: #42516b; --pilot-accent: #a8c8ff; --pilot-tint: #263a58; --pilot-mark: #766500; color-scheme: dark; }
+.pilot { position: relative; overflow: clip; background: #161b26; }
+/* Browser focus/scrollIntoView must not scroll the editor's clipping ancestors
+   and invalidate Excalidraw's cached pointer offsets. */
+.pilot-canvas, .pilot-canvas .excalidraw { overflow: clip; }
+.pilot-toggle { position: absolute; z-index: 10; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid var(--pilot-line); border-radius: 12px; background: #1b2333; color: var(--pilot-fg); cursor: pointer; touch-action: manipulation; }
+.pilot-overlay { position: absolute; z-index: 5; top: max(72px, calc(env(safe-area-inset-top) + 60px)); right: 12px; left: 12px; background: var(--pilot-bg); border: 1px solid var(--pilot-line); border-radius: 12px; overflow: hidden; }
+.pilot-overlay[hidden] { display: none; }
+.pilot-mutations { border: 0; margin: 0; padding: 0; min-width: 0; }
+.pilot-mutations > p { margin: 8px 16px; }
+.pilot-overlay > nav { display: flex; gap: 8px; padding: 8px 16px; }
+.pilot-overlay > nav button { font: inherit; color: var(--pilot-fg); background: var(--pilot-bg); border: 1px solid var(--pilot-line); border-radius: 8px; padding: 8px 10px; }
+.pilot-mutations:disabled button { opacity: .5; cursor: wait; }
+.pilot-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* Zen mode leaves menu/footer/exit-zen controls alive. Hide those scoped UI
+   layers, not embeddables: document inputs and links remain interactive. */
+.pilot-quiet .excalidraw .layer-ui__wrapper,
+.pilot-quiet .excalidraw .App-menu,
+.pilot-quiet .excalidraw .App-bottom-bar,
+.pilot-quiet .excalidraw .App-toolbar,
+.pilot-quiet .excalidraw .FixedSideContainer,
+.pilot-quiet .excalidraw .App-toolbar__extra-tools-trigger,
+.pilot-quiet .excalidraw .HintViewer,
+.pilot-quiet .excalidraw .Toast,
+.pilot-quiet .excalidraw .context-menu,
+.pilot-quiet .excalidraw .Modal { display: none !important; }
+.pilot .excalidraw .HintViewer { display: none; }
+.pilot-toolbar { display: flex; flex-shrink: 0; align-items: center; gap: 6px; padding: 8px 16px; overflow-x: auto; }
+.pilot-toolbar button, .pilot-card button, .pilot-notice button, .pilot-load-error button { font: inherit; color: var(--pilot-fg); background: var(--pilot-bg); border: 1px solid var(--pilot-line); border-radius: 8px; padding: 8px 10px; white-space: nowrap; cursor: pointer; min-height: 38px; }
+.pilot-toolbar button:hover, .pilot-card button:hover { background: var(--pilot-tint); }
+.pilot-toolbar button:disabled { opacity: .5; cursor: wait; }
+.pilot button:focus-visible, .pilot a:focus-visible, .pilot input:focus-visible, .pilot textarea:focus-visible { outline: 3px solid var(--pilot-accent); outline-offset: 2px; }
+.pilot-divider { width: 1px; height: 24px; background: var(--pilot-line); flex-shrink: 0; margin: 0 3px; }
+.pilot-canvas { position: absolute; inset: 0; }
+.pilot-notice { display: flex; flex-shrink: 0; align-items: center; gap: 8px; padding: 6px 16px; background: var(--pilot-tint); flex-wrap: wrap; }
+.pilot-notice button { padding: 4px 10px; min-height: 32px; }
+.pilot-card { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; border: 1px solid var(--pilot-line); border-radius: 12px; background: var(--pilot-bg); color: var(--pilot-fg); box-shadow: 0 6px 20px #10204014; font: 17px/1.5 system-ui, -apple-system, sans-serif; text-align: left; user-select: text; -webkit-user-select: text; touch-action: pan-y; }
+.pilot-card header { padding: 16px 18px 12px; flex-shrink: 0; border-bottom: 1px solid var(--pilot-line); background: var(--pilot-tint); }
+.pilot-eyebrow { display: block; color: var(--pilot-muted); font-size: 11px; letter-spacing: .06em; font-weight: 650; }
+.pilot-card h2 { font-size: 21px; line-height: 1.25; margin: 5px 0 0; font-weight: 650; }
+.pilot-card-body { padding: 14px 18px 20px; overflow: auto; overscroll-behavior: contain; min-height: 0; scrollbar-width: thin; }
+.pilot-card p { margin: 0 0 16px; }
+.pilot-card mark { color: var(--pilot-fg); background: var(--pilot-mark); border-radius: 2px; }
+.pilot-highlight-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.pilot-card button { font-size: 13px; }
+.pilot-card nav { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 18px; }
+.pilot-card a { color: var(--pilot-accent); font-size: 15px; text-underline-offset: 3px; }
+.pilot-card label { display: block; font-size: 14px; font-weight: 600; }
+/* Scope above Excalidraw's generic textarea nowrap rule without changing its editor. */
+.excalidraw .pilot-card textarea { white-space: pre-wrap; overflow-wrap: break-word; width: 100%; box-sizing: border-box; display: block; resize: vertical; min-height: 74px; margin-top: 6px; padding: 10px; font: 16px/1.4 system-ui, sans-serif; color: var(--pilot-fg); background: var(--pilot-bg); border: 1px solid var(--pilot-line); border-radius: 8px; user-select: text; -webkit-user-select: text; touch-action: auto; }
+.pilot-card fieldset { border: 0; margin: 0 0 18px; padding: 0; }
+.pilot-card legend { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.pilot-card .pilot-choice { display: flex; align-items: center; gap: 10px; min-height: 42px; font-size: 17px; font-weight: 400; }
+.pilot-choice input { width: 19px; height: 19px; accent-color: var(--pilot-accent); }
+@media (max-width: 600px) { .pilot-toolbar { padding: 6px; } }
