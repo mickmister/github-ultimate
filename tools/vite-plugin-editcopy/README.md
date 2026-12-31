@@ -1,4 +1,4 @@
-# Local EditCopy (Vite + optional Chrome helper)
+# Local EditCopy (Vite, optional Chrome helper, native review preview)
 
 Native browser DOM only; no React, runtime dependencies, telemetry, remote code,
 source writes, or canvas/privileged-extension integration. Adapted from
@@ -57,6 +57,88 @@ broad install grants. No tabs permission, activeTab fallback, webNavigation,
 storage, remote fetch/proxy, parent messaging, or privileged bridge. Context-menu
 selection comes from Chrome, not page messages. Cross-origin boundaries and the
 canvas sandbox are unchanged. This does not bypass framing restrictions.
+
+## Alohak v3 native review preview (no extension or target changes)
+
+An ordinary cross-origin iframe cannot be edited by its parent without the
+page's cooperation: browser same-origin and sandbox rules still apply. The
+optional desktop helper supplies explicit selected-document authority. On mobile,
+Alohak v3 instead opens a **separate top-level native WebView**; it does not reach
+into the board iframe and does not reuse its login, scroll position or live state.
+
+1. Open an exact review in the v3 app, open a preview card, and tap
+   **Open dedicated preview editor…**.
+2. Inspect the full URL/site and read the separate-load/local-edit notice. Tap
+   **I consent — load this exact preview**. No site is loaded before that consent.
+3. After the exact document is ready, tap **Activate local text editor**. Tap
+   ordinary DOM text, Save Change, then the pencil panel for Copy/selectable
+   Markdown. Clipboard denial still leaves Markdown available in the page.
+4. Copy what you need before **Back to board / revoke**. Stop/Escape restores
+   text. Back, backgrounding, redirects, unexpected navigation and view teardown
+   revoke/discard this temporary preview; reopening requires consent again.
+
+The board stays mounted, retaining its layout/readers/form drafts. Preview text,
+changes and Markdown never cross the native bridge or enter a saved Git review.
+Nothing is sent to a model. Native recomputes discovery from the pinned review
+content and currently approved workspace/build preview origins; a DOM callback
+supplies only an ID. Unknown IDs, unapproved origins, the deployment/app origin,
+credentials in URLs, common secret query parameters and non-HTTP(S) schemes are
+rejected. Use a dedicated preview origin, **not a path on the app's origin**.
+Do not put secrets in preview URLs. Navigations/popups are blocked, not opened by
+Linking or sent to app routes. Redirects require returning and choosing an already
+approved exact destination; they do not transfer activation authority.
+
+The editor is the same local `extension/editor.js`, automatically embedded as a
+string by the existing Metro asset-preparation hook. No remote script download,
+React in the preview, target plugin, target build, or user-run preparation script.
+The native WebView uses incognito storage, no shared cookies, no custom request
+headers, no app/Expo action bridge, no file access, and no additional permissions.
+Its tiny inbound message accepts only a bounded document-identity handshake,
+never page text or commands. Session + exact URL + per-Document identity prevent
+retained activation scripts from affecting replacement or redirected documents.
+If document-start injection is unavailable, activation fails closed.
+
+Expo SDK 56's built-in `@expo/dom-webview` was inspected first: it lacks
+`onShouldStartLoadWithRequest` and implicitly permits file access for DOM assets.
+The native-only component therefore uses SDK-pinned `react-native-webview@13.16.1`.
+It is autolinked native code: existing v3 binaries without RNCWebView need a new
+compatible development/production binary. **An OTA update alone is insufficient.**
+Fingerprint runtime policy remains unchanged; no EAS commands/publication needed
+for local verification. The repository root must be included in native build
+archives: Metro's existing `watchFolders` includes the root, and the checked-in
+shared editor under `tools/` is read during automatic asset preparation. Do not
+archive only `ui/`; that already excludes other shared source required by this app.
+
+Limits: no device was available. Native OS permission dialogs, RNC document-start
+injection reliability, Android Back/modal behavior, touch/keyboard/clipboard,
+redirect callback ordering, and actual installed binary availability still need
+Android/iOS device checks. HTTP preview URLs may be blocked by release ATS/cleartext
+policy; this change does not relax it. Prefer HTTPS. No login/session sharing is
+provided. Preview scripts can perform their own ordinary network requests and
+observe edits in their DOM; “local” means **the editor/app do not upload edits**, not
+a hostile-page isolation guarantee. Existing app OS permissions are not expanded;
+RNC's platform media/file-picker behavior remains subject to OS policy. This is
+for approved review sites, not arbitrary untrusted browsing or privileged app URLs.
+
+### Offline verification commands
+
+From repository root, using this worktree's frozen dependencies and machine pnpm:
+
+```sh
+pnpm --dir ui install --frozen-lockfile --ignore-scripts
+pnpm --dir ui exec tsc --noEmit
+(cd ui && node --experimental-strip-types --test tests/mobile-preview.test.mts)
+(cd ui && EDITCOPY_EVIDENCE=/absolute/evidence/payload node --experimental-strip-types scripts/mobile-preview-smoke.mts)
+(cd ui && EDITCOPY_EVIDENCE=/absolute/evidence/lifecycle node scripts/mobile-preview-lifecycle.mjs)
+pnpm run lint:unstaged
+(cd ui && EXPO_NO_BUNDLE_SPLITTING=1 pnpm exec expo export --platform ios --platform android --max-workers 2 --output-dir /absolute/evidence/native)
+EXPO_BASE_URL=/ui pnpm --dir ui run export:web
+```
+
+Browser commands use `PLAYWRIGHT_BROWSERS_PATH=/existing/cache`. Payload captures
+are real Chromium/plain HTML at 390×844. Lifecycle captures render the actual native
+component against controlled React Native/WebView mocks in Chromium: **not device
+screenshots**. Native export proves packaging, not a compiled/installed binary.
 
 ## Tests and limitations
 

@@ -8,7 +8,8 @@ import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { TaskForm } from '../../../src/protocol';
 import type { ReviewRequest } from '../../../src/review-protocol';
 import { PagedForm, ReviewMarkdown, type FormState } from './form-content';
-import { discoverPreviews, safeReviewURL } from './links';
+import { safeReviewURL } from './links';
+import { reviewPreviews } from './mobile-preview-policy';
 import '@excalidraw/excalidraw/index.css';
 import './review-surface.css';
 import { PreviewFrame } from './preview-frame';
@@ -39,6 +40,8 @@ export type ReviewSurfaceProps = {
   draftConflict: boolean;
   readerOffsets: Record<string, number>;
   onReaderScroll: (id: string, offset: number) => Promise<void>;
+  nativePreview: boolean;
+  onMobilePreview: (id: string) => Promise<void>;
   onDiscardConflicts: () => Promise<void>;
   onSelect: (id: string) => Promise<void>;
   onChange: (id: string, state: FormState) => Promise<void>;
@@ -94,11 +97,7 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
     return () => { clearTimeout(timer); previous?.focus?.(); };
   }, [props.confirmation]);
   const alive = useRef(true);
-  const previews = useMemo(() => discoverPreviews([
-    { id: 'request', text: `${request.purpose}\n\n${request.question}` },
-    ...Object.entries(content).map(([id, text]) => ({ id, text })),
-    ...Object.entries(forms).map(([id, form]) => ({ id, text: [form.description, ...form.questions.flatMap(q => [q.description, ...(q.type === 'choices' ? q.choices.map(c => c.description) : [])])].filter(Boolean).join('\n\n') })),
-  ], props.base, props.previewOrigins), [request, content, forms, props.base, props.previewOrigins]);
+  const previews = useMemo(() => reviewPreviews(request, content, forms, props.base, props.previewOrigins), [request, content, forms, props.base, props.previewOrigins]);
   const items = useMemo<BoardItem[]>(() => [...request.members.map(member => ({ id: member.id, label: member.label, kind: member.kind })), ...previews.map(preview => ({ id: preview.id, label: preview.label, kind: 'preview' as const }))], [request, previews]);
   const [layoutError, setLayoutError] = useState('');
   const layoutKey = `alohak-review-layout:${props.scope}`;
@@ -254,7 +253,16 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
           try { localStorage.setItem(cursorKey, JSON.stringify(next)); } catch { setLayoutError('The form cursor could not be saved on this device.'); }
 
           void props.onChange(id, state);
-        }} onSave={() => { void props.onSave(); }} onSubmit={all => { void props.onSubmit(id, all); }} onLink={link} /> : <p>Loading and validating pinned form…</p> : preview ? <PreviewFrame preview={preview} onWiden={mobile || expanded === id ? undefined : () => widenPreview(id)} /> : <p>Select a pinned member.</p>}
+        }} onSave={() => { void props.onSave(); }} onSubmit={all => { void props.onSubmit(id, all); }} onLink={link} /> : <p>Loading and validating pinned form…</p> : preview ? <PreviewFrame preview={preview} onNativeOpen={props.nativePreview ? () => {
+          // Persist camera/layout synchronously before crossing the native modal
+          // boundary. Keep the existing board/readers mounted behind it.
+          try { if (scene.current) localStorage.setItem(layoutKey, scene.current); }
+          catch { setLayoutError('Board layout could not be saved on this device.');
+
+ return; }
+
+          void props.onMobilePreview(preview.id);
+        } : undefined} onWiden={mobile || expanded === id ? undefined : () => widenPreview(id)} /> : <p>Select a pinned member.</p>}
       </Reader>
     </article></FocusCard>;
   }
@@ -398,6 +406,7 @@ function ExpandIcon({ close = false }: { close?: boolean }) {
 // that layer, updating only their geometry on pan, zoom and pointer moves.
 function BoardLabels({ api, items, expand, frameRevision }: { api: ExcalidrawImperativeAPI; items: BoardItem[]; expand: (id: string) => void; frameRevision: number }) {
   const labels = useRef<HTMLDivElement>(null);
+  const labelIdentity = JSON.stringify(items.map(({ id, label }) => [id, label]));
 
   useLayoutEffect(() => {
     if (!frameRevision) return;
@@ -440,12 +449,18 @@ function BoardLabels({ api, items, expand, frameRevision }: { api: ExcalidrawImp
     const observer = new ResizeObserver(frame);
 
     observer.observe(labels.current!);
+    // Titles can wrap after their width is positioned or fonts finish loading.
+    // Refit that geometry while the default camera still owns the view.
+    for (const label of labels.current!.children) observer.observe(label);
     const unsubscribe = api.onChange(() => { if (!fitted) frame(); });
 
     frame();
 
     return () => { observer.disconnect(); unsubscribe(); };
-  }, [api, items, frameRevision]);
+  // Array identity changes on host selection/answer updates. Refitting then
+  // would overwrite scrollToContent and hide the newly selected preview.
+  // Actual label/discovery changes and Reset still need a fresh default fit.
+  }, [api, labelIdentity, frameRevision]);
 
   useLayoutEffect(() => {
     const nodes = Array.from(labels.current!.children) as HTMLElement[];

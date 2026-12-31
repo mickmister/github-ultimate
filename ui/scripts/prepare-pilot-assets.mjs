@@ -11,3 +11,8 @@ const generated = new URL('../.generated/', import.meta.url);
 
 mkdirSync(generated, { recursive: true });
 writeFileSync(new URL('pilot-editor.css', generated), css);
+// Bundle the single shared vanilla editor as a local string for runtime native
+// injection. This runs automatically whenever Metro loads, including exports.
+const editor = readFileSync(new URL('../../tools/vite-plugin-editcopy/extension/editor.js', import.meta.url), 'utf8');
+
+writeFileSync(new URL('editcopy-source.js', generated), `export default ${JSON.stringify(editor)};\n`);
