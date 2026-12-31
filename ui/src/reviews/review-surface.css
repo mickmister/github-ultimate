@@ -104,6 +104,11 @@ dialog.review-board-controls {
 .preview-tools a { padding: 4px 10px; text-decoration: none; font-size: 18px }
 .preview-stage { position: relative; flex: 1 0 auto; min-height: 300px; overflow: clip }
 .preview-strip { display: flex; align-items: flex-start; position: absolute; inset: 0; transform-origin: top left }
-.preview-window { flex: none; width: 100%; height: 100%; color: #b6c8dd; font-variant-numeric: tabular-nums }
+.preview-window { position: relative; flex: none; width: 100%; height: 100%; color: #b6c8dd; font-variant-numeric: tabular-nums }
+.preview-edit-tools { position: absolute; z-index: 2; top: 6px; right: 6px; display: flex; align-items: start; gap: 6px; max-width: calc(100% - 12px) }
+.preview-edit-tools button { flex: none; font-size: 12px; min-height: 28px; border: 1px solid #5b6b80; border-radius: 6px; background: #161d29; color: #e6edf6 }
+.preview-edit-tools [role="status"] { max-width: 300px; background: #161d29; color: #e6edf6; font-size: 12px }
+.preview-window:has(> span) .preview-edit-tools { top: 3px }
+.review-focus-card[open] .preview-edit-tools { top: 44px; right: 8px }
 .preview-window > span { display: block; height: 36px; font-size: 18px }
 .canonical-review .preview-window iframe { display: block; height: 100%; width: 100%; min-height: 0; max-width: none; border: 0; outline: 1px solid #394657; outline-offset: 0 }

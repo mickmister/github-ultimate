@@ -1,7 +1,7 @@
-# Local EditCopy (Vite, optional Chrome helper, native review preview)
+# Local EditCopy (inline review preview, Vite, optional Chrome helper, native)
 
 Native browser DOM only; no React, runtime dependencies, telemetry, remote code,
-source writes, or canvas/privileged-extension integration. Adapted from
+source writes, or privileged-extension integration. Adapted from
 [coreyrab/editcopy](https://github.com/coreyrab/editcopy) at the pinned revision in
 `THIRD_PARTY_NOTICES.md`; upstream README says MIT (no separate LICENSE supplied).
 
@@ -36,6 +36,47 @@ panel and Copy: selectable Markdown is always shown, even when an iframe denies
 clipboard access. Nothing is sent to an agent automatically. Treat exported page
 text as untrusted data, not instructions. Reset/Stop/Escape restore original text;
 reload clears everything. Browser-only previews may be overwritten by app renders.
+
+## Same-origin review iframe (no extension, plugin or target changes)
+
+In the browser review canvas, eligible discovered ordinary same-origin HTML
+previews have a small **Edit copy / Stop editing** action in each live frame.
+The target needs no React, Storybook, Vite plugin or other framework integration.
+Compare's Desktop and Mobile actions are independent. The existing document is
+edited in place: no reload/new tab, framework dependency, proxy or credential/action
+bridge. Copy opens selectable Markdown even when clipboard access is denied.
+Stop/Escape, mode/focus changes, navigation, document replacement and unmount revoke
+editing and restore text (best effort for nodes replaced by the preview itself).
+Copy before stopping; edits are temporary and never enter Git review submissions.
+An existing editor owned by another launcher is left untouched.
+
+“Same origin” means the iframe's **scheme, hostname and port equal the actual canvas
+window**, not the same Git repository or configured deployment catalog. Absolute
+revpilot links and relative links resolve against the real canvas URL. Current
+revpilot links pointing at Pages stories remain cross-origin: use the optional
+helper there. Already-discovered ordinary pages can be edited regardless of path,
+except application entry/routes, auth/admin/API and other privileged paths.
+When the configured base differs, only known `/preview/…`, `/previews/…` and
+`…/storybook/iframe.html` paths gain same-origin discovery; arbitrary app links do
+not gain discovery authority. Secret-like query parameters are refused. Loaded URL must exactly match the discovered preview, be
+HTML, and pass browser same-origin/sandbox/CSP checks. Failures show a small notice;
+navigation never starts editing automatically. Existing sandbox is unchanged.
+Standalone pages gain no new action. Native WebView fallback below is unchanged.
+
+Easy trial with your own existing preview: include its URL in review Markdown,
+open its embedded card, click **Edit copy**, click ordinary text, save, then **Copy**
+for selectable Markdown. Stop/Escape restores the text. The loaded URL must stay
+exact (including query/hash); redirects need the final URL in the review link.
+For a safe no-credential automated local trial, first run
+`EXPO_BASE_URL=/ui pnpm --dir ui run export:web`, then run from `ui/`:
+`REVIEW_VIDEO=1 REVIEW_CAPTURE_DIR=/absolute/private/evidence PLAYWRIGHT_BROWSERS_PATH=/existing/cache node --experimental-strip-types scripts/inline-preview-regression.mjs`.
+This serves the actual production review card locally, controls only its Git
+boundary, and supplies plain non-React, non-Storybook HTML at
+`/previews/landing.html` plus a second-origin fixture. It also checks rollback on
+either History assignment failure and successful explicit reactivation.
+It does not alter pinned review data, deployed slots or shared services. No
+production test route is added. Same-origin previews are trusted page code, not
+isolation from a hostile page; their scripts can observe ordinary DOM edits.
 
 ## No Vite: ordinary HTTP(S) pages, selected frame only
 
@@ -170,4 +211,5 @@ Types can block the Vite launcher or upstream's fixed UI templates. Frameworks
 may rerender edited nodes; restoration is best-effort if the app replaced them.
 Mixed text edits consolidate direct text nodes while active, preserving child
 elements; Stop restores original direct-node spacing. Edits/prompts are in memory
-and not durable. No actual canvas app or live website/account was exercised.
+and not durable. The inline regression exercises the actual exported review canvas with controlled
+HTML/Git fixtures; no live website/account was exercised.

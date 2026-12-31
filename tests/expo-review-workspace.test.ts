@@ -43,6 +43,18 @@ test('Git-only response policy fails closed for every existing continuation auth
   for (const binding of ['process', 'response_effect', 'execution']) expect(() => assertGitOnlyRequest({ [binding]: {} } as ReviewRequest)).toThrow(/automation-bound/);
 });
 
+test('inline discovery admits real canvas preview HTML without admitting arbitrary routes or changing native discovery', () => {
+  const canvas = 'https://revpilot.example/ui/review-canvas/?request=exact';
+  const story = 'https://revpilot.example/ui/storybook/iframe.html?id=plain--one';
+  const ordinary = 'https://revpilot.example/previews/landing.html';
+  const source = `[Absolute](${story})\n\n[Relative](../storybook/iframe.html?id=plain--one)\n\n[Vanilla](${ordinary})\n\n[App](/ui/settings/)\n\n[Unknown](/ui/ordinary.html)\n\n[Auth](/auth/storybook/iframe.html)`;
+  const sources = [{ id: 'doc', text: source }];
+
+  expect(discoverPreviews(sources, 'https://pages.example/ui/', [], canvas).map(p => p.url)).toEqual([story, ordinary]);
+  expect(discoverPreviews(sources, 'https://pages.example/ui/', []).some(p => new URL(p.url).origin === 'https://revpilot.example')).toBe(false);
+  expect(discoverPreviews([{ id: 'doc', text: '[Already discovered](/products/demo.html)' }], 'https://revpilot.example/ui/', [], canvas).map(p => p.url)).toEqual(['https://revpilot.example/products/demo.html']);
+});
+
 test('AST discovery deduplicates reference and inline links, ignores code/HTML, preserves stories, and supports configured cross origins', () => {
   const compact = 'https://pages.example/storybook/iframe.html?id=board--compact&viewMode=story';
   const source = `[Compact](${compact})\n\n[again][target]\n\n[target]: ${compact}\n\n\`[not a link](https://evil.example/)\`\n\n<a href="https://evil.example/">HTML</a>\n\n[Workspace](https://workspace.example/preview/)\n\n[Unsafe](javascript:alert(1))`;

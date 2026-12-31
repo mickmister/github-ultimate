@@ -3,12 +3,12 @@ import type { TaskForm } from '../../../src/protocol.ts';
 import type { ReviewRequest } from '../../../src/review-protocol.ts';
 
 /** Shared discovery; native recomputes it rather than trusting a DOM callback. */
-export function reviewPreviews(request: ReviewRequest, content: Record<string, string>, forms: Record<string, TaskForm>, base: string, origins: string[]) {
+export function reviewPreviews(request: ReviewRequest, content: Record<string, string>, forms: Record<string, TaskForm>, base: string, origins: string[], canvasURL?: string) {
   return discoverPreviews([
     { id: 'request', text: `${request.purpose}\n\n${request.question}` },
     ...Object.entries(content).map(([id, text]) => ({ id, text })),
     ...Object.entries(forms).map(([id, form]) => ({ id, text: [form.description, ...form.questions.flatMap(q => [q.description, ...(q.type === 'choices' ? q.choices.map(c => c.description) : [])])].filter(Boolean).join('\n\n') })),
-  ], base, origins);
+  ], base, origins, canvasURL);
 }
 
 export function approvedMobilePreview(id: string, previews: ReviewPreview[], origins: string[], appBase: string): ReviewPreview | undefined {

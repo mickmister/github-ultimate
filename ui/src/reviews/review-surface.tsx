@@ -97,7 +97,8 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
     return () => { clearTimeout(timer); previous?.focus?.(); };
   }, [props.confirmation]);
   const alive = useRef(true);
-  const previews = useMemo(() => reviewPreviews(request, content, forms, props.base, props.previewOrigins), [request, content, forms, props.base, props.previewOrigins]);
+  const previews = useMemo(() => reviewPreviews(request, content, forms, props.base, props.previewOrigins,
+    props.nativePreview ? undefined : window.location.href), [request, content, forms, props.base, props.previewOrigins, props.nativePreview]);
   const items = useMemo<BoardItem[]>(() => [...request.members.map(member => ({ id: member.id, label: member.label, kind: member.kind })), ...previews.map(preview => ({ id: preview.id, label: preview.label, kind: 'preview' as const }))], [request, previews]);
   const [layoutError, setLayoutError] = useState('');
   const layoutKey = `alohak-review-layout:${props.scope}`;
@@ -253,7 +254,7 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
           try { localStorage.setItem(cursorKey, JSON.stringify(next)); } catch { setLayoutError('The form cursor could not be saved on this device.'); }
 
           void props.onChange(id, state);
-        }} onSave={() => { void props.onSave(); }} onSubmit={all => { void props.onSubmit(id, all); }} onLink={link} /> : <p>Loading and validating pinned form…</p> : preview ? <PreviewFrame preview={preview} onNativeOpen={props.nativePreview ? () => {
+        }} onSave={() => { void props.onSave(); }} onSubmit={all => { void props.onSubmit(id, all); }} onLink={link} /> : <p>Loading and validating pinned form…</p> : preview ? <PreviewFrame preview={preview} focused={mobile ? selected === id && Boolean(props.detailOnly) : expanded === id} onNativeOpen={props.nativePreview ? () => {
           // Persist camera/layout synchronously before crossing the native modal
           // boundary. Keep the existing board/readers mounted behind it.
           try { if (scene.current) localStorage.setItem(layoutKey, scene.current); }

@@ -1,5 +1,6 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import type { Root, RootContent } from 'mdast';
+import { discoverableInlinePreviewURL } from './inline-preview-policy.ts';
 
 export function safeReviewURL(raw: string, base?: string): string | undefined {
   try {
@@ -41,14 +42,14 @@ export function markdownLinks(source: string, base?: string): string[] {
 
 export type ReviewPreview = { id: string; url: string; label: string; sources: string[] };
 
-export function discoverPreviews(sources: { id: string; text: string }[], base: string, origins: string[]): ReviewPreview[] {
+export function discoverPreviews(sources: { id: string; text: string }[], base: string, origins: string[], canvasURL?: string): ReviewPreview[] {
   const allowed = new Set([new URL(base).origin, ...origins.flatMap(raw => { const url = safeReviewURL(raw);
 
  return url ? [new URL(url).origin] : []; })]);
   const previews = new Map<string, ReviewPreview>();
 
-  for (const source of sources) for (const url of markdownLinks(source.text, base)) {
-    if (!allowed.has(new URL(url).origin)) continue;
+  for (const source of sources) for (const url of markdownLinks(source.text, canvasURL || base)) {
+    if (!allowed.has(new URL(url).origin) && !(canvasURL && discoverableInlinePreviewURL(url, canvasURL))) continue;
 
     const previous = previews.get(url);
 
