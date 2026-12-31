@@ -1,6 +1,7 @@
 'use dom';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Excalidraw, convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
@@ -36,6 +37,26 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
   const [controls, setControls] = useState(false);
   const [arrange, setArrange] = useState(false);
   const [selected, setSelected] = useState(props.selected);
+  const [expanded, setExpanded] = useState<string>();
+  const [focusHost, setFocusHost] = useState<HTMLDialogElement | null>(null);
+  const returnCamera = useRef<Pick<ReturnType<ExcalidrawImperativeAPI['getAppState']>, 'scrollX' | 'scrollY' | 'zoom'> | null>(null);
+
+  useEffect(() => {
+    if (!api) return;
+
+    if (expanded && !returnCamera.current) {
+      const { scrollX, scrollY, zoom } = api.getAppState();
+
+      returnCamera.current = { scrollX, scrollY, zoom };
+    } else if (!expanded && returnCamera.current) {
+      api.updateScene({ appState: { ...returnCamera.current, activeEmbeddable: null } });
+      returnCamera.current = null;
+    }
+  }, [expanded, api]);
+
+  useEffect(() => {
+    setFocusHost(expanded && !mobile ? document.querySelector<HTMLDialogElement>('.review-focus-card[open]') : null);
+  }, [expanded, mobile]);
   const [previewNotice, setPreviewNotice] = useState('');
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
   const confirmDialog = useRef<HTMLElement>(null);
@@ -147,7 +168,8 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
     const preview = previews.find(item => item.url === url);
 
     if (preview) {
-      focus(preview.id);
+      if (expanded && !mobile) { focus(preview.id); setExpanded(preview.id); }
+      else focus(preview.id);
 
       return;
     }
@@ -159,8 +181,9 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
     const member = request.members.find(item => item.id === id);
     const preview = previews.find(item => item.id === id);
 
-    return <article className="canonical-card" aria-label={member?.label || preview?.label} onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
-      <header><span className="review-kicker">{member?.kind || 'LIVE PREVIEW'} {member ? '· PINNED' : '· NOT REVISION-PINNED'}</span><h2>{member?.label || preview?.label}</h2></header>
+    return <FocusCard expanded={!mobile && expanded === id} onClose={() => setExpanded(undefined)} confirmation={Boolean(props.confirmation)} label={member?.label || preview?.label || 'Review card'}>
+    <article className="canonical-card" aria-label={member?.label || preview?.label} onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
+      <header><span className="review-kicker">{member?.kind || 'LIVE PREVIEW'} {member ? '· PINNED' : '· NOT REVISION-PINNED'}</span><h2>{member?.label || preview?.label}</h2>{!mobile && <button type="button" className="review-expand" aria-label={expanded === id ? 'Exit focus mode' : `Focus ${member?.label || preview?.label}`} onClick={() => setExpanded(expanded === id ? undefined : id)}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d={expanded === id ? 'M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6' : 'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6'} /></svg></button>}</header>
       <Reader key={`${props.scope}:${id}`} scope={props.scope} id={id} offset={props.readerOffsets[id] || 0} onScroll={props.onReaderScroll}>
         {member?.kind === 'document' ? content[id] !== undefined ? <ReviewMarkdown source={content[id]} onLink={link} /> : <p>Loading pinned document…</p> : member?.kind === 'form' ? forms[id] && states[id] ? <PagedForm form={forms[id]} value={{ ...states[id], step: Math.min(cursors[id] ?? states[id].step, forms[id].questions.length) }} locked={locked.includes(id)} busy={props.busy || props.disabled} onChange={state => {
           const next = { ...cursors, [id]: state.step };
@@ -172,7 +195,7 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
           void props.onChange(id, state);
         }} onSave={() => { void props.onSave(); }} onSubmit={all => { void props.onSubmit(id, all); }} onLink={link} /> : <p>Loading and validating pinned form…</p> : preview ? <PreviewFrame preview={preview} /> : <p>Select a pinned member.</p>}
       </Reader>
-    </article>;
+    </article></FocusCard>;
   }
 
   const status = <>{/saved and verified|response reopened/.test(props.notice) && <p role="status" className="review-status">{props.notice}</p>}{(props.error || layoutError) && <div role="alert" className="review-error">{props.error || layoutError}<button disabled={props.busy} onClick={() => { void props.onReconcile(); }}>Reload canonical saved state…</button>{props.draftConflict && <button disabled={props.busy} onClick={() => { if (window.confirm('Discard conflicting local edits and open the saved Git draft? Unrelated edits will be kept.')) void props.onDiscardConflicts(); }}>Discard conflicting local edits…</button>}</div>}{previewNotice && <p role="status" className="review-status">{previewNotice}<button onClick={() => setPreviewNotice('')}>Dismiss</button></p>}</>;
@@ -185,22 +208,62 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
 
       if (targets.length && (event.shiftKey && index <= 0 || !event.shiftKey && index === targets.length - 1)) { event.preventDefault(); targets[event.shiftKey ? targets.length - 1 : 0].focus(); }
     }
-  }} role="dialog" aria-modal="true" aria-label="Confirm Git-only submission" className="review-confirm"><h2>Submit {props.confirmation.length === 1 ? 'this form' : 'these forms'} to Git?</h2><p>This saves your answers and locks the forms below. It does not start a workflow or send work to an agent.</p><h3>Permission for each form</h3><p>Only checked forms record permission for code changes. Unchecked forms are discussion only.</p>{props.confirmation.map(form => <label key={form.id} className="review-check"><input type="checkbox" checked={permissions[form.id] === true} onChange={event => setPermissions(previous => ({ ...previous, [form.id]: event.target.checked }))} />Allow code changes for approved next steps — {form.label}</label>)}<p className="review-permission-summary">{props.confirmation.filter(form => permissions[form.id]).length} of {props.confirmation.length} forms allow code changes. Permission is recorded only; nothing runs on submit.</p><div className="review-actions"><button disabled={props.busy} onClick={() => { void props.onCancel(); }}>Cancel</button><button disabled={props.busy} onClick={() => { void props.onConfirm(permissions); }}>Confirm Git-only submission</button></div></section></div>;
+  }} role="dialog" aria-modal="true" aria-label="Confirm Git-only submission" className="review-confirm">
+    <h2>Submit {props.confirmation.length === 1 ? 'this form' : 'these forms'} to Git?</h2>
+    <p>Submission locks your answers. No workflow starts.</p>
+    {props.confirmation.map(form => <label key={form.id} className="review-check"><input type="checkbox" checked={permissions[form.id] === true} onChange={event => setPermissions(previous => ({ ...previous, [form.id]: event.target.checked }))} />Allow code changes for approved next steps — {form.label}</label>)}
+    <p className="review-permission-summary">Unchecked forms are for discussion only.</p>
+    <div className="review-actions"><button disabled={props.busy} onClick={() => { void props.onCancel(); }}>Cancel</button><button disabled={props.busy} onClick={() => { void props.onConfirm(permissions); }}>Confirm Git-only submission</button></div>
+  </section></div>;
 
   if (detailOnly) return <main className="canonical-review review-detail" data-testid="review-detail">{status}{items.map(item => <section key={item.id} style={{ display: selected === item.id ? 'contents' : 'none' }}>{card(item.id)}</section>)}{confirm}</main>;
 
   return <main className={`canonical-review ${controls ? 'review-controls' : 'review-quiet'}`} data-testid="canonical-review">
     <button className="review-toggle" aria-label={controls ? 'Hide board controls' : 'Show board controls'} aria-expanded={controls} onClick={() => setControls(!controls)}>☷</button>
-    <aside className="review-board-controls" hidden={!controls}><h1>{request.title}</h1><p>{request.status} · exact pinned review</p><nav aria-label="Review members">{items.map(item => <button key={item.id} onClick={() => focus(item.id)}>{item.kind === 'preview' ? 'Preview' : item.kind === 'form' ? 'Form' : 'Document'}: {item.label}</button>)}</nav><div className="review-actions"><button onClick={() => { setArrange(!arrange); api?.updateScene({ appState: { activeEmbeddable: null, selectedElementIds: {} } }); api?.setActiveTool({ type: 'selection' }); }}>{arrange ? 'Interact with cards' : 'Arrange / resize cards'}</button><button onClick={() => api?.scrollToContent(api.getSceneElements(), { fitToContent: true, animate: false })}>Fit board</button><button disabled={props.busy || props.disabled} onClick={() => { void props.onSave(); }}>Save draft to Git</button></div><p>Drag and resize in Arrange mode. Double-click a card to interact. Live previews may change independently.</p>{status}</aside>
+    <aside className="review-board-controls" hidden={!controls}><h1>{request.title}</h1><p>{request.status} · exact pinned review</p><nav aria-label="Review members">{items.map(item => <button key={item.id} onClick={() => focus(item.id)}>{item.kind === 'preview' ? 'Preview' : item.kind === 'form' ? 'Form' : 'Document'}: {item.label}</button>)}</nav><div className="review-actions"><button onClick={() => { setArrange(!arrange); api?.updateScene({ appState: { activeEmbeddable: null, selectedElementIds: {} } }); api?.setActiveTool({ type: 'selection' }); }}>{arrange ? 'Interact with cards' : 'Arrange / resize cards'}</button><button onClick={() => api?.scrollToContent(api.getSceneElements(), { fitToContent: true, animate: false })}>Fit board</button><button disabled={props.busy || props.disabled} onClick={() => { void props.onSave(); }}>Save draft to Git</button></div>{status}</aside>
     {!controls && (props.error || /saved and verified/.test(props.notice)) && <div className="review-floating-status">{status}</div>}
-    {mobile ? <section className="review-mobile-board"><h1>{request.title}</h1><p className="review-muted">Pinned reading, forms, and live previews</p>{items.map(item => <button className="review-mobile-item" key={item.id} onClick={() => focus(item.id)}><span className="review-kicker">{item.kind}</span><strong>{item.label}</strong><span>Open detail →</span></button>)}</section> : <div className="review-excalidraw"><Excalidraw excalidrawAPI={setApi} theme="dark" zenModeEnabled={!controls} autoFocus={false} handleKeyboardGlobally={false} initialData={initial} UIOptions={{ canvasActions: { toggleTheme: false, changeViewBackgroundColor: false, loadScene: false, saveToActiveFile: false, export: false, clearCanvas: false } }} validateEmbeddable={element => items.some(item => element === `https://review-card.invalid/${item.id}`)} renderEmbeddable={element => <div style={{ height: '100%', width: '100%', pointerEvents: arrange ? 'none' : 'auto', opacity: arrange ? 0.72 : 1 }}>{card(element.id)}</div>} onChange={(elements, state) => {
+    {mobile ? <section className="review-mobile-board"><h1>{request.title}</h1>{items.map(item => <button className="review-mobile-item" key={item.id} onClick={() => focus(item.id)}><span className="review-kicker">{item.kind}</span><strong>{item.label}</strong><span>Open detail →</span></button>)}</section> : <div className="review-excalidraw"><Excalidraw excalidrawAPI={setApi} theme="dark" zenModeEnabled={!controls} autoFocus={false} handleKeyboardGlobally={false} initialData={initial} UIOptions={{ canvasActions: { toggleTheme: false, changeViewBackgroundColor: false, loadScene: false, saveToActiveFile: false, export: false, clearCanvas: false } }} validateEmbeddable={element => items.some(item => element === `https://review-card.invalid/${item.id}`)} renderEmbeddable={element => <div style={{ height: '100%', width: '100%', pointerEvents: arrange ? 'none' : 'auto', opacity: arrange ? 0.72 : 1 }}>{card(element.id)}</div>} onChange={(elements, state) => {
       if (!alive.current) return;
 
       scene.current = JSON.stringify({ elements, camera: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom } });
       clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => { try { localStorage.setItem(layoutKey, scene.current); } catch { setLayoutError('Board layout could not be saved on this device.'); } }, 500);
     }} /></div>}
-    {confirm}
+    {focusHost && createPortal(<div className="review-floating-status">{status}</div>, focusHost)}
+    {confirm && focusHost ? createPortal(confirm, focusHost) : confirm}
   </main>;
+}
+
+// A top-layer dialog expands the existing DOM rather than remounting readers,
+// textareas or frames. The host restores the camera after linked navigation.
+function FocusCard({ expanded, onClose, confirmation, label, children }: { expanded: boolean; onClose: () => void; confirmation: boolean; label: string; children: React.ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+
+    if (expanded && !element?.open) element?.showModal();
+    else if (!expanded && element?.open) element.close();
+  }, [expanded]);
+
+  useEffect(() => {
+    if (!expanded || confirmation) return;
+
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+
+      event.preventDefault(); event.stopImmediatePropagation(); onClose();
+    };
+
+    window.addEventListener('keydown', escape, true);
+
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [expanded, confirmation, onClose]);
+
+  return <dialog ref={dialog} className="review-focus-card" aria-label={label} onCancel={event => {
+    event.preventDefault();
+
+    if (!confirmation) onClose();
+  }} onClose={() => { if (expanded) onClose(); }}>{children}</dialog>;
 }
 
 // Persist synchronously in the DOM as well as above the native drawer bridge:
@@ -244,5 +307,5 @@ function Reader({ scope, id, offset, onScroll, children }: { scope: string; id: 
 function PreviewFrame({ preview }: { preview: ReviewPreview }) {
   const [failed, setFailed] = useState(false);
 
-  return <section className="review-preview"><p className="review-muted">Live content · not pinned to the request. A load event does not prove sign-in or build identity.</p><a href={preview.url} target="_blank" rel="noopener noreferrer">Open preview externally ↗</a><details><summary>Preview source and access</summary><p className="review-url">{preview.url}</p><p>Linked from: {preview.sources.join(', ')}. If this frame is blank, blocked, or shows sign-in, open it externally. Access controls are not bypassed.</p></details>{failed ? <p role="alert">Preview could not be framed. Use Open preview externally.</p> : <iframe title={`Live preview: ${preview.label}`} src={preview.url} sandbox="allow-scripts allow-forms allow-same-origin allow-popups" referrerPolicy="no-referrer" onError={() => setFailed(true)} />}</section>;
+  return <section className="review-preview"><a href={preview.url} target="_blank" rel="noopener noreferrer">Open preview externally ↗</a><details><summary>Preview source and access</summary><p className="review-url">{preview.url}</p><p>Linked from: {preview.sources.join(', ')}. If this frame is blank, blocked, or shows sign-in, open it externally. Access controls are not bypassed.</p></details>{failed ? <p role="alert">Preview could not be framed. Use Open preview externally.</p> : <iframe title={`Live preview: ${preview.label}`} src={preview.url} sandbox="allow-scripts allow-forms allow-same-origin allow-popups" referrerPolicy="no-referrer" onError={() => setFailed(true)} />}</section>;
 }

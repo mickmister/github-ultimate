@@ -27,6 +27,7 @@ function ReviewSession({ query }: { query: string }) {
   const [chosen, setChosen] = useState<string>();
   const [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [loading, setLoading] = useState(false);
   const [controls, setControls] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -80,7 +81,7 @@ function ReviewSession({ query }: { query: string }) {
 
   return <View style={{ flex: 1, backgroundColor: '#101318' }}>
     <Stack.Screen options={{ headerShown: false }} />
-    {review && location.value ? <ReviewWorkspace key={`${review.reviewer}:${review.pin.version}:${attempt}`} review={review} location={location.value} current={authorized} onDirty={setDirty} /> : <View style={{ flex: 1, padding: 28, justifyContent: 'center', maxWidth: 760 }}>
+    {review && location.value ? <ReviewWorkspace key={`${review.reviewer}:${review.pin.version}:${attempt}`} review={review} location={location.value} current={authorized} onDirty={setDirty} onDetailOpen={setDetailOpen} /> : <View style={{ flex: 1, padding: 28, justifyContent: 'center', maxWidth: 760 }}>
       <Text accessibilityRole="header" style={{ color: '#f0f4ff', fontSize: 28 }}>Open an exact review</Text>
       <Text selectable style={{ color: '#adbed5', marginVertical: 16, lineHeight: 23 }}>{location.value ? `${location.value.repository} · ${location.value.workspace}\n${location.value.request} · ${location.value.version}` : location.error}</Text>
       {!!error && <Text accessibilityRole="alert" style={{ color: '#ffd3bf', paddingVertical: 12 }}>{error} No latest fallback was used.</Text>}
@@ -89,14 +90,13 @@ function ReviewSession({ query }: { query: string }) {
       {action('Retry exact pins', () => setAttempt(value => value + 1))}
       {action('Connection settings', settings)}
     </View>}
-    <View style={{ position: 'absolute', right: 14, ...(width < 768 ? { bottom: 14 } : { top: 14 }), alignItems: 'flex-end' }}>
+    {!(review && detailOpen) && <View style={{ position: 'absolute', right: 14, ...(width < 768 ? { bottom: 14 } : { top: 14 }), alignItems: 'flex-end' }}>
       {action(controls ? 'Hide review navigation' : 'Review navigation', () => setControls(!controls))}
       {controls && <View style={{ backgroundColor: '#1b2432', padding: 12, borderRadius: 12, maxWidth: 360 }}>
         {Platform.OS === 'web' && location.value && action('Open in Alohak', () => { void Linking.openURL(reviewAppLink(location.value!)).catch(() => setError('Could not open Alohak v3. Install the app, then retry this exact link.')); })}
         {action('Connection settings', settings)}
         <Text selectable style={{ color: '#a7b8d1', fontSize: 12, padding: 12 }}>{location.value?.repository} · {location.value?.version}</Text>
-        <Text style={{ color: '#a7b8d1', padding: 12 }}>Save your draft to Git before leaving. Exact request pins never become “latest”.</Text>
       </View>}
-    </View>
+    </View>}
   </View>;
 }

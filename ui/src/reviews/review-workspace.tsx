@@ -17,7 +17,7 @@ import { canonicalState, memberConflict } from './canonical-state';
 const message = (error: unknown) => error instanceof Error ? error.message : 'Canonical review operation failed.';
 const emptyState = (): FormState => ({ answers: {}, intent: 'discussion', step: 0 });
 
-export function ReviewWorkspace({ review, location, current, onDirty }: { review: ExactReview; location: ReviewLocation; current: () => boolean; onDirty: (value: boolean) => void }) {
+export function ReviewWorkspace({ review, location, current, onDirty, onDetailOpen }: { review: ExactReview; location: ReviewLocation; current: () => boolean; onDirty: (value: boolean) => void; onDetailOpen: (open: boolean) => void }) {
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const mobile = width < 768;
@@ -54,6 +54,7 @@ export function ReviewWorkspace({ review, location, current, onDirty }: { review
   const previewOrigins = [...workspaceOrigins, ...(process.env.EXPO_PUBLIC_REVIEW_PREVIEW_ORIGINS || '').split(',').map(item => item.trim()).filter(Boolean)];
 
   useEffect(() => { onDirty(dirty || uncertain || busy); }, [dirty, uncertain, busy, onDirty]);
+  useEffect(() => { onDetailOpen(mobile && open); }, [mobile, open, onDetailOpen]);
 
   usePreventRemove(dirty || uncertain, ({ data }) => {
     const leave = () => navigation.dispatch(data.action);
@@ -142,7 +143,7 @@ export function ReviewWorkspace({ review, location, current, onDirty }: { review
     live.current = next; setStates(next); locks.current = [...submitted]; setLocked([...submitted]);
     dirtyRef.current = dirtyMembers.current.size > 0;
     setDirty(dirtyRef.current); setDraftConflict(false); setUncertain(false); pending.current = undefined; setReady(true); setError('');
-    setNotice(responses.length ? 'Canonical submitted response reopened. Submitted forms are locked. Other edits are kept. No workflow was started.' : '');
+    setNotice(responses.length ? 'Submitted response reopened.' : '');
   }
 
   useEffect(() => {
@@ -243,7 +244,7 @@ export function ReviewWorkspace({ review, location, current, onDirty }: { review
       } else dirtyMembers.current.clear();
 
       pending.current = undefined; dirtyRef.current = dirtyMembers.current.size > 0; setDirty(dirtyRef.current);
-      setNotice(value.kind === 'review-draft' ? 'Git draft saved and verified. You can return to it later.' : 'Git response saved and verified. Submitted forms are locked. No workflow was started.');
+      setNotice(value.kind === 'review-draft' ? 'Git draft saved and verified.' : 'Git response saved and verified. Submitted forms are locked.');
     } catch (cause) {
       if (!current()) return;
 

@@ -161,7 +161,7 @@ await page.goto(entryURL,{waitUntil:'networkidle'});
  await page.getByRole('alert').filter({visible:true}).last().waitFor();
  await page.evaluate(()=>{window.fixtureMode=''});
  await page.getByRole('button',{name:'Reload canonical saved state…',exact:true}).filter({visible:true}).last().click();
- await page.getByText(/Canonical submitted response reopened/).filter({visible:true}).first().waitFor();
+ await page.getByRole('status').filter({hasText: 'Submitted response reopened.', visible: true}).first().waitFor();
  await back(page,true);await select(page,'Form: Second observations',true);
  const retained=await checkbox().isChecked();
 

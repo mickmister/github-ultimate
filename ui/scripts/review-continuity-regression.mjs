@@ -187,6 +187,20 @@ ctx.drawImage(image,0,0);
 await docHeading.waitFor();
   assert.equal(await page.evaluate(()=>window.bad),undefined);assert.equal(await page.getByRole('link',{name:'Unsafe operation',exact:true}).count(),0);
   await page.screenshot({path:`${evidence}/controlled-document-${viewport.width}.png`});
+
+  if (!mobile) {
+   await page.getByRole('button',{name:'Focus Pinned scenario',exact:true}).click();
+   await page.locator('.review-focus-card[open]').waitFor();
+   const margins=await docHeading.evaluate(el=>{const r=el.getBoundingClientRect();
+
+return {left:r.left,right:innerWidth-r.right}});
+
+   assert.ok(margins.left>200&&margins.right>200,JSON.stringify(margins));
+   await page.screenshot({path:`${evidence}/focused-document.png`});
+   await page.keyboard.press('Escape');
+   await page.locator('.review-focus-card[open]').waitFor({state:'hidden'});
+  }
+
   const heading=page.getByRole('heading',{name:'Section 25',exact:true}).filter({visible:true});
 
 await heading.scrollIntoViewIfNeeded();const before=await heading.evaluate(el=>el.closest('.canonical-reader').scrollTop);
@@ -211,20 +225,87 @@ await heading.scrollIntoViewIfNeeded();const before=await heading.evaluate(el=>e
   await back(page,mobile);await select(page,'Document: Pinned scenario',mobile);const after=await heading.evaluate(el=>el.closest('.canonical-reader').scrollTop);
 
 assert.ok(before>0&&Math.abs(before-after)<5,`Member-switch reader continuity ${before} => ${after}`);
+
+  if(!mobile) await page.getByRole('button',{name:'Focus Pinned scenario',exact:true}).click();
+
   await page.getByRole('link',{name:'Compact preview',exact:true}).filter({visible:true}).click();
   const previewButton=page.frameLocator('iframe[title*="controlled--compact"]').getByRole('button',{name:'Interact with preview',exact:true});
 
 await previewButton.click();await page.frameLocator('iframe[title*="controlled--compact"]').getByRole('button',{name:'Preview interacted',exact:true}).waitFor();
   await page.screenshot({path:`${evidence}/controlled-preview-${viewport.width}.png`});
+
+  if(!mobile){
+   assert.equal(await page.locator('.review-focus-card[open] iframe').count(),1,'Linked preview retains focus mode');
+   await page.screenshot({path:`${evidence}/focused-preview.png`});
+   await page.getByRole('button',{name:'Exit focus mode',exact:true}).click();
+  }
+
   await back(page,mobile);await select(page,'Form: Four-question observations',mobile);
   const check=page.getByRole('checkbox',{name:'The pinned document is readable',exact:true}).filter({visible:true});
 
 await check.check();
-  await page.getByText('Add note about The pinned document is readable',{exact:true}).filter({visible:true}).click();
+  const notes=page.getByRole('textbox',{name:'Additional Notes',exact:true}).filter({visible:true});
+  const shared='Shared notes retained '+ 'unbroken'.repeat(110);
+
+  if(!mobile){
+   await page.waitForTimeout(650);
+   const camera=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key=>key.startsWith('alohak-review-layout:')))).camera);
+
+   await page.getByRole('button',{name:'Focus Four-question observations',exact:true}).click();
+   await page.locator('.review-focus-card[open]').waitFor();
+   await page.screenshot({path:`${evidence}/focused-form.png`});
+   await page.keyboard.press('Escape');
+   await page.locator('.review-focus-card[open]').waitFor({state:'hidden'});
+   assert.equal(await page.getByRole('button',{name:'Focus Four-question observations',exact:true}).evaluate(el=>el===document.activeElement),true,'Keyboard focus returns to expand button');
+   const returned=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key=>key.startsWith('alohak-review-layout:')))).camera);
+
+   assert.deepEqual(returned,camera,'Focus leaves board camera unchanged');
+   assert.ok(await check.isChecked(),'Focus retains edits');
+   await page.getByRole('button',{name:'Focus Four-question observations',exact:true}).click();
+  }
+
+  await notes.fill(shared);
+  await notes.evaluate(el=>el.closest('.canonical-reader').scrollTop=0);
+  await page.screenshot({path:`${evidence}/scrolled-up-notes-${viewport.width}.png`});
+  assert.equal(await notes.count(),1);
+  await page.getByRole('button',{name:'Optional context for Which parts of the canvas layout work?',exact:true}).filter({visible:true}).click();
+  const optional=page.getByRole('textbox',{name:'Optional context for Which parts of the canvas layout work?',exact:true}).filter({visible:true});
+
+  await optional.fill('Question context retained');
+  assert.equal(await optional.evaluate(el=>el===document.activeElement),true);
+  await page.locator('.review-choice-block').filter({hasText:'The pinned document is readable'}).filter({visible:true}).getByText('Choice note',{exact:true}).click();
   await page.getByRole('textbox',{name:'Notes for The pinned document is readable',exact:true}).filter({visible:true}).fill('Controlled choice note');
+  await notes.evaluate(el => {
+    const reader = el.closest('.canonical-reader');
+
+    reader.scrollTop = reader.scrollHeight;
+  });
   await page.getByRole('button',{name:'Next question',exact:true}).filter({visible:true}).click();
-  await page.getByRole('textbox',{name:'What happens when you page, resize, and return?',exact:true}).filter({visible:true}).fill('First controlled line\nSecond retained line');
+  const answer = page.getByRole('textbox',{name:'What happens when you page, resize, and return?',exact:true}).filter({visible:true});
+
+  await answer.waitFor(); // Measure before fill() can scroll the answer into view.
+  assert.equal(await notes.inputValue(),shared);
+  const geometry=await page.locator('.review-question-heading').filter({visible:true}).evaluate(el=>{
+   const reader=el.closest('.canonical-reader');const notes=reader.querySelector('textarea[aria-label="Additional Notes"]');
+   const title=el.getBoundingClientRect();const area=reader.getBoundingClientRect();
+
+   const body = reader.querySelector('fieldset > section > .review-markdown').getBoundingClientRect();
+
+   return {top:title.top,readerTop:area.top,notesBottom:notes.getBoundingClientRect().bottom,scroll:reader.scrollTop,headingBottom:title.bottom,bodyTop:body.top,readerBottom:area.bottom};
+  });
+
+  assert.ok(geometry.scroll>0&&Math.abs(geometry.top-geometry.readerTop)<3&&geometry.notesBottom<=geometry.top,JSON.stringify(geometry));
+  assert.ok(geometry.bodyTop >= geometry.headingBottom - 1 && geometry.bodyTop < geometry.readerBottom, JSON.stringify(geometry));
+  await page.screenshot({path:`${evidence}/after-paging-${viewport.width}.png`});
+  await answer.fill('First controlled line\nSecond retained line');
   await page.screenshot({path:`${evidence}/controlled-form-${viewport.width}.png`});
+  await notes.fill(shared+'x'.repeat(1500));
+  const wrapping=await notes.evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth,whiteSpace:getComputedStyle(el).whiteSpace,wrap:getComputedStyle(el).overflowWrap}));
+
+  assert.ok(wrapping.scroll<=wrapping.client+2,'Long strings wrap: '+JSON.stringify(wrapping));
+  await notes.fill(shared);
+
+  if(!mobile){await page.getByRole('button',{name:'Exit focus mode',exact:true}).click();await page.locator('.review-focus-card[open]').waitFor({state:'hidden'});}
 
   if (!mobile) {
    await controls(page);await page.getByRole('button',{name:'Arrange / resize cards',exact:true}).click();await page.getByRole('button',{name:'Hide board controls',exact:true}).click();
@@ -275,12 +356,30 @@ assert.ok(resized.width!==next.width||resized.height!==next.height,'Actual canon
 assert.equal(saved.length,1);const draft=JSON.parse(saved[0].text);
 
 assert.equal(draft.forms[0].answers.paging_notes,'First controlled line\nSecond retained line');assert.equal(draft.forms[0].intent,'discussion');
+assert.equal(draft.forms[0].answers.additional_notes,shared);assert.equal(draft.forms[0].answers.layout_observations_more_info,'Question context retained');assert.ok(!('additional_notes_more_info' in draft.forms[0].answers));
   await page.reload({waitUntil:'networkidle'});await select(page,'Form: Four-question observations',mobile);await check.waitFor();assert.ok(await check.isChecked());await page.getByRole('button',{name:'Next question',exact:true}).filter({visible:true}).click();assert.equal(await page.getByRole('textbox',{name:'What happens when you page, resize, and return?',exact:true}).filter({visible:true}).inputValue(),'First controlled line\nSecond retained line');
   await page.getByRole('button',{name:'Next question',exact:true}).filter({visible:true}).click();await page.getByRole('checkbox',{name:'Repeated compact links focus one existing card',exact:true}).filter({visible:true}).check();
-  await page.getByRole('button',{name:'Next question',exact:true}).filter({visible:true}).click();await page.getByRole('textbox',{name:'Test build, platform, and remaining observations',exact:true}).filter({visible:true}).fill('Controlled local /ui production export; viewport emulation, no actual credentials.');
+  await page.getByRole('button',{name:'Next question',exact:true}).filter({visible:true}).click();
+  assert.equal(await notes.count(),0,'No duplicate editor on authored additional_notes question');
+  assert.equal(await page.getByRole('textbox',{name:'Test build, platform, and remaining observations',exact:true}).filter({visible:true}).inputValue(),shared);
+  assert.equal(await page.getByRole('textbox').filter({visible:true}).count(),1,'Reserved notes question has no more_info editor');
+  await page.getByRole('textbox',{name:'Test build, platform, and remaining observations',exact:true}).filter({visible:true}).fill('Controlled local /ui production export; viewport emulation, no actual credentials.');
+
+  if(!mobile) await page.getByRole('button',{name:'Focus Four-question observations',exact:true}).click();
+
   await page.getByRole('button',{name:'Continue to submission',exact:true}).filter({visible:true}).click();await page.getByRole('button',{name:'Submit just this form…',exact:true}).filter({visible:true}).click();await page.getByRole('dialog',{name:'Confirm Git-only submission',exact:true}).filter({visible:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.fixtureCalls.filter(c=>c.operation==='reviewWrite').length),0,'Paging and confirmation never write');
   await page.screenshot({path:`${evidence}/controlled-confirm-${viewport.width}.png`});
+
+  if(!mobile){
+   assert.equal(await page.locator('.review-focus-card[open] [role="dialog"]').count(),1,'Confirmation inside focused top layer');
+   await page.keyboard.press('Escape');
+   await page.getByRole('dialog',{name:'Confirm Git-only submission',exact:true}).waitFor({state:'hidden'});
+   assert.equal(await page.locator('.review-focus-card[open]').count(),1,'Confirmation Escape retains focus mode');
+   await page.getByRole('button',{name:'Submit just this form…',exact:true}).filter({visible:true}).click();
+   await page.getByRole('dialog',{name:'Confirm Git-only submission',exact:true}).waitFor();
+  }
+
   await page.getByRole('button',{name:'Confirm Git-only submission',exact:true}).filter({visible:true}).click();await page.getByText(/Git response saved and verified/).filter({visible:true}).first().waitFor();
   const calls=await page.evaluate(()=>window.fixtureCalls);const writes=calls.filter(c=>c.operation==='reviewWrite');
 
@@ -289,7 +388,7 @@ assert.equal(writes.length,1);const response=JSON.parse(writes[0].text);
 assert.equal(response.kind,'review-response');assert.equal(response.forms[0].intent,'discussion');assert.equal(response.forms[0].answers.layout_observations_document_more_info,'Controlled choice note');assert.ok(calls.every(c=>['connections','discover','gitRefs','gitCommit','gitTree','gitBlob','reviewWrite'].includes(c.operation)),'No dispatch operations');
   await page.reload({waitUntil:'networkidle'});await select(page,'Form: Four-question observations',mobile);
   while(await page.getByRole('button',{name:'Previous question',exact:true}).filter({visible:true}).isEnabled())await page.getByRole('button',{name:'Previous question',exact:true}).filter({visible:true}).click();
-  assert.ok(await check.isDisabled());await page.screenshot({path:`${evidence}/controlled-submitted-${viewport.width}.png`});
+  assert.ok(await check.isDisabled());assert.ok(await notes.isDisabled());assert.ok(await page.getByRole('textbox',{name:'Optional context for Which parts of the canvas layout work?',exact:true}).filter({visible:true}).isDisabled());await page.screenshot({path:`${evidence}/controlled-submitted-${viewport.width}.png`});
   assert.deepEqual(errors,[]);
   await page.goto(`${origin}${prefix}/review-canvas/?repository=owner/storage&workspace=controlled&request=controlled-request`,{waitUntil:'networkidle'});await page.getByText(/An exact review needs/).waitFor();assert.equal(await page.getByTestId('canonical-review').count(),0);
   await context.close();console.log(`PASS controlled actual /ui production export ${viewport.width}: exact document, member reader continuity, dedup preview interaction, four-question paging/notes, canonical draft bytes/reload, explicit submit/receipt/reload lock, no dispatch`);
