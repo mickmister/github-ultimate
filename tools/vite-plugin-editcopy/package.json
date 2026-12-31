@@ -1,0 +1,13 @@
+{
+  "name": "vite-plugin-editcopy",
+  "version": "0.1.0",
+  "description": "Opt-in, local-only DOM copy editor for Vite and selected Chrome frames",
+  "type": "module",
+  "license": "MIT",
+  "exports": { ".": "./index.mjs" },
+  "bin": { "editcopy-vite": "./bin/editcopy-vite.mjs" },
+  "files": ["index.mjs", "bin", "browser", "extension", "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md"],
+  "peerDependencies": { "vite": ">=5 <9" },
+  "peerDependenciesMeta": { "vite": { "optional": true } },
+  "scripts": { "test": "node --test test/*.test.mjs" }
+}

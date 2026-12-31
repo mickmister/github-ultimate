@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Controlled plain HTML fixture</title></head>
+<body style="font:18px system-ui;padding:32px;background:#f3f6fc;color:#14223a">
+<h1 id="headline">Plain HTML, no React</h1>
+<p id="mixed">Original <strong>nested</strong> tail</p>
+<p id="literal">&lt;img src=x onerror="window.untrustedExecuted=true"&gt;</p>
+<button id="add" type="button">Add dynamic text</button>
+<div id="dynamic"></div>
+<script type="module">
+  document.querySelector('#add').onclick = () => {
+    const paragraph = document.createElement('p');
+    paragraph.id = 'added';
+    paragraph.textContent = 'Dynamically added copy';
+    document.querySelector('#dynamic').append(paragraph);
+  };
+</script>
+</body></html>

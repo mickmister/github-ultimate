@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "EditCopy — selected frame only",
+  "version": "0.1.0",
+  "description": "Manually edit temporary page text in the frame you right-click. Local code only.",
+  "permissions": ["contextMenus", "scripting"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}

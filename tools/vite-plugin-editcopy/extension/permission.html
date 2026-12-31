@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>EditCopy frame permission</title></head>
+<body style="font:16px system-ui;max-width:650px;margin:40px auto;padding:20px">
+<h1>EditCopy — selected frame</h1>
+<p>Allow temporary text edits on the selected frame's site. Chrome grants site access, but this helper runs only after your explicit action, only in the selected frame. It never edits source files or sends data.</p>
+<pre id="selection" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<button id="activate" type="button">Allow site &amp; activate selected frame</button>
+<button id="revoke" type="button">Revoke this site's access</button>
+<p id="status" role="status"></p>
+<p>Return to the preview after activation. Click text to edit; Copy exposes selectable Markdown if clipboard access is denied. Escape or Stop restores original text. Repeating activation toggles the editor off.</p>
+<script src="permission.js"></script>
+</body></html>
