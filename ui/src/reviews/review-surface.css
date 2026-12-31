@@ -25,3 +25,55 @@
 .review-focus-card[open] .review-preview{min-height:100%}
 .review-focus-card[open] .review-preview iframe{min-height:55vh}
 .review-detail .review-question-heading{top:-18px}
+
+/* The drawer lives in the top layer so clicks cannot reach embedded previews. */
+dialog.review-board-controls {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  width: min(360px, 92vw);
+  height: 100%;
+  max-height: none;
+  padding: 22px;
+  border: 0;
+  border-right: 1px solid #364353;
+  border-radius: 0;
+  background: #161c25;
+  color: #e5eaf2;
+  overscroll-behavior: contain;
+}
+.review-board-controls::backdrop { background: #06091280 }
+.review-board-controls header { display: flex; align-items: center; justify-content: space-between }
+.review-board-controls header button { font-size: 24px; line-height: 1 }
+.review-board-controls nav .review-kicker { display: block }
+@media (prefers-reduced-motion: no-preference) {
+  .review-board-controls[open] { animation: board-drawer-in 160ms ease-out }
+  @keyframes board-drawer-in { from { transform: translateX(-100%) } }
+}
+
+.board-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5 }
+.board-label:not([hidden]) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  white-space: nowrap;
+  container-type: inline-size;
+}
+.board-label strong { font-weight: 550; font-size: 17px; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px #101318 }
+.board-label button { pointer-events: auto; display: grid; place-items: center; margin-left: auto; padding: 0; flex: 0 0 44px }
+@container (max-width: 230px) { .board-label .review-kicker { display: none } }
+
+.preview-tools, .preview-tools [role=group] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px }
+.preview-tools { justify-content: space-between; font-size: 13px }
+.preview-tools button { min-height: 36px; padding: 5px 9px; border-color: transparent; background: transparent }
+.preview-tools button[aria-pressed=true] { background: #304964; color: white; border-color: #55718e }
+.preview-tools a { padding: 4px 10px; text-decoration: none; font-size: 18px }
+.preview-stage { position: relative; flex: 1 0 auto; min-height: 300px; overflow: clip }
+.preview-strip { display: flex; align-items: flex-start; position: absolute; inset: 0; transform-origin: top left }
+.preview-window { flex: none; width: 100%; height: 100%; color: #b6c8dd; font-variant-numeric: tabular-nums }
+.preview-window > span { display: block; height: 36px; font-size: 18px }
+.canonical-review .preview-window iframe { display: block; height: 100%; width: 100%; min-height: 0; max-width: none; border: 0; outline: 1px solid #394657; outline-offset: 0 }

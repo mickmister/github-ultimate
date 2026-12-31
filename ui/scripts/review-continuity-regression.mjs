@@ -162,7 +162,25 @@ return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width};}));
 
    assert.equal(boxes.length,2);
    assert.ok(boxes.every(box=>box.x>=0&&box.right<=1440&&box.y>=0&&box.bottom<=1000&&box.width>=500),JSON.stringify(boxes));
-   assert.ok(boxes[0].right<boxes[1].x,'Initial document and form fit side by side');
+   assert.ok(boxes[0].right+100<boxes[1].x,'Initial document and form have room between them');
+   const expand=page.getByRole('button',{name:'Focus Pinned scenario',exact:true});
+   const handle=await expand.boundingBox();
+
+   assert.ok(handle.y+handle.height<=boxes[0].y, 'Focus is outside the card');
+   await page.mouse.click(boxes[0].right+10,boxes[0].y-10);
+   await page.locator('.review-focus-card[open]').waitFor();
+   assert.equal(context.pages().length,1,'The former external link opens focus in place');
+   await page.keyboard.press('Escape');
+   await controls(page);
+   const panel=page.getByRole('dialog',{name:'Board controls'});
+
+   await panel.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
+   const drawer=await panel.boundingBox();
+
+   assert.ok(drawer.x===0&&drawer.y===0&&drawer.height===viewport.height,'Drawer spans left edge');
+   await page.screenshot({path:`${evidence}/board-drawer.png`});
+   await page.keyboard.press('Escape');
+   await panel.waitFor({state:'hidden'});
    const pixels=await page.evaluate(async base64=>{
     const image=new Image();
 
@@ -237,7 +255,50 @@ await previewButton.click();await page.frameLocator('iframe[title*="controlled--
   if(!mobile){
    assert.equal(await page.locator('.review-focus-card[open] iframe').count(),1,'Linked preview retains focus mode');
    await page.screenshot({path:`${evidence}/focused-preview.png`});
+   const preview=page.locator('.review-focus-card[open]');
+
+   await preview.getByRole('button',{name:'Compare',exact:true}).click();
+   const desktopFrame=preview.frameLocator('iframe[title^="Live preview:"]');
+   const mobileFrame=preview.frameLocator('iframe[title^="Mobile preview:"]');
+
+   await desktopFrame.getByText('Preview interacted').waitFor();
+   // Frame coordinates are CSS pixels inside the emulated viewport. Click the
+   // corresponding point on the scaled board, as a pointer user would.
+   const phoneButton=await mobileFrame.getByRole('button',{name:'Interact with preview'}).evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+
+    return {x:(rect.left+rect.width/2)/innerWidth,y:(rect.top+rect.height/2)/innerHeight};
+   });
+   const phoneBox=await preview.locator('iframe[title^="Mobile preview:"]').boundingBox();
+
+   assert.ok(phoneBox.x+phoneBox.width<=viewport.width && phoneBox.y+phoneBox.height<=viewport.height,JSON.stringify(phoneBox));
+   await page.mouse.click(phoneBox.x+phoneButton.x*phoneBox.width,phoneBox.y+phoneButton.y*phoneBox.height);
+   await mobileFrame.getByText('Preview interacted').waitFor();
+   assert.equal(await desktopFrame.locator('body').evaluate(()=>window.innerWidth),1440);
+   assert.equal(await mobileFrame.locator('body').evaluate(()=>window.innerWidth),390);
+   await page.screenshot({path:`${evidence}/compare.png`});
+   await preview.getByRole('button',{name:'Fluid',exact:true}).click();
    await page.getByRole('button',{name:'Exit focus mode',exact:true}).click();
+   await select(page,'Preview: controlled--compact',false);
+   const boardPreview=page.getByRole('article',{name:'controlled--compact',exact:true});
+
+   await boardPreview.getByRole('button',{name:'Compare',exact:true}).click();
+   await boardPreview.getByRole('button',{name:/Widen/}).click();
+   await page.waitForFunction(()=>{
+     const scene=JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key=>key.startsWith('alohak-review-layout:'))));
+
+     return scene.elements.some(item=>item.id.includes('controlled--compact')&&item.width>=1900);
+   });
+   assert.equal(await boardPreview.locator('iframe').count(),2);
+   await page.screenshot({path:`${evidence}/wide-board-preview.png`});
+   await boardPreview.getByRole('button',{name:'Fluid',exact:true}).click();
+   await page.reload({waitUntil:'networkidle'});
+   await select(page,'Preview: controlled--compact',false);
+   assert.ok(await boardPreview.evaluate(el=>el.offsetWidth>1900),'Widened preview survives reload');
+   await controls(page);
+   await page.getByRole('button',{name:'Reset card layout'}).click();
+   await page.getByRole('dialog',{name:'Board controls'}).waitFor({state:'hidden'});
+   await page.waitForFunction(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key=>key.startsWith('alohak-review-layout:')))).elements.some(item=>item.id.includes('controlled--compact')&&item.width===1496));
   }
 
   await back(page,mobile);await select(page,'Form: Four-question observations',mobile);
