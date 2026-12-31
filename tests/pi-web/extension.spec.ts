@@ -5,11 +5,13 @@ import { resolve, extname } from 'node:path';
 import { createServer } from 'node:http';
 import { remoteFixture } from './native-fixture';
 import { previewFixture } from './preview-fixture';
+import { parquetReadObjects } from 'hyparquet';
 
 test('packaged extension saves and restores real Pi chats through signed versioned S3', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'Chromium loads the packaged extension; WebKit verifies the native wire adapter.');
   test.setTimeout(120000);
   const profile = await mkdtemp(resolve(tmpdir(), 'pi-web-extension-')), remote = remoteFixture();
+  const writes: string[] = [];
   let context: BrowserContext | undefined;
   let previews: ReturnType<typeof previewFixture>;
   const proxy = createServer(async (incoming, outgoing) => {
@@ -18,6 +20,9 @@ test('packaged extension saves and restores real Pi chats through signed version
 
       for await (const chunk of incoming) text += chunk;
       const input = JSON.parse(text);
+
+      if (input.method === 'PUT') writes.push(decodeURIComponent(new URL(input.url).pathname.slice('/chats/'.length)));
+
       const response = await (new URL(input.url).hostname === 'api.github.com' ? previews.fetcher : remote.fetcher)(input.url, { method: input.method, headers: input.headers, ...(input.body ? { body: Buffer.from(input.body, 'base64') } : {}) });
 
       outgoing.setHeader('Content-Type', 'application/json');
@@ -106,7 +111,31 @@ test('packaged extension saves and restores real Pi chats through signed version
     const page = await context.newPage();
 
     await page.goto(`https://agent.example${base}?${new URLSearchParams({ repository: previews.navigation.repository, workspace: previews.workspace })}`);
-    await expect(page.getByRole('button', { name: 'New conversation', exact: true })).toBeEnabled(); await page.getByRole('button', { name: 'New conversation', exact: true }).click(); await expect(page.getByRole('status')).toContainText('Draft'); expect(remote.objects.size).toBe(0);
+    await expect(page.getByRole('button', { name: 'New conversation', exact: true })).toBeEnabled(); await page.getByRole('button', { name: 'New conversation', exact: true }).click(); await expect(page.getByRole('status')).toContainText('Draft');
+    // The packaged host exports GitHub API diagnostics independently of chats.
+    // Exempt only its exact Parquet namespace, never arbitrary telemetry or writes.
+    const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+    const extensionDiagnostics = new RegExp(`^workspace/telemetry/extension/\\d{4}-\\d{2}-\\d{2}/(${uuid})/([0-9a-f]{32})-${uuid}\\.parquet$`);
+
+    const isExtensionDiagnostic = (key: string) => {
+      const match = extensionDiagnostics.exec(key);
+
+      return !!match && match[1].replaceAll('-', '') === match[2];
+    };
+
+    expect(writes.filter(key => !isExtensionDiagnostic(key))).toEqual([]);
+    expect([...remote.objects.keys()].filter(key => !isExtensionDiagnostic(key))).toEqual([]);
+    expect(remote.checkpoints()).toEqual([]); expect(remote.requests).toHaveLength(0);
+
+    for (const object of remote.objects.values()) {
+      expect(object.bytes).toBeDefined();
+      const spans = await parquetReadObjects({ file: object.bytes!.buffer });
+
+      expect(spans.length).toBeGreaterThan(0);
+      expect(spans.map(span => span.name)).toContain('extension.api.batch');
+      expect(spans.every(span => ['extension.api.batch', 'extension.http.request'].includes(String(span.name)))).toBe(true);
+    }
+
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Hello through extension'); await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('log')).toContainText('Real Pi reply 1'); await expect(page.getByRole('status')).toHaveText('Saved to S3');
     await page.reload(); await expect(page.getByRole('log')).toContainText('Real Pi reply 1'); expect(remote.requests).toHaveLength(1);
