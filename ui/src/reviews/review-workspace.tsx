@@ -13,6 +13,9 @@ import { loadReviewArtifacts, loadReviewPreviewOrigins, saveReviewArtifact, asse
 import ReviewSurface from './review-surface';
 import type { FormState } from './form-content';
 import { canonicalState, memberConflict } from './canonical-state';
+import { MobilePreview } from './mobile-preview';
+import { approvedMobilePreview, reviewPreviews } from './mobile-preview-policy';
+import type { ReviewPreview } from './links';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Canonical review operation failed.';
 const emptyState = (): FormState => ({ answers: {}, intent: 'discussion', step: 0 });
@@ -51,6 +54,7 @@ export function ReviewWorkspace({ review, location, current, onDirty, onDetailOp
   const pendingKey = `alohak-review-pending:${scope}`;
   const deployment = process.env.EXPO_PUBLIC_REVIEW_ORIGIN || 'https://mickmister.github.io';
   const [workspaceOrigins, setWorkspaceOrigins] = useState<string[]>([]);
+  const [mobilePreview, setMobilePreview] = useState<ReviewPreview>();
   const previewOrigins = [...workspaceOrigins, ...(process.env.EXPO_PUBLIC_REVIEW_PREVIEW_ORIGINS || '').split(',').map(item => item.trim()).filter(Boolean)];
 
   useEffect(() => { onDirty(dirty || uncertain || busy); }, [dirty, uncertain, busy, onDirty]);
@@ -324,7 +328,25 @@ export function ReviewWorkspace({ review, location, current, onDirty, onDetailOp
 
   const confirmationForms = useMemo(() => confirmation?.forms.map(form => ({ id: form.member_id, label: review.request.members.find(member => member.id === form.member_id)!.label, permission: form.intent === 'approved-next-steps' })), [confirmation, review]);
 
-  const common = { scope, request: review.request, content, forms, states, locked, mobile, selected, base: deployment, previewOrigins, busy, disabled: !ready || uncertain, notice: `${dirty ? 'Unsaved changes. ' : ''}${notice}`, error, confirmation: confirmationForms, draftConflict,
+  const previews = reviewPreviews(review.request, content, forms, deployment, previewOrigins);
+  const approved = mobilePreview && current() && approvedMobilePreview(mobilePreview.id, previews, previewOrigins, deployment);
+
+  const onMobilePreview = async (id: string) => {
+    if (Platform.OS === 'web' || !current()) return;
+
+    const chosen = approvedMobilePreview(id, previews, previewOrigins, deployment);
+
+    if (!chosen) {
+      setError('Dedicated editing is available only for a currently approved preview site, never the app origin.');
+
+      return;
+    }
+
+    setMobilePreview(chosen);
+  };
+
+  const closePreview = useCallback(() => setMobilePreview(undefined), []);
+  const common = { scope, request: review.request, content, forms, states, locked, mobile, selected, base: deployment, previewOrigins, nativePreview: Platform.OS !== 'web', onMobilePreview, busy, disabled: !ready || uncertain, notice: `${dirty ? 'Unsaved changes. ' : ''}${notice}`, error, confirmation: confirmationForms, draftConflict,
     onReaderScroll: async (id: string, offset: number) => { readerOffsets.current[id] = offset; },
     readerOffsets: readerOffsets.current,
     onSelect: async (id: string) => {
@@ -334,7 +356,9 @@ export function ReviewWorkspace({ review, location, current, onDirty, onDetailOp
     }, onChange: change, onSave: save, onReconcile: async () => reconcile(), onDiscardConflicts: async () => reconcile(true), onSubmit: submit, onConfirm: confirm, onCancel: async () => setConfirmation(undefined) };
   const board = <ReviewSurface {...common} />;
 
-  if (!mobile) return board;
+  const previewEditor = approved && <MobilePreview key={`${approved.id}:${approved.url}`} id={approved.id} url={approved.url} onClose={closePreview} />;
 
-  return <DrawerLayout open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} drawerWidth={width} swipeEnabled={false} drawerContent={<View style={{ flex: 1, backgroundColor: '#181e27' }}><Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={{ minHeight: 48, padding: 14, borderBottomWidth: 1, borderBottomColor: '#344153' }}><Text style={{ color: '#bdd6ff' }}>← Back to review board</Text></Pressable><ReviewSurface {...common} detailOnly /></View>}>{board}</DrawerLayout>;
+  if (!mobile) return <>{board}{previewEditor}</>;
+
+  return <><DrawerLayout open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} drawerWidth={width} swipeEnabled={false} drawerContent={<View style={{ flex: 1, backgroundColor: '#181e27' }}><Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={{ minHeight: 48, padding: 14, borderBottomWidth: 1, borderBottomColor: '#344153' }}><Text style={{ color: '#bdd6ff' }}>← Back to review board</Text></Pressable><ReviewSurface {...common} detailOnly /></View>}>{board}</DrawerLayout>{previewEditor}</>;
 }

@@ -166,7 +166,26 @@ assert.ok(before>0&&Math.abs(before-after)<5,`Member-switch reader continuity ${
   await page.getByRole('link',{name:'Compact preview',exact:true}).filter({visible:true}).click();
   const previewButton=page.frameLocator('iframe[title*="controlled--compact"]').getByRole('button',{name:'Interact with preview',exact:true});
 
-await previewButton.click();await page.frameLocator('iframe[title*="controlled--compact"]').getByRole('button',{name:'Preview interacted',exact:true}).waitFor();
+  // Playwright's frame-locator click mis-maps CSS coordinates under the board's
+  // scale transform. Map the real frame-local point into the rendered viewport.
+  // No force/DOM click: hidden frames and blocked pointers must still fail.
+  await previewButton.waitFor({state:'visible'});
+  const frame=page.locator('iframe[title*="controlled--compact"]');
+  const box=await frame.boundingBox();
+  const point=await previewButton.evaluate(el=>{
+   const r=el.getBoundingClientRect();
+
+   return {x:(r.left+r.width/2)/innerWidth,y:(r.top+r.height/2)/innerHeight};
+  });
+
+  assert.ok(box && box.width>0 && box.height>0,'Selected preview is rendered');
+  assert.ok(box.x>=0 && box.y>=0 && box.x+box.width<=viewport.width && box.y+box.height<=viewport.height,'Selected preview fits viewport: '+JSON.stringify(box));
+  assert.equal(await page.locator('.review-focus-card[open]').count(),0,'Preview interaction stays on non-focused board');
+  await page.mouse.click(box.x+point.x*box.width,box.y+point.y*box.height);
+  await page.frameLocator('iframe[title*="controlled--compact"]').getByRole('button',{name:'Preview interacted',exact:true}).waitFor();
+  await page.frameLocator('iframe[title*="controlled--compact"]').getByRole('textbox',{name:'Preview input'}).focus();
+  await page.keyboard.type('Non-focused pointer journey');
+  assert.equal(await page.frameLocator('iframe[title*="controlled--compact"]').getByRole('textbox',{name:'Preview input'}).inputValue(),'Non-focused pointer journey');
   await page.screenshot({path:`${evidence}/controlled-preview-${viewport.width}.png`});
   await back(page,mobile);await select(page,'Form: Four-question observations',mobile);
   const check=page.getByRole('checkbox',{name:'The pinned document is readable',exact:true}).filter({visible:true});

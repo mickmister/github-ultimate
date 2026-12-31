@@ -20,7 +20,7 @@ function Viewport({ preview, size, secondary = false }: {
   </div>;
 }
 
-export function PreviewFrame({ preview, onWiden }: { preview: ReviewPreview; onWiden?: () => void }) {
+export function PreviewFrame({ preview, onWiden, onNativeOpen }: { preview: ReviewPreview; onWiden?: () => void; onNativeOpen?: () => void }) {
   const [mode, setMode] = useState<typeof modes[number]>('Fluid');
   const stage = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
@@ -39,6 +39,7 @@ export function PreviewFrame({ preview, onWiden }: { preview: ReviewPreview; onW
   }, []);
 
   return <section className="review-preview">
+    {onNativeOpen && <button type="button" onClick={onNativeOpen}>Open dedicated preview editor…</button>}
     <div className="preview-tools">
       <div role="group" aria-label="Preview size">
         {modes.map(option => <button key={option} type="button" aria-pressed={mode === option} onClick={() => setMode(option)}>{option}</button>)}
