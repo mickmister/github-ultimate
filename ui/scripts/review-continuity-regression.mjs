@@ -254,6 +254,9 @@ await previewButton.click();await page.frameLocator('iframe[title*="controlled--
 
   if(!mobile){
    assert.equal(await page.locator('.review-focus-card[open] iframe').count(),1,'Linked preview retains focus mode');
+   const fluidBox=await page.locator('.review-focus-card[open] iframe').boundingBox();
+
+   assert.deepEqual(fluidBox,{x:0,y:0,width:viewport.width,height:viewport.height},'Fluid preview fills the application viewport');
    await page.screenshot({path:`${evidence}/focused-preview.png`});
    const preview=page.locator('.review-focus-card[open]');
 
@@ -278,7 +281,33 @@ await previewButton.click();await page.frameLocator('iframe[title*="controlled--
    assert.equal(await mobileFrame.locator('body').evaluate(()=>window.innerWidth),390);
    await page.screenshot({path:`${evidence}/compare.png`});
    await preview.getByRole('button',{name:'Fluid',exact:true}).click();
+   await preview.frameLocator('iframe').getByRole('button',{name:'Preview interacted',exact:true}).click();
+   await page.keyboard.press('Escape');
+   await page.waitForTimeout(200);
+   const nativeEscapeClosed=await page.locator('.review-focus-card[open]').count()===0;
+
+   console.log(`Cross-origin interacted iframe native Escape delivered: ${nativeEscapeClosed}`);
+
+   if(nativeEscapeClosed) await page.getByRole('button',{name:'Focus controlled--compact',exact:true}).click();
+
+   // Non-cooperating cross-origin frames may retain Escape in the browser.
+   // The overlay must remain pointer- and keyboard-accessible in either case.
+   await page.locator('.review-focus-card[open]').frameLocator('iframe').getByRole('button',{name:/Interact with preview|Preview interacted/}).click();
    await page.getByRole('button',{name:'Exit focus mode',exact:true}).click();
+   assert.equal(await page.locator('.review-focus-card[open]').count(),0,'Pointer overlay exits after iframe interaction');
+   await select(page,'Preview: controlled--compact',false);
+   await page.getByRole('button',{name:'Focus controlled--compact',exact:true}).click();
+   await page.locator('.review-focus-card[open]').frameLocator('iframe').getByRole('button',{name:/Interact with preview|Preview interacted/}).click();
+
+   for(let i=0;i<12;i++) {
+    await page.keyboard.press('Tab');
+
+    if(await page.getByRole('button',{name:'Exit focus mode',exact:true}).evaluate(el=>el===document.activeElement)) break;
+   }
+
+   assert.ok(await page.getByRole('button',{name:'Exit focus mode',exact:true}).evaluate(el=>el===document.activeElement),'Tab from iframe reaches overlay exit');
+   await page.keyboard.press('Enter');
+   assert.equal(await page.locator('.review-focus-card[open]').count(),0,'Keyboard overlay exits after iframe interaction');
    await select(page,'Preview: controlled--compact',false);
    const boardPreview=page.getByRole('article',{name:'controlled--compact',exact:true});
 
@@ -298,7 +327,12 @@ await previewButton.click();await page.frameLocator('iframe[title*="controlled--
    await controls(page);
    await page.getByRole('button',{name:'Reset card layout'}).click();
    await page.getByRole('dialog',{name:'Board controls'}).waitFor({state:'hidden'});
-   await page.waitForFunction(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key=>key.startsWith('alohak-review-layout:')))).elements.some(item=>item.id.includes('controlled--compact')&&item.width===1496));
+   await page.waitForFunction(()=>{
+    const layout=JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key=>key.startsWith('alohak-review-layout:'))));
+
+    return layout.elements.filter(item=>!item.isDeleted).every((item,index)=>item.x===(index<2?index*690:0)&&item.y===(index<2?0:920+(index-2)*1280)&&item.width===(index<2?560:1496)&&item.height===(index<2?740:960));
+   });
+   await page.screenshot({path:`${evidence}/reset-layout.png`});
   }
 
   await back(page,mobile);await select(page,'Form: Four-question observations',mobile);
@@ -329,12 +363,12 @@ await check.check();
   await notes.evaluate(el=>el.closest('.canonical-reader').scrollTop=0);
   await page.screenshot({path:`${evidence}/scrolled-up-notes-${viewport.width}.png`});
   assert.equal(await notes.count(),1);
-  await page.getByRole('button',{name:'Optional context for Which parts of the canvas layout work?',exact:true}).filter({visible:true}).click();
+  assert.equal(await page.locator('.review-question-comment').count(),0,'Optional context has no comment icon');
   const optional=page.getByRole('textbox',{name:'Optional context for Which parts of the canvas layout work?',exact:true}).filter({visible:true});
 
   await optional.fill('Question context retained');
   assert.equal(await optional.evaluate(el=>el===document.activeElement),true);
-  await page.locator('.review-choice-block').filter({hasText:'The pinned document is readable'}).filter({visible:true}).getByText('Choice note',{exact:true}).click();
+  await page.locator('.review-choice-block').filter({hasText:'The pinned document is readable'}).filter({visible:true}).locator('summary').click();
   await page.getByRole('textbox',{name:'Notes for The pinned document is readable',exact:true}).filter({visible:true}).fill('Controlled choice note');
   await notes.evaluate(el => {
     const reader = el.closest('.canonical-reader');
@@ -449,10 +483,119 @@ assert.equal(writes.length,1);const response=JSON.parse(writes[0].text);
 assert.equal(response.kind,'review-response');assert.equal(response.forms[0].intent,'discussion');assert.equal(response.forms[0].answers.layout_observations_document_more_info,'Controlled choice note');assert.ok(calls.every(c=>['connections','discover','gitRefs','gitCommit','gitTree','gitBlob','reviewWrite'].includes(c.operation)),'No dispatch operations');
   await page.reload({waitUntil:'networkidle'});await select(page,'Form: Four-question observations',mobile);
   while(await page.getByRole('button',{name:'Previous question',exact:true}).filter({visible:true}).isEnabled())await page.getByRole('button',{name:'Previous question',exact:true}).filter({visible:true}).click();
+  const lockedNote=page.locator('.canonical-card').filter({visible:true}).locator('.review-choice-note').filter({has:page.locator('summary[aria-label="Notes for The pinned document is readable (note entered)"]')});
+
+  await lockedNote.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await lockedNote.locator('textarea').isVisible(),false,'Entered locked note can collapse');
+  await lockedNote.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await lockedNote.locator('textarea').inputValue(),'Controlled choice note','Keyboard reopens locked note for inspection');
+  assert.ok(await lockedNote.locator('textarea').isDisabled());
   assert.ok(await check.isDisabled());assert.ok(await notes.isDisabled());assert.ok(await page.getByRole('textbox',{name:'Optional context for Which parts of the canvas layout work?',exact:true}).filter({visible:true}).isDisabled());await page.screenshot({path:`${evidence}/controlled-submitted-${viewport.width}.png`});
   assert.deepEqual(errors,[]);
   await page.goto(`${origin}${prefix}/review-canvas/?repository=owner/storage&workspace=controlled&request=controlled-request`,{waitUntil:'networkidle'});await page.getByText(/An exact review needs/).waitFor();assert.equal(await page.getByTestId('canonical-review').count(),0);
   await context.close();console.log(`PASS controlled actual /ui production export ${viewport.width}: exact document, member reader continuity, dedup preview interaction, four-question paging/notes, canonical draft bytes/reload, explicit submit/receipt/reload lock, no dispatch`);
+ }
+
+ if (!process.env.REVIEW_ADVERSE_ONLY) {
+  const longLabel='Long unbroken title '+ 'AdaptiveTitle'.repeat(28);
+  const changed={...request,members:request.members.map(member=>({...member,label:longLabel+' '+member.kind}))};
+  const text=JSON.stringify(changed), sha=hash(`blob ${Buffer.byteLength(text)}\0${text}`);
+  const data=structuredClone(initialFixture);
+
+  data.blobs[sha]={sha,encoding:'base64',size:Buffer.byteLength(text),content:Buffer.from(text).toString('base64')};
+  const entry=data.tree.find(entry=>entry.sha===version);
+
+  entry.sha=sha;entry.size=Buffer.byteLength(text);
+  const url=new URL(entryURL);
+
+  url.searchParams.set('version',sha);
+  const context=await browser.newContext({viewport:{width:1440,height:1000},...(process.env.REVIEW_VIDEO?{recordVideo:{dir:evidence,size:{width:1440,height:1000}}}:{})});
+
+  await setup(context,data);
+  const page=await context.newPage();
+
+  await page.goto(url.href,{waitUntil:'networkidle'});
+  await page.locator('.board-label strong').first().waitFor();
+  await page.waitForFunction(()=>Object.keys(localStorage).some(key=>key.startsWith('alohak-review-layout:')));
+
+  async function assertLabelsVisible(name) {
+   await page.waitForTimeout(750);
+   const boxes=await page.locator('.board-label').evaluateAll(nodes=>nodes.slice(0,2).map(node=>{
+    const r=node.getBoundingClientRect(),clip=node.parentElement.getBoundingClientRect();
+    const title=node.querySelector('strong'),t=title.getBoundingClientRect();
+
+    return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,clip:{top:clip.top,bottom:clip.bottom,left:clip.left,right:clip.right},overflow:title.scrollWidth>title.clientWidth+1,titleHeight:t.height};
+   }));
+
+   for(const box of boxes) assert.ok(box.top>=box.clip.top && box.bottom<=box.clip.bottom && box.left>=box.clip.left && box.right<=box.clip.right && !box.overflow && box.titleHeight>30,`${name}: ${JSON.stringify(box)}`);
+
+   await page.screenshot({path:`${evidence}/long-title-${name}.png`});
+  }
+
+  await assertLabelsVisible('initial');
+  await page.setViewportSize({width:1050,height:1000});
+  await assertLabelsVisible('resize');
+  await controls(page);await page.getByRole('button',{name:'Reset card layout'}).click();
+  await assertLabelsVisible('reset-1050');
+  await page.setViewportSize({width:1440,height:1000});
+  await controls(page);await page.getByRole('button',{name:'Reset card layout'}).click();
+  await assertLabelsVisible('reset-1440');
+
+  // No reload between repeated Reset/resize and actual iframe pointer use.
+  // Long labels push the preview off-canvas: Excalidraw may hide its ancestor
+  // even though the native modal dialog is open and the frame has loaded.
+  await page.getByRole('button',{name:'Focus '+changed.members[0].label,exact:true}).click();
+  await page.locator('.review-focus-card[open]').getByRole('link',{name:'Compact preview',exact:true}).click();
+  const focused=page.locator('.review-focus-card[open]');
+  const frame=focused.frameLocator('iframe');
+
+  await frame.getByRole('button',{name:'Interact with preview',exact:true}).click();
+  await frame.getByRole('button',{name:'Preview interacted',exact:true}).waitFor();
+  await frame.getByRole('textbox',{name:'Preview input'}).fill('Retained through resize');
+  await page.screenshot({path:`${evidence}/focused-preview-after-reset.png`});
+
+  for(const width of [1050,1440]) {
+   await page.setViewportSize({width,height:1000});
+   await frame.getByRole('button',{name:'Preview interacted',exact:true}).click();
+   assert.deepEqual(await focused.locator('iframe').boundingBox(),{x:0,y:0,width,height:1000});
+   assert.equal(await frame.getByRole('textbox',{name:'Preview input'}).inputValue(),'Retained through resize');
+  }
+
+  await page.getByRole('button',{name:'Exit focus mode',exact:true}).click();
+  assert.equal(await focused.count(),0);
+  await controls(page);await page.getByRole('button',{name:'Reset card layout'}).click();
+  await assertLabelsVisible('reset-after-preview');
+  await page.getByRole('button',{name:'Focus controlled--compact',exact:true}).click();
+  await frame.getByRole('button',{name:'Preview interacted',exact:true}).click();
+  assert.equal(await frame.getByRole('textbox',{name:'Preview input'}).inputValue(),'Retained through resize','Reset and refocus retain the live frame');
+  await page.getByRole('button',{name:'Exit focus mode',exact:true}).click();
+  assert.equal(await focused.count(),0);
+  console.log('PASS genuine focused-preview clicks after repeated Reset/resize, live resize and Reset/refocus without reload');
+
+  for(const [width,zoom] of [[1440,1],[1050,.65],[1440,1.4]]) {
+   await page.setViewportSize({width,height:1000});
+   await page.evaluate(zoom=>{
+    const key=Object.keys(localStorage).find(key=>key.startsWith('alohak-review-layout:'));
+    const layout=JSON.parse(localStorage.getItem(key));
+
+    layout.camera={scrollX:92,scrollY:180,zoom:{value:zoom}};localStorage.setItem(key,JSON.stringify(layout));
+   },zoom);
+   await page.reload({waitUntil:'networkidle'});
+   await page.locator('.board-label strong').first().waitFor();
+   const geometry=await page.locator('.board-label').first().evaluate(node=>{
+    const title=node.querySelector('strong'), kicker=node.querySelector('.review-kicker');
+    const t=title.getBoundingClientRect(),k=kicker.getBoundingClientRect();
+
+    return {text:title.textContent,wrap:getComputedStyle(title).overflowWrap,clipped:title.scrollWidth>title.clientWidth+1,above:k.bottom<=t.top,height:t.height,width:t.width,kicker:kicker.textContent};
+   });
+
+   assert.equal(geometry.text,longLabel+' document');assert.equal(geometry.clipped,false);assert.equal(geometry.above,true);assert.equal(geometry.kicker,'Document');assert.ok(geometry.height>30,JSON.stringify(geometry));
+   await page.screenshot({path:`${evidence}/long-title-${width}-${zoom}.png`});
+  }
+
+  await context.close();console.log('PASS actual request long unbroken titles at resized and saved canvas zoom geometries');
  }
 
  for (const mode of (process.env.REVIEW_ADVERSE_ONLY ? process.env.REVIEW_ADVERSE_ONLY.split(',') : ['validation','conflict','uncertain','bound','withdrawn'])) {

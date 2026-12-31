@@ -138,6 +138,7 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
     return { elements: [], pending, appState: { ...defaultCamera, viewBackgroundColor: '#101318' } };
   // Initial scene is scoped by the host's exact reviewer/request key.
   }, [layoutKey]);
+  const [frameRevision, setFrameRevision] = useState(initial.elements.length ? 0 : 1);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scene = useRef('');
 
@@ -183,6 +184,7 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
     });
 
     api.updateScene({ elements, appState: { ...defaultCamera, selectedElementIds: {}, activeEmbeddable: null } });
+    setFrameRevision(value => value + 1);
     setControls(false);
   }
 
@@ -240,8 +242,9 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
     const preview = previews.find(item => item.id === id);
 
     return <FocusCard expanded={!mobile && expanded === id} onClose={() => setExpanded(undefined)} confirmation={Boolean(props.confirmation)} label={member?.label || preview?.label || 'Review card'}>
-    <article className="canonical-card" aria-label={member?.label || preview?.label} onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
-      {(mobile || expanded === id) && <header><span className="review-kicker">{member?.kind || 'Live preview'}</span><h2>{member?.label || preview?.label}</h2>{!mobile && <button type="button" className="review-expand" aria-label="Exit focus mode" onClick={() => setExpanded(undefined)}><ExpandIcon close /></button>}</header>}
+    <article className={`canonical-card${preview ? ' canonical-preview-card' : ''}`}  aria-label={member?.label || preview?.label} onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
+      {(mobile || expanded === id) && <header><span className="review-kicker">{member?.kind === 'form' ? 'Form' : member?.kind === 'document' ? 'Document' : 'Preview'}</span><h2>{member?.label || preview?.label}</h2>{!mobile && <button type="button" className="review-expand" aria-label="Exit focus mode" onClick={() => setExpanded(undefined)}><ExpandIcon close /></button>}</header>}
+      {!mobile && expanded === id && preview && <button type="button" className="review-expand review-preview-exit" aria-label="Exit focus mode" onClick={() => setExpanded(undefined)}><ExpandIcon close /></button>}
       <Reader key={`${props.scope}:${id}`} scope={props.scope} id={id} offset={props.readerOffsets[id] || 0} onScroll={props.onReaderScroll}>
         {member?.kind === 'document' ? content[id] !== undefined ? <ReviewMarkdown source={content[id]} onLink={link} /> : <p>Loading pinned document…</p> : member?.kind === 'form' ? forms[id] && states[id] ? <PagedForm form={forms[id]} value={{ ...states[id], step: Math.min(cursors[id] ?? states[id].step, forms[id].questions.length) }} locked={locked.includes(id)} busy={props.busy || props.disabled} onChange={state => {
           const next = { ...cursors, [id]: state.step };
@@ -310,7 +313,7 @@ export default function ReviewSurface(props: ReviewSurfaceProps) {
       scene.current = JSON.stringify({ elements, camera: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom } });
       clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => { try { localStorage.setItem(layoutKey, scene.current); } catch { setLayoutError('Board layout could not be saved on this device.'); } }, 500);
     }} /></div>}
-    {!mobile && api && <BoardLabels api={api} items={items} expand={setExpanded} />}
+    {!mobile && api && <BoardLabels api={api} items={items} expand={setExpanded} frameRevision={frameRevision} />}
     {focusHost && createPortal(<div className="review-floating-status">{status}</div>, focusHost)}
     {confirm && focusHost ? createPortal(confirm, focusHost) : confirm}
   </main>;
@@ -388,13 +391,61 @@ function Reader({ scope, id, offset, onScroll, children }: { scope: string; id: 
 }
 
 function ExpandIcon({ close = false }: { close?: boolean }) {
-  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d={close ? 'M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6' : 'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6'} /></svg>;
+  return <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d={close ? 'M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6' : 'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6'} /></svg>;
 }
 
 // Excalidraw clips embeddables at their borders. Position the labels outside
 // that layer, updating only their geometry on pan, zoom and pointer moves.
-function BoardLabels({ api, items, expand }: { api: ExcalidrawImperativeAPI; items: BoardItem[]; expand: (id: string) => void }) {
+function BoardLabels({ api, items, expand, frameRevision }: { api: ExcalidrawImperativeAPI; items: BoardItem[]; expand: (id: string) => void; frameRevision: number }) {
   const labels = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!frameRevision) return;
+
+    let fitted: { scrollX: number; scrollY: number; zoom: number } | undefined;
+
+    const frame = () => {
+      const state = api.getAppState();
+
+      // Resize the default view, but never override a reader's pan/zoom.
+      if (fitted && (state.scrollX !== fitted.scrollX || state.scrollY !== fitted.scrollY || state.zoom.value !== fitted.zoom)) return;
+
+      const elements = api.getSceneElements().filter(element => !element.isDeleted);
+      const top = Math.min(...elements.map(element => element.y));
+      const row = elements.filter(element => element.y === top);
+
+      if (!row.length) return;
+
+      const width = labels.current!.clientWidth;
+      const right = Math.max(...row.map(element => element.x + element.width));
+      const zoom = Math.min(1, Math.max(.1, (width - 140) / right));
+      let height = 0;
+
+      for (const node of Array.from(labels.current!.children) as HTMLElement[]) {
+        const element = row.find(element => element.id === node.dataset.cardId);
+
+        if (!element) continue;
+
+        node.style.width = `${element.width * zoom}px`;
+        height = Math.max(height, node.getBoundingClientRect().height);
+      }
+
+      const scrollX = Math.min(92, (width - right * zoom) / 2) / zoom;
+      const scrollY = Math.max(94, height + 24) / zoom - top;
+
+      fitted = { scrollX, scrollY, zoom };
+      api.updateScene({ appState: { scrollX, scrollY, zoom: { value: zoom as AppState['zoom']['value'] } } });
+    };
+
+    const observer = new ResizeObserver(frame);
+
+    observer.observe(labels.current!);
+    const unsubscribe = api.onChange(() => { if (!fitted) frame(); });
+
+    frame();
+
+    return () => { observer.disconnect(); unsubscribe(); };
+  }, [api, items, frameRevision]);
 
   useLayoutEffect(() => {
     const nodes = Array.from(labels.current!.children) as HTMLElement[];
@@ -417,8 +468,8 @@ function BoardLabels({ api, items, expand }: { api: ExcalidrawImperativeAPI; ite
 
         // The native external-link badge is fixed in screen pixels just above
         // the top right corner. Cover it with the real, keyboard-focusable action.
-        node.style.transform = `translate(${x}px, ${y - 46}px)`;
-        node.style.width = `${width + 30}px`;
+        node.style.transform = `translate(${x}px, ${y}px)`;
+        node.style.width = `${width}px`;
       });
     };
 
@@ -427,8 +478,8 @@ function BoardLabels({ api, items, expand }: { api: ExcalidrawImperativeAPI; ite
     return api.onChange(position);
   }, [api, items]);
 
-  return <div className="board-labels" ref={labels}>{items.map(item => <div key={item.id} className="board-label">
-    <span className="review-kicker">{item.kind === 'preview' ? 'Live preview' : item.kind}</span>
+  return <div className="board-labels" ref={labels}>{items.map(item => <div key={item.id} data-card-id={item.id} className="board-label">
+    <span className="review-kicker">{item.kind === 'preview' ? 'Preview' : item.kind === 'form' ? 'Form' : 'Document'}</span>
     <strong title={item.label}>{item.label}</strong>
     <button aria-label={`Focus ${item.label}`} title="Focus" onClick={() => expand(item.id)}><ExpandIcon /></button>
   </div>)}</div>;

@@ -15,6 +15,18 @@ export function ReviewMarkdown({ source, onLink }: { source: string; onLink: (ur
   }} dangerouslySetInnerHTML={{ __html: renderDocumentMarkdown(source) }} />;
 }
 
+function ChoiceNote({ label, entered, children }: { label: string; entered: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(entered);
+
+  return <details className="review-choice-note" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary aria-label={`Notes for ${label}${entered ? ' (note entered)' : ''}`} title={entered ? 'Inspect entered note' : 'Add choice note'}>
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 11a8 8 0 0 1-8 8H5l-4 3V11a10 10 0 0 1 20 0Z" /></svg>
+      {entered && <span className="review-note-dot" aria-hidden="true" />}
+    </summary>
+    {children}
+  </details>;
+}
+
 export function PagedForm({ form, value, locked, busy, onChange, onSave, onSubmit, onLink }: {
   form: TaskForm; value: FormState; locked: boolean; busy: boolean;
   onChange: (state: FormState) => void; onSave: () => void;
@@ -47,7 +59,6 @@ export function PagedForm({ form, value, locked, busy, onChange, onSave, onSubmi
 
   const q = form.questions[state.step];
   const authoredNotes = form.questions.find(question => question.id === 'additional_notes');
-  const context = useRef<HTMLDivElement>(null);
   const text = (id: string, label: string, placeholder?: string, caption = label) => (
     <label>{caption}<textarea aria-label={label} maxLength={id === 'next_instruction' ? 8000 : 16000} rows={3} placeholder={placeholder} value={typeof state.answers[id] === 'string' ? state.answers[id] as string : ''} onChange={event => answer(id, event.target.value)} /></label>
   );
@@ -61,10 +72,6 @@ export function PagedForm({ form, value, locked, busy, onChange, onSave, onSubmi
     <div className="review-question-heading" ref={heading} tabIndex={-1}>
       <div className="review-kicker">{locked && 'SUBMITTED · LOCKED · '}{q ? `QUESTION ${state.step + 1} OF ${form.questions.length}` : 'FINISH RESPONSE'}</div>
       <h3>{q ? `${q.title}${q.required ? ' (required)' : ''}` : 'Finish and submit'}</h3>
-      {q && q.id !== 'additional_notes' && <button type="button" className="review-question-comment" aria-label={`Optional context for ${q.title}`} onClick={() => {
-        context.current?.scrollIntoView({ block: 'start' });
-        context.current?.querySelector('textarea')?.focus({ preventScroll: true });
-      }}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 11a8 8 0 0 1-8 8H5l-4 3V11a10 10 0 0 1 20 0Z" /></svg></button>}
     </div>
     <fieldset disabled={locked || busy} aria-label={locked ? 'Submitted response' : 'Your response'}>
       {q ? <section key={q.id} aria-label={q.title}>
@@ -75,9 +82,9 @@ export function PagedForm({ form, value, locked, busy, onChange, onSave, onSubmi
           {choice.is_recommended_reason && <p>Recommendation: {choice.is_recommended_reason}</p>}
           {choice.prosAndCons?.pros?.length ? <><h4>Pros</h4><ul>{choice.prosAndCons.pros.map((pro, i) => <li key={i}>{pro}</li>)}</ul></> : null}
           {choice.prosAndCons?.cons?.length ? <><h4>Cons</h4><ul>{choice.prosAndCons.cons.map((con, i) => <li key={i}>{con}</li>)}</ul></> : null}
-          <details open={Boolean(state.answers[`${q.id}_${choice.id}_more_info`]) || undefined}><summary>Choice note</summary>{text(`${q.id}_${choice.id}_more_info`, `Notes for ${choice.label}`)}</details>
+          <ChoiceNote label={choice.label} entered={Boolean(state.answers[`${q.id}_${choice.id}_more_info`])}>{text(`${q.id}_${choice.id}_more_info`, `Notes for ${choice.label}`)}</ChoiceNote>
         </div>) : text(q.id, q.title, q.placeholder, '')}
-        {q.id !== 'additional_notes' && <div ref={context} className="review-optional-context">{text(`${q.id}_more_info`, `Optional context for ${q.title}`, undefined, 'Optional context')}</div>}
+        {q.id !== 'additional_notes' && <div className="review-optional-context">{text(`${q.id}_more_info`, `Optional context for ${q.title}`, undefined, 'Optional context')}</div>}
       </section> : <>
         {text('next_instruction', 'Next instruction')}
         <label className="review-check"><input type="checkbox" checked={state.intent === 'approved-next-steps'} onChange={event => change({ ...state, intent: event.target.checked ? 'approved-next-steps' : 'discussion' })} />Allow code changes for the approved next steps</label>

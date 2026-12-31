@@ -5,6 +5,10 @@
 .review-mobile-board{padding-top:96px}
 .review-detail{min-height:0}
 
+/* Excalidraw hides off-canvas embeddables with display:none. Keep the
+   ancestor rendered while its dialog is in the top layer, without moving or
+   remounting the live reader/frame. The board camera still controls all others. */
+.canonical-review .excalidraw__embeddable-container:has(.review-focus-card[open]) { display: block!important }
 .review-focus-card{display:contents;color:inherit}
 .review-focus-card[open]{display:block;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:24px 7vw;border:0;background:#101318;color:#e5eaf2;overflow:hidden}
 .review-focus-card::backdrop{background:#101318}
@@ -56,16 +60,42 @@ dialog.review-board-controls {
   position: absolute;
   top: 0;
   left: 0;
+  translate: 0 calc(-100% - 8px);
   display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 48px;
-  white-space: nowrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-right: 22px;
   container-type: inline-size;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 4px #101318;
 }
-.board-label strong { font-weight: 550; font-size: 17px; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px #101318 }
-.board-label button { pointer-events: auto; display: grid; place-items: center; margin-left: auto; padding: 0; flex: 0 0 44px }
-@container (max-width: 230px) { .board-label .review-kicker { display: none } }
+.board-label strong { display: block; width: 100%; font-weight: 550; font-size: clamp(10px, 2.6cqi, 15px); line-height: 1.3; white-space: normal; overflow-wrap: anywhere }
+.board-label .review-kicker { text-transform: none; font-size: clamp(8px, 2cqi, 10px); letter-spacing: .04em; line-height: 1.4 }
+.board-label button { pointer-events: auto; position: absolute; right: -30px; bottom: -8px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent }
+.board-label button:hover { background: #202a3880 }
+.review-expand { width: 44px; height: 44px; padding: 0!important; border-color: transparent!important; background: transparent!important }
+.canonical-card h2, .review-mobile-item strong { overflow-wrap: anywhere }
+.review-question-heading { padding-right: 0 }
+.review-choice-block { position: relative; padding-right: 48px }
+.review-choice-note > summary { position: absolute; top: 8px; right: 0; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; list-style: none }
+.review-choice-note > summary::-webkit-details-marker { display: none }
+.review-note-dot { position: absolute; top: 9px; right: 9px; width: 6px; height: 6px; border-radius: 50%; background: #a7ceff }
+.review-focus-card[open]:has(.canonical-preview-card) { padding: 0 }
+.review-focus-card[open] .canonical-preview-card { border: 0; border-radius: 0 }
+.review-focus-card[open] .canonical-preview-card > header { display: none }
+.review-focus-card[open] .canonical-preview-card .canonical-reader { padding: 0; overflow: hidden }
+.review-preview-exit { position: fixed; top: 0; right: 0; z-index: 5 }
+.review-focus-card[open] .review-preview { height: 100%; min-height: 0; gap: 0; position: relative }
+.review-focus-card[open] .preview-tools { position: absolute; top: 0; left: 0; right: 48px; z-index: 4; opacity: .2; transition: opacity .15s; background: #101318e8 }
+.review-focus-card[open] .preview-tools:hover, .review-focus-card[open] .preview-tools:focus-within { opacity: 1 }
+.review-focus-card[open] .review-preview > details { position: absolute; bottom: 0; left: 0; z-index: 4; max-width: 80%; background: #101318e8; opacity: .2 }
+.review-focus-card[open] .review-preview > details:hover, .review-focus-card[open] .review-preview > details:focus-within { opacity: 1 }
+.review-focus-card[open] .preview-stage { min-height: 0; flex: 1; overflow: auto }
+.review-focus-card[open] .preview-window > span { background: #101318; font-size: 12px }
+.review-focus-card[open] .preview-window iframe { min-height: 0 }
+.review-focus-card[open] .preview-strip:not([style]) { height: 100% }
+.review-focus-card[open] .preview-strip:not([style]) .preview-window { height: 100% }
 
 .preview-tools, .preview-tools [role=group] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px }
 .preview-tools { justify-content: space-between; font-size: 13px }

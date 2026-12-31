@@ -172,7 +172,7 @@ await previewButton.click();await page.frameLocator('iframe[title*="controlled--
   const check=page.getByRole('checkbox',{name:'The pinned document is readable',exact:true}).filter({visible:true});
 
 await check.check();
-  await page.locator('.review-choice-block').filter({hasText:'The pinned document is readable'}).filter({visible:true}).getByText('Choice note',{exact:true}).click();
+  await page.locator('.review-choice-block').filter({hasText:'The pinned document is readable'}).filter({visible:true}).locator('summary').click();
   await page.getByRole('textbox',{name:'Notes for The pinned document is readable',exact:true}).filter({visible:true}).fill('Controlled choice note');
   await page.getByRole('button',{name:'Next question',exact:true}).filter({visible:true}).click();
   await page.getByRole('textbox',{name:'What happens when you page, resize, and return?',exact:true}).filter({visible:true}).fill('First controlled line\nSecond retained line');
